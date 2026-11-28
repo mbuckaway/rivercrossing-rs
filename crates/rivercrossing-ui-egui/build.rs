@@ -48,6 +48,11 @@ fn card_assets(cards_dir: &Path) -> Result<Vec<(String, String)>, Box<dyn Error>
         let Some(file_name) = file_name.to_str() else {
             continue;
         };
+        // Skip macOS AppleDouble sidecars (`._name`), which a non-APFS copy (the Linux build
+        // host) leaves beside every asset and which would otherwise double the map.
+        if file_name.starts_with("._") {
+            continue;
+        }
         let Some(stem) = file_name.strip_suffix(".png") else {
             continue;
         };
