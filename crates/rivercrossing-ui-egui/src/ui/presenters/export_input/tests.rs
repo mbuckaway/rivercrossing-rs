@@ -11,6 +11,8 @@
     reason = "the asserted loop lengths are exact literals that the config copies unchanged"
 )]
 
+use std::collections::BTreeMap;
+
 use pretty_assertions::assert_eq;
 use rivercrossing_htmlexport::format::png_data_uri;
 use rivercrossing_htmlexport::types::ExportInput;
@@ -18,6 +20,7 @@ use rivercrossing_ride::{
     EntryMode, Event, EventAction, PlateModel, RideConfig, RideConfigParams, RideEngine,
     SnapshotKind, SystemClock, Timestamp,
 };
+use rivercrossing_roster::enums::EntryType;
 use rivercrossing_roster::roster::{Roster, TeamFields};
 use rivercrossing_roster::types::Rider;
 use rivercrossing_store::Store;
@@ -27,8 +30,9 @@ use serde_json::json;
 use time::{Date, Month, OffsetDateTime, Time};
 
 use super::{
-    PdfOptions, build, export_standings_csv, render_html, render_poster, render_wordpress_full,
-    render_wordpress_podium, write_html, write_pdf, write_poster_pdf,
+    CARD_ASSETS, PdfOptions, build, export_standings_csv, render_html, render_poster,
+    render_wordpress_full, render_wordpress_podium, team_logo_srcs, write_html, write_pdf,
+    write_poster_pdf,
 };
 
 /// The ride name every fixture uses.
@@ -42,6 +46,9 @@ const SEED: u64 = 20_260_920;
 
 /// The footer stamp the composition is handed.
 const GENERATED: &str = "Generated 10:00, Sept 20 2026";
+
+/// The eight bytes that open every PNG file.
+const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
 
 // ------------------------------------------------------------- fixtures
 
@@ -102,6 +109,34 @@ fn two_solo_roster() -> Result<Roster, String> {
             .map_err(|error| error.to_string())?;
     }
     Ok(roster)
+}
+
+/// Return a roster whose one team carries `logo_card`.
+///
+/// The roster has no seed, so the team keeps the card the test passes instead
+/// of the deck's own first card.
+fn team_roster(logo_card: Option<&str>) -> Result<Roster, String> {
+    let mut roster = Roster::new(EntryMode::Mixed, 4, PlateModel::RiderPooled, None)
+        .map_err(|error| error.to_string())?;
+    roster
+        .create_team_entry(TeamFields {
+            display_name: "Trail Blazers",
+            riders: vec![rider("Ada", "30"), rider("Grace", "31")],
+            plate: None,
+            logo_card,
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(roster)
+}
+
+/// Return the plate of *roster*'s one team.
+fn team_plate(roster: &Roster) -> Result<String, String> {
+    roster
+        .entries()
+        .iter()
+        .find(|entry| entry.kind == EntryType::Team)
+        .map(|entry| entry.plate.clone())
+        .ok_or_else(|| "no team".to_owned())
 }
 
 /// Return *gun* moved by *seconds*.
@@ -567,6 +602,67 @@ fn test_build_given_a_missing_ride_logo_leaves_the_fallback() -> Result<(), Stri
 
     // Assert
     assert_eq!(input.logo_src, None);
+    Ok(())
+}
+
+// ------------------------------------------------- baked card assets
+
+#[test]
+fn test_card_assets_given_the_baked_table_holds_every_card_and_the_joker() {
+    // Act
+    let keys: Vec<&str> = CARD_ASSETS.iter().map(|(name, _)| *name).collect();
+
+    // Assert
+    assert_eq!(keys.len(), 53);
+    assert!(keys.contains(&"9c"));
+    assert!(keys.contains(&"joker"));
+}
+
+#[test]
+fn test_card_assets_given_a_natural_card_holds_png_bytes() -> Result<(), String> {
+    // Arrange
+    let (_, bytes) = *CARD_ASSETS
+        .iter()
+        .find(|(name, _)| *name == "9c")
+        .ok_or_else(|| "no 9c bitmap".to_owned())?;
+
+    // Assert
+    assert_eq!(
+        bytes.get(..PNG_SIGNATURE.len()),
+        Some(PNG_SIGNATURE.as_slice())
+    );
+    Ok(())
+}
+
+#[test]
+fn test_team_logo_srcs_given_a_known_logo_card_returns_its_baked_bitmap() -> Result<(), String> {
+    // Arrange
+    let roster = team_roster(Some("9C"))?;
+    let plate = team_plate(&roster)?;
+    let (_, bytes) = *CARD_ASSETS
+        .iter()
+        .find(|(name, _)| *name == "9c")
+        .ok_or_else(|| "no 9c bitmap".to_owned())?;
+    let expected = png_data_uri(bytes);
+
+    // Act
+    let logos = team_logo_srcs(&roster);
+
+    // Assert
+    assert_eq!(logos.get(&plate), Some(&expected));
+    Ok(())
+}
+
+#[test]
+fn test_team_logo_srcs_given_a_team_without_a_logo_card_returns_no_entry() -> Result<(), String> {
+    // Arrange
+    let roster = team_roster(None)?;
+
+    // Act
+    let logos = team_logo_srcs(&roster);
+
+    // Assert
+    assert_eq!(logos, BTreeMap::new());
     Ok(())
 }
 

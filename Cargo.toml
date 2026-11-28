@@ -97,6 +97,14 @@ debug = false
 opt-level = 1
 debug = "line-tables-only"
 
+# The shipped binary: strip, thin LTO and one codegen unit (the runbook's shape),
+# so the DMG/MSI/deb carry a small, optimised executable.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+
 # Workspace deps whose crates land in later EPICs (craft-mcp-server: EPIC-13).
 [workspace.metadata.cargo-machete]
 ignored = ["craft-mcp-server"]

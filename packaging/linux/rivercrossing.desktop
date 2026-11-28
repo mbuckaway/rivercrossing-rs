@@ -1,0 +1,11 @@
+[Desktop Entry]
+# SPDX-License-Identifier: GPL-3.0-only
+Type=Application
+Name=RiverCrossing
+GenericName=Poker Run Ride Timing
+Comment=Time a poker-run ride and publish its results
+Exec=RiverCrossing
+Icon=rivercrossing
+Terminal=false
+Categories=Utility;Sports;
+StartupWMClass=RiverCrossing

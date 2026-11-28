@@ -33,17 +33,12 @@ use time::OffsetDateTime;
 
 use super::results::ranked_sections;
 
+// The generated table of card bitmaps, so a packaged build needs no source
+// tree beside the executable.
+include!(concat!(env!("OUT_DIR"), "/cards_assets.rs"));
+
 #[cfg(test)]
 mod tests;
-
-/// The packaged card bitmaps that a team's logo card resolves to.
-///
-/// The bitmaps ship in the source tree's `design/assets/cards`; a packaged
-/// build will need them installed beside the binary.
-const CARD_ASSETS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../design/assets/cards");
-
-/// The bitmap scale the page embeds: the 2x variant stays crisp at ~48 px.
-const LOGO_SCALE: &str = "-2x";
 
 /// The stored code of the joker, which has its own asset name.
 const JOKER_CODE: &str = "JK";
@@ -135,7 +130,7 @@ fn export_options(settings: &AppSettings) -> ExportOptions {
 
 /// Return the roster's team logos as `plate -> data URI`.
 ///
-/// A team with no logo card, or a code with no packaged asset behind it,
+/// A team with no logo card, or a code with no baked bitmap behind it,
 /// contributes no entry, so the page simply renders nothing for that row.
 fn team_logo_srcs(roster: &Roster) -> BTreeMap<String, String> {
     roster
@@ -144,8 +139,8 @@ fn team_logo_srcs(roster: &Roster) -> BTreeMap<String, String> {
         .filter(|entry| entry.kind == EntryType::Team)
         .filter_map(|entry| {
             let key = asset_key(entry.logo_card.as_deref()?)?;
-            let bytes = std::fs::read(card_asset_path(&key)).ok()?;
-            Some((entry.plate.clone(), png_data_uri(&bytes)))
+            let (_, bytes) = *CARD_ASSETS.iter().find(|(name, _)| *name == key.as_str())?;
+            Some((entry.plate.clone(), png_data_uri(bytes)))
         })
         .collect()
 }
@@ -157,11 +152,6 @@ fn team_logo_srcs(roster: &Roster) -> BTreeMap<String, String> {
 fn ride_logo_src(config: &RideConfig) -> Option<String> {
     let bytes = std::fs::read(config.logo_path.as_deref()?).ok()?;
     Some(png_data_uri(&bytes))
-}
-
-/// Return the path of the bitmap for asset *key*.
-fn card_asset_path(key: &str) -> PathBuf {
-    Path::new(CARD_ASSETS_DIR).join(format!("{key}{LOGO_SCALE}.png"))
 }
 
 /// Return the bitmap filename stem for the stored card *code*.
