@@ -392,7 +392,7 @@ impl AppState {
         self.persist_settings();
         let input = self.build_export()?;
         self.publish_form = Some(form.clone());
-        "Publishing…".clone_into(&mut self.publish_status);
+        format!("Publishing to {}…", form.base_url).clone_into(&mut self.publish_status);
         let _ = self.dialogs.cancel();
         let _ = self.dialogs.open("publish_running_dlg", None);
         self.pending_publish = Some(PublishStart {
@@ -651,7 +651,7 @@ impl AppState {
             return Err("There is no publish to retry".to_owned());
         };
         let input = self.build_export()?;
-        "Publishing…".clone_into(&mut self.publish_status);
+        format!("Publishing to {}…", form.base_url).clone_into(&mut self.publish_status);
         let _ = self.dialogs.open("publish_running_dlg", None);
         self.pending_publish = Some(PublishStart {
             form,

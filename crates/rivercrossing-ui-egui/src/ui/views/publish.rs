@@ -9,7 +9,9 @@ use craft::ui::contract::{Props as _, Show as _, ShowContainer as _};
 use craft::ui::display::{Progress, Shade, Text};
 use craft::ui::sections::Section;
 
-use super::dialogs::{field_caption, notice, select_value, stack_secret_field, stack_text_field};
+use super::dialogs::{
+    field_caption, notice, pair, select_value, stack_secret_field, stack_text_field,
+};
 use crate::ui::presenters::publish_wordpress::{
     PUBLISH_KIND_CHOICES, STATUS_CHOICES, resolved_kind, status_value,
 };
@@ -25,15 +27,23 @@ pub(crate) const HELP: &str = "The Application Password is kept in this machine'
 pub(crate) fn form_body(ui: &mut Ui, state: &mut AppState) {
     kind(ui, state);
     let _ = Section::fixed("Site").show(ui, |ui, _| {
-        stack_text_field(ui, state, "wp_url_input", "Site URL");
-        stack_text_field(ui, state, "wp_username_input", "Username");
-        stack_secret_field(ui, state, "wp_password_input", "Application password");
+        pair(ui, |left, right| {
+            stack_text_field(left, state, "wp_url_input", "URL");
+            stack_text_field(right, state, "wp_username_input", "Username");
+        });
+        pair(ui, |left, _| {
+            stack_secret_field(left, state, "wp_password_input", "Application password");
+        });
     });
     let _ = Section::fixed("Page").show(ui, |ui, _| {
-        stack_text_field(ui, state, "wp_title_input", "Page title");
-        stack_text_field(ui, state, "wp_slug_input", "Slug");
-        stack_text_field(ui, state, "wp_parent_input", "Parent page id");
-        status(ui, state);
+        pair(ui, |left, right| {
+            stack_text_field(left, state, "wp_title_input", "Title");
+            stack_text_field(right, state, "wp_slug_input", "Slug");
+        });
+        pair(ui, |left, right| {
+            stack_text_field(left, state, "wp_parent_input", "Parent page");
+            status(right, state);
+        });
     });
     ui.push_id("publish_help", |ui| {
         let _ = Text::new(HELP)

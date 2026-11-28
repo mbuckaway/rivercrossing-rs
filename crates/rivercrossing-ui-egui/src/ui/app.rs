@@ -437,7 +437,12 @@ impl RiverCrossingApp {
 
     /// Open the publish progress window in its running state.
     pub fn show_publish_running(&mut self) {
-        "Publishing…".clone_into(&mut self.state.publish_status);
+        let url = if self.state.settings.wp_url.is_empty() {
+            "https://example.test".to_owned()
+        } else {
+            self.state.settings.wp_url.clone()
+        };
+        format!("Publishing to {url}…").clone_into(&mut self.state.publish_status);
         let _ = self.state.dialogs.open("publish_running_dlg", None);
     }
 

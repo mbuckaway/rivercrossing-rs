@@ -4002,6 +4002,33 @@ fn test_submit_publish_given_a_valid_form_persists_and_queues_the_job() -> Resul
 }
 
 #[test]
+fn test_submit_publish_given_a_valid_form_names_the_site_in_the_status() -> Result<(), String> {
+    // Arrange
+    let mut state = empty_state();
+    state.ride = loaded_ride(RidePhase::Finished)?;
+    state.open_publish();
+    state
+        .dialogs
+        .set_field("wp_url_input", "https://example.test")
+        .map_err(|_| "the field".to_owned())?;
+    state
+        .dialogs
+        .set_field("wp_username_input", "organizer")
+        .map_err(|_| "the field".to_owned())?;
+    state
+        .dialogs
+        .set_field("wp_password_input", "abcd efgh")
+        .map_err(|_| "the field".to_owned())?;
+
+    // Act
+    state.submit_publish()?;
+
+    // Assert
+    assert_eq!(state.publish_status, "Publishing to https://example.test…");
+    Ok(())
+}
+
+#[test]
 fn test_retry_publish_rebuilds_the_kept_form() -> Result<(), String> {
     // Arrange
     let mut state = empty_state();

@@ -45,7 +45,7 @@ use crate::ui::state::{AppState, NativeTask};
 mod tests;
 
 /// The dialogs whose tables or two-column rows need a wide window.
-const WIDE: [&str; 10] = [
+const WIDE: [&str; 11] = [
     "ride_setup_dlg",
     "shortcuts_dlg",
     "rider_editor_dlg",
@@ -56,6 +56,7 @@ const WIDE: [&str; 10] = [
     "audit_dlg",
     "results_dlg",
     "settings_dlg",
+    "publish_wordpress_dlg",
 ];
 
 /// The name column, shared by the dialogs whose first column names a row.
