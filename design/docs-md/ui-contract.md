@@ -207,7 +207,9 @@ radio groups in one row (mockup `.row`); never caption-above-control.
   `appearance_density_choice`/`appearance_text_size_choice`, `sound_chk`, `show_total_times_chk`,
   `show_lap_time_chk`, `verbose_log_chk`, `avg_speed_spin`.
 - **about_dlg**: `version_lbl`, `author_lbl`, `copyright_lbl`, `license_lbl`, `gorba_link`.
-- **shortcuts_dlg**: `shortcuts_list` (generated from the accelerator table — cannot drift).
+- **shortcuts_dlg**: `shortcuts_list` — the three registry shortcuts plus a small non-menu table of the
+  crossing keys (Record crossing=Enter, Crossing detail=F2, Delete selected crossing=Delete/⌘D,
+  Edit plate=⌘E). The command modifier renders `⌘` on macOS and `Ctrl` elsewhere.
 - **selftest_dlg**: `selftest_output` (monospace PASS/FAIL), `rerun_btn` (disabled mid-run).
 - **crossing_detail_dlg**: nine read-only `crossing_*_lbl` (rider/team/plate/lap/time/lap-time/total/card/
   held), `edit_btn`, `edit_time_btn`, `void_card_btn`, `delete_btn`, `crossing_detail_infobar`.
@@ -216,10 +218,11 @@ radio groups in one row (mockup `.row`); never caption-above-control.
   `short_lap_choice`, `lapped_choice`, `team_stop_choice`, `new_ride_btn`, `gen_riders_btn`, `check_btn`,
   `go_btn`, `sim_infobar`.
 - **sim_running_dlg / publish_running_dlg**: status label + `progress_gauge` (0–100) + `cancel_btn`
-  (Escape pointed at it).
-- **publish_wordpress_dlg**: `wp_kind_choice` (Full/Podium), `wp_url_input`, `wp_username_input`,
-  `wp_password_input`, `wp_title_input`, `wp_slug_input`, `wp_parent_input`, `wp_status_choice`
-  (Draft/Publish/Pending/Private); kind auto-fills title/slug; first field = URL.
+  (Escape pointed at it). The publish status names the site: `Publishing to {base_url}…`.
+- **publish_wordpress_dlg**: `wp_kind_choice` (Full/Podium), then a two-column grid — Site:
+  `wp_url_input` (URL) + `wp_username_input` (Username), then `wp_password_input` (Application
+  password); Page: `wp_title_input` (Title) + `wp_slug_input` (Slug), then `wp_parent_input`
+  (Parent page) + `wp_status_choice` (Draft/Publish/Pending/Private). Kind auto-fills title/slug.
 
 ## 4. Navigation / flow graph
 
@@ -244,8 +247,10 @@ radio groups in one row (mockup `.row`); never caption-above-control.
   to a "Return to Held" prompt.
 - **Results/export**: `mi_standings` → `results_dlg` (live while running; empty with no ride).
   Export/preview rows → OS picker → off-loop write → recorded path; previews open the path in browser.
-  `mi_publish_wordpress` → `publish_wordpress_dlg` → OK → `publish_running_dlg` + worker thread → success
-  (OK/Open) or failure (Retry/Cancel) or silent cancel.
+  Every successful export (the five results exports and the roster CSV) surfaces a status-bar Good
+  notice with an Open action. `mi_publish_wordpress` → `publish_wordpress_dlg` → OK →
+  `publish_running_dlg` + worker thread → success (Open) or failure (Retry) or silent cancel; the
+  fallback in-app confirm runs the same Open/Retry actions when the native host is absent.
 - **Quit**: `wxID_EXIT` / red X / Dock / logout funnel through `_confirm_quit`. RUNNING → `exit_running_dlg`
   (Cancel / Finish ride first / Quit-keep-running); every other state → native confirm. A confirmed Quit
   stamps `closed_at` and force-closes. **macOS red X hides the window instead of quitting**; Dock-icon
