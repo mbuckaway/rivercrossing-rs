@@ -1,10 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Unit tests for the logo decoder.
+//! Unit tests for the logo decoder and the tile's two sizes.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
+use craft::egui::{Rect, Ui, Vec2};
+use craft::ui::fonts::{I18nScripts, UiFonts};
+use craft::ui::testing::Fixture;
 use pretty_assertions::assert_eq;
 
-use super::decode;
+use super::{Tile, decode, preview, tile};
+use crate::ui::state::AppState;
+
+/// Return the rect that *show* allocates on a room of *room*.
+fn shown_rect(room: Vec2, mut show: impl FnMut(&mut Ui) -> Rect + 'static) -> Rect {
+    let seen = Rc::new(Cell::new(Rect::NOTHING));
+    let slot = Rc::clone(&seen);
+    let mut fixture = Fixture::new(move |ui| {
+        slot.set(show(ui));
+    });
+    fixture.room(room);
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(2);
+    seen.get()
+}
 
 /// Write a `width` by `height` RGBA PNG of one colour to *path*.
 fn write_png(path: &std::path::Path, width: u32, height: u32) {
@@ -58,4 +78,48 @@ fn test_decode_refuses_a_missing_file() {
 
     // Assert
     assert!(image.is_none());
+}
+
+// -------------------------------------------------------------------- the tiles
+
+#[test]
+fn test_preview_allocates_the_64_pixel_square() {
+    // Arrange
+    let state = AppState::blank();
+
+    // Act: the setup dialog's chip (`design/mockups/index.html`, `#s-setup`).
+    let rect = shown_rect(Vec2::new(200.0, 120.0), move |ui| preview(ui, &state, None));
+
+    // Assert
+    assert_eq!(rect.size(), Vec2::new(64.0, 64.0));
+}
+
+#[test]
+fn test_tile_allocates_the_40_pixel_square() {
+    // Arrange
+    let state = AppState::blank();
+
+    // Act: the console header's tile.
+    let rect = shown_rect(Vec2::new(200.0, 120.0), move |ui| tile(ui, &state, None));
+
+    // Assert
+    assert_eq!(rect.size(), Vec2::new(40.0, 40.0));
+}
+
+#[test]
+fn test_tile_show_given_an_arbitrary_side_allocates_that_square() {
+    // Arrange
+    let state = AppState::blank();
+
+    // Act
+    let rect = shown_rect(Vec2::new(200.0, 120.0), move |ui| {
+        Tile {
+            state: &state,
+            path: None,
+        }
+        .show(ui, 24.0)
+    });
+
+    // Assert
+    assert_eq!(rect.size(), Vec2::new(24.0, 24.0));
 }

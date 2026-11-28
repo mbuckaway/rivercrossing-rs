@@ -24,6 +24,9 @@ use super::state::AppState;
 /// The tile's side: the design's square beside the ride's statistics.
 pub(crate) const TILE_SIDE: f32 = 40.0;
 
+/// The setup preview's side: the larger square the design's logo chip draws.
+pub(crate) const PREVIEW_SIDE: f32 = 64.0;
+
 /// The largest file the decoder reads, so a mis-picked file cannot stall a frame.
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -101,43 +104,66 @@ fn decode(path: &Path) -> Option<ColorImage> {
 #[cfg(test)]
 mod tests;
 
-/// Show the organizer-logo tile: the decoded image, or the design's placeholder with *caption*.
-///
-/// The tile is `side` points square. A path that cannot be decoded keeps the placeholder, so a
-/// moved or corrupt file never leaves a hole in the header.
-pub(crate) fn tile(ui: &mut Ui, state: &AppState, path: Option<&Path>) {
-    let (rect, _) = ui.allocate_exact_size(craft::egui::vec2(TILE_SIDE, TILE_SIDE), Sense::hover());
-    let env = Env::of(ui);
-    let fill = Color32::from(Srgba::from(env.tokens.color.surface.sunken));
-    let line = Color32::from(Srgba::from(env.tokens.color.line.border));
-    let corners = UiTokens::corner(env.tokens.shape.radius.control);
-    ui.painter().rect_filled(rect, corners, fill);
-    ui.painter().rect_stroke(
-        rect,
-        corners,
-        craft::egui::Stroke::new(1.0, line),
-        craft::egui::StrokeKind::Inside,
-    );
-    if let Some(handle) = path.and_then(|path| state.logos.texture(ui.ctx(), path)) {
-        let uv = Rect::from_min_max(craft::egui::pos2(0.0, 0.0), craft::egui::pos2(1.0, 1.0));
-        ui.painter()
-            .image(handle.id(), rect.shrink(1.0), uv, Color32::WHITE);
-        return;
+/// Show the console header's organizer-logo tile and return the rect it occupies.
+pub(crate) fn tile(ui: &mut Ui, state: &AppState, path: Option<&Path>) -> Rect {
+    Tile { state, path }.show(ui, TILE_SIDE)
+}
+
+/// Show the setup dialog's larger organizer-logo preview and return the rect it occupies.
+pub(crate) fn preview(ui: &mut Ui, state: &AppState, path: Option<&Path>) -> Rect {
+    Tile { state, path }.show(ui, PREVIEW_SIDE)
+}
+
+/// The logo to draw: the state that caches its texture and the path it decodes.
+struct Tile<'a> {
+    state: &'a AppState,
+    path: Option<&'a Path>,
+}
+
+impl Tile<'_> {
+    /// Show the tile at *side* points: the decoded image, or the placeholder with its caption.
+    ///
+    /// Return the rect the tile occupies. A path that cannot be decoded keeps the placeholder, so
+    /// a moved or corrupt file never leaves a hole in the header.
+    fn show(self, ui: &mut Ui, side: f32) -> Rect {
+        let (rect, _) = ui.allocate_exact_size(craft::egui::vec2(side, side), Sense::hover());
+        let env = Env::of(ui);
+        let fill = Color32::from(Srgba::from(env.tokens.color.surface.sunken));
+        let line = Color32::from(Srgba::from(env.tokens.color.line.border));
+        let corners = UiTokens::corner(env.tokens.shape.radius.control);
+        ui.painter().rect_filled(rect, corners, fill);
+        ui.painter().rect_stroke(
+            rect,
+            corners,
+            craft::egui::Stroke::new(1.0, line),
+            craft::egui::StrokeKind::Inside,
+        );
+        if let Some(handle) = self
+            .path
+            .and_then(|path| self.state.logos.texture(ui.ctx(), path))
+        {
+            let uv = Rect::from_min_max(craft::egui::pos2(0.0, 0.0), craft::egui::pos2(1.0, 1.0));
+            ui.painter()
+                .image(handle.id(), rect.shrink(1.0), uv, Color32::WHITE);
+            return rect;
+        }
+        let caption = self
+            .path
+            .and_then(|path| path.file_stem())
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("LOGO");
+        ui.scope_builder(
+            UiBuilder::new()
+                .max_rect(rect.shrink(2.0))
+                .layout(Layout::top_down(Align::Center)),
+            |ui| {
+                let _ = Text::new(caption.to_owned())
+                    .role(TypeRole::Caption)
+                    .elide(craft::ui::display::Elide::Middle)
+                    .shade(Shade::Muted)
+                    .show(ui);
+            },
+        );
+        rect
     }
-    let caption = path
-        .and_then(|path| path.file_stem())
-        .and_then(|stem| stem.to_str())
-        .unwrap_or("LOGO");
-    ui.scope_builder(
-        UiBuilder::new()
-            .max_rect(rect.shrink(2.0))
-            .layout(Layout::top_down(Align::Center)),
-        |ui| {
-            let _ = Text::new(caption.to_owned())
-                .role(TypeRole::Caption)
-                .elide(craft::ui::display::Elide::Middle)
-                .shade(Shade::Muted)
-                .show(ui);
-        },
-    );
 }

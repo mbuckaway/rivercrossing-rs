@@ -335,15 +335,25 @@ pub(crate) struct Shortcut {
 }
 
 impl Shortcut {
-    /// Return the menu row's shortcut text, such as `Ctrl+Z` or `F5`.
+    /// Return the menu row's shortcut text, such as `⌘Z` on macOS, `Ctrl+Z` elsewhere, or `F5`.
     #[must_use]
     pub(crate) fn text(self) -> String {
         let key = self.key.as_str().to_uppercase();
         if self.command {
-            format!("Ctrl+{key}")
+            command_text(&key)
         } else {
             key
         }
+    }
+}
+
+/// Return *key* with the command modifier: `⌘Z` on macOS and `Ctrl+Z` elsewhere.
+#[must_use]
+pub(crate) fn command_text(key: &str) -> String {
+    if cfg!(target_os = "macos") {
+        format!("⌘{key}")
+    } else {
+        format!("Ctrl+{key}")
     }
 }
 

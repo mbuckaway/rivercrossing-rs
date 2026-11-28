@@ -6,8 +6,9 @@ use craft::egui::{Rect, Vec2};
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::testing::Fixture;
 
-use super::{AUTHOR, COPYRIGHT, GORBA_URL, LICENSE, VERSION, about, shortcut_table};
+use super::{AUTHOR, COPYRIGHT, GORBA_URL, LICENSE, VERSION, about, shortcut_table, shortcuts};
 use crate::ui::action::spec::ACTIONS;
+use crate::ui::views::dialogs::{SHORTCUT, TableData};
 
 /// Return the rect of the first painted run whose text is exactly *text*.
 fn text_rect(fixture: &Fixture, text: &str) -> Rect {
@@ -19,27 +20,100 @@ fn text_rect(fixture: &Fixture, text: &str) -> Rect {
         .expect("the run shows")
 }
 
-/// Return the shortcut rows the registry documents.
-fn documented() -> Vec<(&'static str, String)> {
+/// Return the labels of the shortcut rows the registry documents.
+fn documented_labels() -> Vec<&'static str> {
     ACTIONS
         .iter()
-        .filter_map(|row| row.shortcut.map(|shortcut| (row.label, shortcut.text())))
+        .filter_map(|row| row.shortcut.map(|_| row.label))
         .collect()
 }
 
+/// Return the shortcut cell of the row labelled *label*.
+fn shortcut_of<'a>(table: &'a TableData, label: &str) -> Option<&'a str> {
+    table
+        .rows
+        .iter()
+        .find(|row| row.label == label)?
+        .cells
+        .iter()
+        .find(|(column, _)| *column == SHORTCUT)
+        .map(|(_, text)| text.as_str())
+}
+
+/// The crossing commands the design lists after the menu rows, in order.
+const CROSSING_LABELS: [&str; 4] = [
+    "Record crossing",
+    "Crossing detail",
+    "Delete selected crossing",
+    "Edit plate",
+];
+
 #[test]
-fn test_shortcut_table_given_the_registry_lists_only_the_documented_shortcuts() {
+fn test_shortcut_table_given_the_registry_lists_the_menu_rows_first() {
     // Arrange
-    let documented = documented();
+    let mut expected = documented_labels();
+    expected.extend(CROSSING_LABELS);
+
+    // Act
+    let table = shortcut_table();
+    let labels: Vec<&str> = table.rows.iter().map(|row| row.label.as_str()).collect();
+
+    // Assert: the registry's rows lead, then the crossing commands the design lists.
+    assert_eq!(labels, expected);
+}
+
+#[test]
+fn test_shortcut_table_given_the_crossing_commands_lists_their_keys() {
+    // Arrange
+    let delete = if cfg!(target_os = "macos") {
+        "Delete / ⌘D"
+    } else {
+        "Delete / Ctrl+D"
+    };
+    let edit = if cfg!(target_os = "macos") {
+        "⌘E"
+    } else {
+        "Ctrl+E"
+    };
 
     // Act
     let table = shortcut_table();
 
-    // Assert: one row per documented shortcut, and no row without one.
-    assert_eq!(table.rows.len(), documented.len());
-    let labels: Vec<&str> = table.rows.iter().map(|row| row.label.as_str()).collect();
-    let expected: Vec<&str> = documented.iter().map(|(label, _)| *label).collect();
-    assert_eq!(labels, expected);
+    // Assert: the four keys the design names (`#s-shortcuts`).
+    assert_eq!(shortcut_of(&table, "Record crossing"), Some("Enter"));
+    assert_eq!(shortcut_of(&table, "Crossing detail"), Some("F2"));
+    assert_eq!(
+        shortcut_of(&table, "Delete selected crossing"),
+        Some(delete)
+    );
+    assert_eq!(shortcut_of(&table, "Edit plate"), Some(edit));
+}
+
+#[test]
+fn test_shortcuts_given_the_registry_shows_every_command_in_the_dialog() {
+    // Arrange
+    let mut fixture = Fixture::new(shortcuts);
+    fixture.room(Vec2::new(600.0, 500.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(2);
+
+    // Act
+    let shown: Vec<&str> = fixture
+        .texts()
+        .iter()
+        .map(|run| run.text.as_str())
+        .collect();
+
+    // Assert: the seven commands read in the dialog, four of them with their keys.
+    assert!(shown.contains(&"Record crossing"), "Record crossing shows");
+    assert!(shown.contains(&"Crossing detail"), "Crossing detail shows");
+    assert!(
+        shown.contains(&"Delete selected crossing"),
+        "Delete selected crossing shows"
+    );
+    assert!(shown.contains(&"Edit plate"), "Edit plate shows");
+    assert!(shown.contains(&"Enter"), "Enter shows");
+    assert!(shown.contains(&"F2"), "F2 shows");
 }
 
 #[test]

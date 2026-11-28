@@ -12,7 +12,8 @@ use craft::ui::display::{Shade, Text};
 use craft::ui::tabs::{Tab, TabStrip, TabStripOutput};
 
 use super::dialogs::{
-    DRAW, HAND, KIND, LAP, NAME, PLACE, PLATE, TOTAL, TableData, TableRow, columns, notice, table,
+    BEST5, DRAW, HAND, KIND, LAP, NAME, PLACE, PLATE, TOTAL, TableData, TableRow, columns, notice,
+    table,
 };
 use crate::ui::presenters::results::StandingsRowModel;
 use crate::ui::state::AppState;
@@ -168,6 +169,7 @@ fn team_standings(rows: &[StandingsRowModel]) -> TableData {
             (KIND, "Type"),
             (LAP, "Laps"),
             (HAND, "Hand"),
+            (BEST5, "Best 5"),
             (TOTAL, "Total"),
         ]),
         rows: rows.iter().map(team_row).collect(),
@@ -185,6 +187,7 @@ fn team_row(row: &StandingsRowModel) -> TableRow {
             (KIND, kind_text(row).to_owned()),
             (LAP, row.laps.to_string()),
             (HAND, row.hand.clone()),
+            (BEST5, row.best5.clone()),
             (TOTAL, duration_text(row.total_time)),
         ],
         ..TableRow::default()
@@ -201,6 +204,7 @@ fn solo_standings(rows: &[StandingsRowModel]) -> TableData {
             (NAME, "Entry"),
             (LAP, "Laps"),
             (HAND, "Hand"),
+            (BEST5, "Best 5"),
             (DRAW, "Draw"),
             (TOTAL, "Total"),
         ]),
@@ -213,6 +217,7 @@ fn solo_standings(rows: &[StandingsRowModel]) -> TableData {
                     (PLATE, row.plate.clone()),
                     (LAP, row.laps.to_string()),
                     (HAND, row.hand.clone()),
+                    (BEST5, row.best5.clone()),
                     (DRAW, row.draw.clone()),
                     (TOTAL, duration_text(row.total_time)),
                 ],

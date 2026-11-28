@@ -455,8 +455,15 @@ fn test_menu_section_titles(#[case] section: MenuSection, #[case] expected: &str
     assert_eq!(title, expected);
 }
 
+/// The command-modifier Z text on this host: the mac app draws ⌘, the others Ctrl.
+const COMMAND_Z: &str = if cfg!(target_os = "macos") {
+    "⌘Z"
+} else {
+    "Ctrl+Z"
+};
+
 #[rstest]
-#[case(Key::Z, true, "Ctrl+Z")]
+#[case(Key::Z, true, COMMAND_Z)]
 #[case(Key::F5, false, "F5")]
 #[case(Key::F1, false, "F1")]
 fn test_shortcut_text_names_the_command_modifier(

@@ -35,9 +35,9 @@ fn row(place: u32, name: &str, kind: SnapshotKind) -> StandingsRowModel {
         sex: None,
         laps: 8,
         hand: "Full House — Aces over Fours".to_owned(),
+        best5: "A♥ K♥ Q♥ J♥ 10♥".to_owned(),
         draw: "2♥".to_owned(),
         total_time: 5_640.0,
-        best_lap: 1_318.0,
     }
 }
 
@@ -164,8 +164,62 @@ fn test_results_given_the_solo_tab_uses_its_own_columns() {
     let fixture = results_fixture(&state);
 
     // Assert: the Solo pane's own column set, its Type column dropped and its Draw column shown.
+    let shown = shown_headers(&fixture);
+    assert_eq!(
+        shown,
+        [
+            "Place", "Plate", "Entry", "Laps", "Hand", "Best 5", "Draw", "Total"
+        ]
+    );
+}
+
+#[test]
+fn test_results_given_the_teams_tab_lists_the_best5_after_the_hand() {
+    // Arrange
+    let model = StandingsModel {
+        teams: vec![row(1, "River Rats", SnapshotKind::Team)],
+        solo: Vec::new(),
+        stale: false,
+        self_test_unverified: false,
+    };
+    let state = results_state(model, ResultsTab::Teams);
+
+    // Act
+    let fixture = results_fixture(&state);
+
+    // Assert: the Teams pane keeps its Type column and puts Best 5 after the hand.
+    let shown = shown_headers(&fixture);
+    assert_eq!(
+        shown,
+        [
+            "Place", "Plate", "Entry", "Type", "Laps", "Hand", "Best 5", "Total"
+        ]
+    );
+}
+
+#[test]
+fn test_results_given_a_hand_shows_its_best5_cards() {
+    // Arrange
+    let model = StandingsModel {
+        teams: vec![row(1, "River Rats", SnapshotKind::Team)],
+        solo: Vec::new(),
+        stale: false,
+        self_test_unverified: false,
+    };
+    let state = results_state(model, ResultsTab::Teams);
+
+    // Act
+    let fixture = results_fixture(&state);
+    let cards = text_rect(&fixture, "A♥ K♥ Q♥ J♥ 10♥");
+
+    // Assert: the cell draws the five cards, not the prose hand name.
+    assert!(cards.width() > 1.0, "the best5 cell shows: {cards:?}");
+}
+
+/// Return the column headers the fixture paints, left to right.
+fn shown_headers(fixture: &Fixture) -> Vec<&str> {
     let candidates = [
-        "Place", "Plate", "Entry", "Type", "Laps", "Best 5", "Hand", "Draw", "Total",
+        "Place", "Plate", "Entry", "Type", "Laps", "Hand", "Best 5", "Draw", "Total",
     ];
     let mut headers: Vec<(f32, &str)> = fixture
         .texts()
@@ -174,9 +228,5 @@ fn test_results_given_the_solo_tab_uses_its_own_columns() {
         .map(|run| (run.rect.min.x, run.text.as_str()))
         .collect();
     headers.sort_by(|left, right| left.0.total_cmp(&right.0));
-    let shown: Vec<&str> = headers.into_iter().map(|(_, text)| text).collect();
-    assert_eq!(
-        shown,
-        ["Place", "Plate", "Entry", "Laps", "Hand", "Draw", "Total"]
-    );
+    headers.into_iter().map(|(_, text)| text).collect()
 }

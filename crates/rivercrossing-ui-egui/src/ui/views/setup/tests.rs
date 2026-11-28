@@ -206,11 +206,11 @@ fn test_body_logo_status_reads_ready_for_a_chosen_logo() {
     let fixture = setup_fixture(&state);
     let shown = texts(&fixture);
 
-    // Assert
+    // Assert: the chip names the file and its 64×64 preview, as the design draws it.
     assert!(shown.contains(&"Ready"), "a chosen logo reads ready");
     assert!(
-        shown.contains(&"logo.png"),
-        "the chip names the chosen file"
+        shown.contains(&"logo.png · 64×64"),
+        "the chip names the chosen file and its size"
     );
 }
 

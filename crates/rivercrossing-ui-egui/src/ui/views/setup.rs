@@ -365,7 +365,7 @@ fn logo_group(ui: &mut Ui, state: &mut AppState) {
     ui.horizontal(|ui| {
         let tile_path = path.as_deref();
         ui.push_id("logo_preview_bmp", |ui| {
-            crate::ui::logo::tile(ui, state, tile_path);
+            crate::ui::logo::preview(ui, state, tile_path);
         });
         if let Some(name) = path
             .as_deref()
@@ -373,7 +373,7 @@ fn logo_group(ui: &mut Ui, state: &mut AppState) {
             .and_then(|name| name.to_str())
         {
             ui.add_space(Env::of(ui).tokens.space.pad.regular);
-            let _ = pill(ui, name.to_owned());
+            let _ = pill(ui, format!("{name} · 64×64"));
         }
         ui.add_space(Env::of(ui).tokens.space.pad.regular);
         let status = if picking {

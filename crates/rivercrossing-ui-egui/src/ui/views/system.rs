@@ -8,7 +8,7 @@ use craft::ui::contract::Show as _;
 use craft::ui::display::Text;
 
 use super::dialogs::{NAME, SHORTCUT, TableData, TableRow, columns, field_caption, table, value};
-use crate::ui::action::spec::ACTIONS;
+use crate::ui::action::spec::{ACTIONS, command_text};
 
 #[cfg(test)]
 mod tests;
@@ -68,22 +68,47 @@ pub(crate) fn shortcuts(ui: &mut Ui) {
     );
 }
 
-/// Return the two-column shortcut table: one row per action the registry documents a shortcut for.
+/// Return the two-column shortcut table: the registry's documented shortcuts, then the crossing
+/// commands that no menu row carries.
 fn shortcut_table() -> TableData {
+    let mut rows: Vec<TableRow> = ACTIONS
+        .iter()
+        .filter_map(|row| {
+            let shortcut = row.shortcut?;
+            Some(TableRow {
+                label: row.label.to_owned(),
+                // The label carries the command name into its column; a NAME cell would repeat it.
+                cells: vec![(SHORTCUT, shortcut.text())],
+                ..TableRow::default()
+            })
+        })
+        .collect();
+    rows.extend(non_menu_shortcuts());
     TableData {
         columns: columns(&[(NAME, "Command"), (SHORTCUT, "Shortcut")]),
-        rows: ACTIONS
-            .iter()
-            .filter_map(|row| {
-                let shortcut = row.shortcut?;
-                Some(TableRow {
-                    label: row.label.to_owned(),
-                    // The label carries the command name into its column; a NAME cell would repeat
-                    // it.
-                    cells: vec![(SHORTCUT, shortcut.text())],
-                    ..TableRow::default()
-                })
-            })
-            .collect(),
+        rows,
     }
+}
+
+/// Return the shortcut rows for the crossing commands the menu does not carry.
+///
+/// The design lists seven commands (`design/mockups/index.html`, `#s-shortcuts`); the registry
+/// documents the three menu shortcuts, and these four are the console's crossing keys.
+fn non_menu_shortcuts() -> Vec<TableRow> {
+    let rows = [
+        ("Record crossing", "Enter".to_owned()),
+        ("Crossing detail", "F2".to_owned()),
+        (
+            "Delete selected crossing",
+            format!("Delete / {}", command_text("D")),
+        ),
+        ("Edit plate", command_text("E")),
+    ];
+    rows.into_iter()
+        .map(|(label, shortcut)| TableRow {
+            label: label.to_owned(),
+            cells: vec![(SHORTCUT, shortcut)],
+            ..TableRow::default()
+        })
+        .collect()
 }

@@ -93,6 +93,8 @@ pub(crate) const SHORTCUT: ColumnKey = ColumnKey::new("shortcut");
 pub(crate) const PLACE: ColumnKey = ColumnKey::new("place");
 /// The best-hand column.
 pub(crate) const HAND: ColumnKey = ColumnKey::new("hand");
+/// The best-five-cards column.
+pub(crate) const BEST5: ColumnKey = ColumnKey::new("best5");
 /// The total-time column.
 pub(crate) const TOTAL: ColumnKey = ColumnKey::new("total");
 /// The draw column.
