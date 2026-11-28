@@ -98,6 +98,26 @@ fn finished_pooled() -> Roster {
     roster
 }
 
+/// Build a finished relay roster holding one solo and one two-rider team.
+fn finished_relay() -> Roster {
+    let mut roster = mixed(PlateModel::TeamRelay);
+    add_solo(&mut roster, rider("Ada", "Lovelace", Some("F")), "1");
+    let team = add_team(
+        &mut roster,
+        team_fields(
+            "Byte Club",
+            vec![
+                rider("Grace", "Hopper", Some("F")),
+                rider("Edsger", "Dijkstra", Some("M")),
+            ],
+            Some("3"),
+        ),
+    );
+    note(&mut roster, &team, "Bench mob");
+    roster.set_status(RideStatus::Finished);
+    roster
+}
+
 /// Build a card from its code.
 fn card(code: &str) -> Card {
     Card::parse(code).expect("the card code is valid")
@@ -173,12 +193,10 @@ fn test_export_pooled_draft_writes_one_row_per_rider() -> Result<(), Box<dyn std
 
     export(&roster, &path, None)?;
 
-    let expected: &[u8] = b"FIRSTNAME,LASTNAME,TYPE,TEAMNAME,PLATE,NOTES,SEX\r\n\
-Ada,Lovelace,solo,,1,,F\r\n\
-Alan,Turing,solo,,2,,M\r\n\
-Grace,Hopper,team,Byte Club,4,Bench mob,F\r\n\
-Edsger,Dijkstra,team,Byte Club,3,,M\r\n";
-    assert_eq!(written(&path)?, expected.to_vec());
+    assert_eq!(
+        written(&path)?,
+        include_bytes!("../../fixtures/golden/pooled-draft.csv").to_vec()
+    );
     Ok(())
 }
 
@@ -205,12 +223,10 @@ fn test_export_relay_draft_repeats_the_entry_plate_on_team_rows()
 
     export(&roster, &path, None)?;
 
-    let expected: &[u8] = b"FIRSTNAME,LASTNAME,TYPE,TEAMNAME,PLATE,NOTES,SEX\r\n\
-Ada,Lovelace,solo,,1,,F\r\n\
-Alan,Turing,solo,,2,,M\r\n\
-Grace,Hopper,team,Byte Club,3,Bench mob,F\r\n\
-Edsger,Dijkstra,team,Byte Club,3,,M\r\n";
-    assert_eq!(written(&path)?, expected.to_vec());
+    assert_eq!(
+        written(&path)?,
+        include_bytes!("../../fixtures/golden/relay-draft.csv").to_vec()
+    );
     Ok(())
 }
 
@@ -243,12 +259,46 @@ fn test_export_finished_pooled_appends_stats_to_every_member_row()
     export(&roster, &path, Some(&rows))?;
 
     // U+2014 separates each hand's class from its rank.
-    let expected: &[u8] =
-        b"FIRSTNAME,LASTNAME,TYPE,TEAMNAME,PLATE,NOTES,SEX,laps,cards,best_hand,total_time\r\n\
-Ada,Lovelace,solo,,1,,F,12,5,Pair \xE2\x80\x94 Nines,3600.0\r\n\
-Grace,Hopper,team,Byte Club,4,Bench mob,F,7,5,Pair \xE2\x80\x94 Kings,1234.5\r\n\
-Edsger,Dijkstra,team,Byte Club,3,,M,7,5,Pair \xE2\x80\x94 Kings,1234.5\r\n";
-    assert_eq!(written(&path)?, expected.to_vec());
+    assert_eq!(
+        written(&path)?,
+        include_bytes!("../../fixtures/golden/pooled-finished.csv").to_vec()
+    );
+    Ok(())
+}
+
+#[test]
+fn test_export_finished_relay_appends_stats_to_every_member_row()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::TempDir::new()?;
+    let path = dir.path().join("roster.csv");
+    let roster = finished_relay();
+    let solo = with_cards(
+        EntryResult {
+            laps: 12,
+            total_time: 3600.0,
+            sex: Some("F".to_owned()),
+            ..result("1", "Ada Lovelace")
+        },
+        &["9C", "9D", "2H", "4S", "7C"],
+    );
+    let team = with_cards(
+        EntryResult {
+            kind: SnapshotKind::Team,
+            laps: 7,
+            total_time: 1234.5,
+            ..result("3", "Byte Club")
+        },
+        &["KC", "KD", "2H", "4S", "7C"],
+    );
+    let rows = vec![placed(solo, Some(1)), placed(team, Some(2))];
+
+    export(&roster, &path, Some(&rows))?;
+
+    // U+2014 separates each hand's class from its rank.
+    assert_eq!(
+        written(&path)?,
+        include_bytes!("../../fixtures/golden/relay-finished.csv").to_vec()
+    );
     Ok(())
 }
 
@@ -297,11 +347,10 @@ fn test_export_formula_leader_name_and_team_name_are_prefixed()
 
     export(&roster, &path, None)?;
 
-    let expected: &[u8] = b"FIRSTNAME,LASTNAME,TYPE,TEAMNAME,PLATE,NOTES,SEX\r\n\
-'=SUM,A1,solo,,1,,\r\n\
-Bo,Diddley,team,'=2+2,2,,\r\n\
-Sunny,Day,team,'=2+2,3,,\r\n";
-    assert_eq!(written(&path)?, expected.to_vec());
+    assert_eq!(
+        written(&path)?,
+        include_bytes!("../../fixtures/golden/formula.csv").to_vec()
+    );
     Ok(())
 }
 
@@ -437,10 +486,10 @@ fn test_export_standings_writes_the_base_header_and_rows() -> Result<(), Box<dyn
 
     export_standings(&standings_rows(), &path, false)?;
 
-    let expected: &[u8] = b"place,plate,entry,type,sex,laps,hand,draw\r\n\
-1,7,Ada Lovelace,solo,F,12,Pair \xE2\x80\x94 Nines,\r\n\
-2,9,Byte Club,team,,9,,\r\n";
-    assert_eq!(written(&path)?, expected.to_vec());
+    assert_eq!(
+        written(&path)?,
+        include_bytes!("../../fixtures/golden/standings.csv").to_vec()
+    );
     Ok(())
 }
 
@@ -452,10 +501,10 @@ fn test_export_standings_with_times_appends_the_time_column()
 
     export_standings(&standings_rows(), &path, true)?;
 
-    let expected: &[u8] = b"place,plate,entry,type,sex,laps,hand,draw,total_time\r\n\
-1,7,Ada Lovelace,solo,F,12,Pair \xE2\x80\x94 Nines,,3600.0\r\n\
-2,9,Byte Club,team,,9,,,5400.0\r\n";
-    assert_eq!(written(&path)?, expected.to_vec());
+    assert_eq!(
+        written(&path)?,
+        include_bytes!("../../fixtures/golden/standings-times.csv").to_vec()
+    );
     Ok(())
 }
 
@@ -471,9 +520,10 @@ fn test_export_standings_dns_row_writes_blank_place_and_dns_laps()
 
     export_standings(&[placed(dns, None)], &path, false)?;
 
-    let expected: &[u8] =
-        b"place,plate,entry,type,sex,laps,hand,draw\r\n,12,Zoe Quinn,solo,F,DNS,,\r\n";
-    assert_eq!(written(&path)?, expected.to_vec());
+    assert_eq!(
+        written(&path)?,
+        include_bytes!("../../fixtures/golden/standings-dns.csv").to_vec()
+    );
     Ok(())
 }
 

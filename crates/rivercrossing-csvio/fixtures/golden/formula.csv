@@ -1,0 +1,4 @@
+FIRSTNAME,LASTNAME,TYPE,TEAMNAME,PLATE,NOTES,SEX
+'=SUM,A1,solo,,1,,
+Bo,Diddley,team,'=2+2,2,,
+Sunny,Day,team,'=2+2,3,,

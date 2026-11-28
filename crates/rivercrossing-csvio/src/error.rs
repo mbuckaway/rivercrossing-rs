@@ -24,23 +24,11 @@ pub enum CsvIoError {
         /// The reader's sentence, prefixed with the stage.
         message: String,
     },
-    /// The header row maps no name column.
-    #[error("{message}")]
-    Header {
-        /// The header resolver's sentence.
-        message: String,
-    },
     /// The preview holds blocking conflicts.
     #[error("import has {count} blocking conflicts")]
     ConflictsPresent {
         /// The number of blocking conflicts.
         count: usize,
-    },
-    /// The roster refuses an import mutation.
-    #[error("{message}")]
-    Blocked {
-        /// The roster's refusal sentence.
-        message: String,
     },
     /// The committed preview no longer matches the roster.
     #[error("the preview is stale; preview the file again")]
