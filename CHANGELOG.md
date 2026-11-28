@@ -10,6 +10,27 @@ new `## [<version>]` section here.
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-11-28
+
+### Added
+
+- **ArtCraft UI redesign** — the console, dialogs, settings and standings now match the
+  ArtCraft mockups (widget rail, header stat row, combined appearance picker, Best 5
+  column, publish-form grid, seven-row shortcut table) with light/dark support.
+- **Custom controls** — a hand-painted small button (`.btn.small`) and an ISO
+  `YYYY-MM-DD` date field replace the two craft-libs gaps.
+- **Visual review harness** — recipes and screenshots for every screen, plus a
+  delete-ride end-to-end check.
+
+### Fixed
+
+- **Deleting a stopped ride** — a ride that was started then stopped now deletes from
+  the library; only a live running ride is protected.
+- **Export and publish outcomes** — every export shows an Open notice, and the publish
+  Open/Retry actions work when the native host is absent.
+- **Packaged card assets** — team-logo bitmaps resolve beside the binary in each install
+  layout.
+
 ## [2.0.0] - 2026-11-26
 
 ### Added
