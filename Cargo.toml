@@ -10,7 +10,7 @@ resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
 
 [workspace.package]
-version = "0.1.0"
+version = "2.0.0"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-only"
@@ -97,12 +97,8 @@ debug = false
 opt-level = 1
 debug = "line-tables-only"
 
-# The shipped binary: strip, thin LTO and one codegen unit (the runbook's shape),
-# so the DMG/MSI/deb carry a small, optimised executable.
+# Release installers ship stripped binaries (EPIC-13).
 [profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 1
 strip = true
 
 # Workspace deps whose crates land in later EPICs (craft-mcp-server: EPIC-13).

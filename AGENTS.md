@@ -39,18 +39,13 @@ who was not part of the design conversation should be able to build the Rust por
 |---|---|
 | `design/docs-md/requirements.md` | Numbered **R-ids** — the acceptance authority (R-87…R-92 are the Rust automation requirements) |
 | `design/docs-md/spec.md` | Engineering spec — §1–§15b are the Python oracle; §12/§14 describe the Python test/CI stages and point at §16; §16 is the Rust automation mechanism |
-| `design/docs-md/xrc-windows.md` | The Python window inventory and §15b frozen control-name registry — **behaviour oracle**; its wx canvas prose is retired |
-| `design/docs-md/ui-contract.md` | The consolidated UI contract (30 windows, 53 actions, controls, flows, gates, parity gaps) |
-| `design/docs-md/visual-style.md` | The ArtCraft design system (tokens, typography, spacing, widget vocabulary, appearance) |
-| `design/docs-md/control-mapping.md` | Frozen §15b id → `craft_ui` widget + accessible label/role |
-| `design/docs-md/screen-specs.md` | Per-window layout, states and interactions for the redesign |
+| `design/docs-md/xrc-windows.md` | The Python window inventory and the §15b frozen control-name registry — **implementation truth for UI** |
 | `design/docs-md/architecture.md` | The Rust architecture (layered crates, Action registry, persistence, exports, §12 automation) |
 | `design/docs-md/automation.md` | The Rust automation decision (Rune rejected), adopted stack, selector contract, tiers, snapshot policy, parity schema |
 | `design/docs-md/test-plan.md` | The Rust test matrix — flow → tier → mechanism → assertion, golden policy, tier owners/artifacts |
-| `design/docs-md/project-plan.md` | Rust EPIC plan (Python `task-briefs.md` is historical) |
-| `design/epic-prompts/` | Agent-ready EPIC prompts EPIC-1…15 (load each into a `tdd-rust-writer` agent; EPIC-10 has the documented owner split) |
-| `design/mockups/` | Approved ArtCraft HTML mockups (light/dark) — the visual source for the Rust UI |
-| `design/screenshots/` | Retired Python wx screenshots — historical only |
+| `design/docs-md/project-plan.md` · `task-briefs.md` | Rust EPIC plan and per-task briefs |
+| `design/epic-prompts/` | Agent-ready EPIC prompts EPIC-1…14 (load each into a `tdd-rust-writer` agent; EPIC-10 has the documented owner split) |
+| `design/screenshots/` | Python window screenshots — the visual source for the Rust UI |
 | `design/exports/*.html` | Golden results pages; their `race-data` JSON is the export oracle |
 
 `design/docs-md/` is canonical for agents. `design/docs-html/` (if present) is a stale mirror.
@@ -126,14 +121,12 @@ Source files carry a single SPDX line and no other licence header:
   "=0.1.0"`), egui/eframe `0.37.0` at `7e1c30d142bc7879d043e74b5ceb3ecfe7f51329`, winit `0.30.13` at
   `a517b3846ee8457d84ee4975110bfda6797c44dc`, wgpu `30.0`. The egui/winit forks are repeated in this
   workspace's `[patch.crates-io]` because they do not propagate from craft-libs.
-- **Where the build runs.** The per-PR gate runs on the Linux VM (`limactl shell traillens-ci`,
-  `scripts/validate-rust.sh`) and on the Mac over SSH; there is no per-PR hosted CI (the fleet
-  runners' golden AMI carries no Rust toolchain). The **release** workflow
-  (`.github/workflows/release.yml`) is GitHub-hosted and runs on a `v*` tag: `macos-14` builds the
-  arm64 DMG, `ubuntu-22.04` the `.deb`/`.rpm`, `windows-latest` the x64 MSI + portable zip, and
-  `windows-11-arm` the arm64 MSI (non-blocking), then a `release` job writes `SHA256SUMS.txt` and
-  publishes the assets. If the repo is mirrored to the Forge, retarget those jobs at the host runner
-  (`runs-on: [linux, ARM64]`), never a `box`/`fleet` label, with a `git`-owned toolchain.
+- **Where the build runs.** GitHub Actions runs the gate (`.github/workflows/gate.yml`, per PR/push)
+  and the installers (`.github/workflows/installers.yml`, on main, tags and manual dispatch). The fleet
+  runners' golden AMI carries no Rust toolchain and the forge host runner executes as user `git`, so the
+  forge box (`dev`) and the Mac remain the manual build and smoke-install hosts. If this repo is later
+  mirrored to the Forge, the job must target the host runner (`runs-on: [linux, ARM64]`), never a
+  `box`/`fleet` label, and needs a `git`-owned toolchain.
 - **`forbid(unsafe_code)`** per domain-crate root; no `unwrap`/`expect`/`panic` in production.
 - **Agent surface (EPIC-14).** The CLI and the MCP server both dispatch the same `Action` registry; the
   MCP server uses the shared **`craft-mcp-server`** crate (craft-libs), and the CLI is a hand-rolled
@@ -147,9 +140,13 @@ cargo build --locked
 cargo nextest run -P unit --locked
 cargo nextest run -P ui --locked                  # Tier A-snapshot goldens (egui_kittest)
 cargo check -p rivercrossing --release --locked   # proves the debug-gated control path is inert
-./scripts/validate-rust.sh     # the per-PR gate (fmt, clippy, release check, doc, nextest list,
-                               # msrv/hack, deny, machete, layers, ui, llvm-cov)
+./scripts/validate-rust.sh     # the per-PR gate (fmt, gitleaks, clippy, release check, doc,
+                               # nextest list, msrv/hack, deny, machete, layers, ui, llvm-cov)
 ```
+
+**No secrets in the repo.** The gate runs `gitleaks` over git history and the working tree
+(`.gitleaks.toml`); every credential lives only in GitHub Actions secrets — never in code, tests or
+docs.
 
 ---
 
@@ -161,6 +158,29 @@ cargo check -p rivercrossing --release --locked   # proves the debug-gated contr
   `feat(hands): <id> green`.
 - **No AI advertising** — never add "Generated with …", AI co-author trailers, or similar text to
   commits, code, comments, PR bodies or documentation.
+
+## Releasing
+
+A version tag is the whole release procedure — the installer workflow does the rest. Mirror the
+Python repo's flow:
+
+1. **Version + changelog on a `release/v<X.Y.Z>` branch.** Bump `[workspace.package] version` in the
+   root `Cargo.toml` and add the matching `## [<X.Y.Z>] - <date>` section to `CHANGELOG.md` (Keep a
+   Changelog). Never bump the version directly on `main`.
+2. **Merge it to `main` through a PR** so the tag sits on gated code.
+3. **Tag and push:** `git tag v<X.Y.Z> && git push origin v<X.Y.Z>`. The exact `v<X.Y.Z>` spelling
+   matters — the release job fails if the tag does not match the `Cargo.toml` version, or if the
+   version has no `CHANGELOG.md` section.
+4. **The tag publishes the GitHub release** (`.github/workflows/installers.yml`): the versioned
+   installers (`RiverCrossing-<X.Y.Z>-macos-arm64.dmg`, `-windows-<arch>.msi`,
+   `-windows-<arch>-portable.zip`, `-linux-amd64.deb`/`.rpm`) plus `SHA256SUMS.txt`, with GitHub's
+   generated notes followed by the version's CHANGELOG section. Nothing publishes if a build job or a
+   guard is red.
+5. **Signing (macOS).** With all six `APPLE_*` repo secrets present
+   (`APPLE_DEVELOPER_ID`, `APPLE_CERTIFICATE_B64`, `APPLE_CERT_PASSWORD`, `APPLE_NOTARY_KEY_ID`,
+   `APPLE_NOTARY_KEY`, `APPLE_NOTARY_ISSUER`), the macOS leg Developer-ID signs and notarizes the DMG;
+   a partial set counts as absent and publishes unsigned. The signing material lives in
+   `~/rivercrossing-signing/` (see its `README.md`). Windows ships unsigned by decision (R-01).
 
 ## Internal tools
 
