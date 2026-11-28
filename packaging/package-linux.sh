@@ -46,7 +46,7 @@ main() {
     exit 1
   fi
 
-  if ! cp "target/release/rivercrossing" "${STAGE}/usr/bin/rivercrossing"; then
+  if ! cp "target/release/RiverCrossing" "${STAGE}/usr/bin/rivercrossing"; then
     err "cannot copy the binary"
     exit 1
   fi
