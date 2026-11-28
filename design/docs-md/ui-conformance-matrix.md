@@ -35,16 +35,23 @@ Regenerate with `python3 tools/ui-review/capture.py --all` (see `tools/ui-review
 | Rider Simulator | `simulation` | Captured, not yet compared. |
 | About | `about` | Captured, not yet compared. |
 | Evaluator Self-Test | `self-test` | Captured, not yet compared. |
-| Keyboard Shortcuts | `shortcuts` | Captured; registry-driven, 3 rows (see delta). |
+| Keyboard Shortcuts | `shortcuts` | Captured; registry-driven, 7 rows (see delta). |
+| Rider Issues | `rider-issues` | Captured; populated after a simulated mixed ride. |
+| Add / Edit Rider | `add-rider` | Captured; two-pane split, Sex column, DRAFT delete notice. |
+| Add / Edit Team | `add-team` | Captured. |
+| Teams Editor | `team-editor` | Captured. |
+| Publish to WordPress | `publish-wordpress` | Captured; two-column grid, mockup captions. |
+| Ride Is Running | `exit-running` | Captured; Quit — keep ride running. |
 
 ## Dialogs not yet captured
 
-`csv_preview`, `crossing_detail`, `crossing_number`, `void_card_confirm`, `delete_ride`, `resume`,
-`start_blocked`, `exit_running`, `add_rider`, `team_editor`, `add_team`,
-`rider_issues`, `publish_wordpress`, `publish_running`.
+`csv_preview` (needs an OS file picker), `crossing_detail` (needs a feed-row click), `crossing_number`
+(plate prompt), `void_card_confirm` (from crossing detail), `delete_ride` (library row selection),
+`resume` (launch-time prior session), `start_blocked` (start gate), `publish_running` (publish job).
 
-All are golden-covered by `-P ui`; what is missing is the mockup comparison, which needs the
-remaining state recipes (a selected crossing, a roster edit, a publish).
+These are all golden-covered by `-P ui`; the mockup comparison needs a selector or launch state the
+control channel cannot reach (a file picker, a feed/library row, a prior running ride, a publish
+job). They are recorded here as **golden-covered, not mockup-compared**.
 
 ## Recipes
 
@@ -55,12 +62,28 @@ ride-dependent recipes then create a ride, run the simulator with 40 riders / 6 
 
 ## Known deltas carried forward
 
-- **Shortcuts** — the mockup lists keys that are not menu actions (Delete, ⌘D, ⌘E, Enter); the
-  dialog is registry-driven, so it shows only the documented menu shortcuts (P2).
-- **Standings** — §15b wants `Best 5` cards; the window model carries `best_lap` seconds only, so the
-  card column needs a presenter-model change (P2).
 - **Date picker** — craft's `DatePicker` can only render a locale short date, so Ride Setup uses an
-  ISO text field and loses the calendar popover (P2, craft API gap).
-- **Button size** — `Button` has no `.small` step, so `Browse…` is a default-height secondary button.
-- **Chip preview** — the organizer-logo chip shows the file name; the 64×64 preview size is not
-  exposed by the decoder path.
+  ISO text field and loses the calendar popover (accepted craft-libs API gap).
+- **Button size** — `Button` has no `.small` step, so `Browse…` is a default-height secondary button
+  (accepted craft-libs API gap).
+- **Shortcut modifier** — the goldens are generated on Linux, so the Shortcuts dialog golden renders
+  `Ctrl+`; the macOS app renders `⌘`. The mockup is the macOS spelling. Accepted platform drift.
+
+## Closed this pass
+
+- **Shortcuts** — the dialog now lists the mockup's seven rows (registry shortcuts + a small non-menu
+  table) with a platform-aware modifier.
+- **Standings Best 5** — both panes gained the `Best 5` card column; the dead `best_lap` model field
+  was removed.
+- **Logo chip** — the setup preview renders at 64×64 and the chip reads `name · 64×64`.
+
+## Mockup gaps authored
+
+- `s-console-finished` — a populated FINISHED console section (badge, Reopen Ride, final readout).
+- Ride Setup `s-setup` — the organizer-logo row gained a 64×64 preview tile beside the chip.
+
+## Still pending
+
+- Console RUNNING-populated and FINISHED/REOPENED captures (need a resumed/truly-finished ride).
+- Light/dark capture sweep (the capture tool does not yet set the theme; `ui.dialog.set` cannot set
+  the appearance field).

@@ -45,11 +45,13 @@ then GO) and resumes it where a correction dialog needs a live ride.
 Console: `console-no-ride`, `console-draft`, `console-finished`, `sim-running`.
 Dialogs: `settings`, `ride-setup`, `ride-library`, `standings-no-ride`, `standings-full`, `audit`,
 `simulation`, `shortcuts`, `self-test`, `about`, `edit-crossing`, `manual-deal`, `dnf`, `set-start`,
-`rider-editor`.
+`rider-editor`, `rider-issues`, `add-rider`, `team-editor`, `add-team`, `publish-wordpress`,
+`exit-running`.
 
-Dialogs that still need a recipe: crossing detail (needs a feed-row click), void card (from the
-detail), delete ride (library row selection), resume (launch with a prior running ride), publish
-(needs a WordPress config), and the roster editors (need rider/team creation steps).
+Dialogs that still need a recipe (golden-covered, not mockup-compared): `csv_preview` (OS file
+picker), `crossing_detail` / `crossing_number` / `void_card` (feed-row click), `delete_ride`
+(library row selection), `resume` (launch-time prior ride), `start_blocked` (start gate),
+`publish_running` (publish job).
 
 ## What this is not
 

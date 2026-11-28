@@ -11,7 +11,7 @@
 <div class="mockup">
   <div class="mockup-topbar">
     <span class="brand">RiverCrossing</span>
-    <span class="hint">ArtCraft UI mockups · 30 screens</span>
+    <span class="hint">ArtCraft UI mockups · 32 screens</span>
     <span class="spacer"></span>
     <span class="hint">All values from craft.artcraft tokens</span>
     <button class="btn small" id="theme-toggle">Dark mode</button>
@@ -57,6 +57,7 @@
     <button data-target="s-publish-running">Publishing…</button>
     <div class="group">States &amp; outcomes</div>
     <button data-target="s-states">Console States · Export Outcome</button>
+    <button data-target="s-console-finished">Console Finished</button>
   </nav>
 
   <main class="mockup-main">
@@ -193,7 +194,7 @@
           </div>
           <div class="field"><label>Short laps</label><div class="row"><label class="radio"><input type="radio" name="shortlap" checked> Hold short laps</label><label class="radio"><input type="radio" name="shortlap"> Always deal</label></div></div>
           <div class="field"><label>Tie-break order</label><div class="row wrap"><span class="chip">Best hand</span><span class="chip">Laps</span><span class="chip">Total time</span><span class="chip">Draw order</span></div></div>
-          <div class="field"><label>Organizer logo</label><div class="row"><span class="chip">logo.png · 64×64</span><span class="faint">Ready</span><button class="btn small">Browse…</button></div></div>
+          <div class="field"><label>Organizer logo</label><div class="row"><span style="width:64px;height:64px;border-radius:6px;background:var(--sunken);border:1px solid var(--control-edge);display:inline-flex;align-items:center;justify-content:center;font-size:9px;color:var(--faint);">LOGO</span><span class="chip">logo.png · 64×64</span><span class="faint">Ready</span><button class="btn small">Browse…</button></div></div>
         </div>
         <div class="dialog-footer"><button class="btn">Cancel</button><button class="btn primary">Save</button></div>
       </div></div>
@@ -766,6 +767,52 @@ publish options .......... PASS</pre>
           <span class="chip"><b>Riders</b> 40</span>
           <span class="chip"><b>Teams</b> 0</span>
           <span class="label">STOPPED · 6:00:00</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- CONSOLE FINISHED -->
+    <section class="screen" id="s-console-finished">
+      <p class="screen-caption">Console Finished — <code>main_frame</code><small>Same shell as Console; the badge is FINISHED, Start/Stop is Reopen Ride, and the clocks are the final time.</small></p>
+      <div class="app-shell">
+        <div class="app-titlebar">RiverCrossing <span class="meta">— GORBA EPIC &amp; MTB Festival 2026</span></div>
+        <div class="app-body">
+          <aside class="app-rail">
+            <button class="rail-btn"><span class="glyph">▤</span>Library</button>
+            <button class="rail-btn"><span class="glyph">☷</span>Riders</button>
+            <button class="rail-btn"><span class="glyph">⚑</span>Teams</button>
+            <button class="rail-btn"><span class="glyph">⚐</span>Issues</button>
+            <button class="rail-btn"><span class="glyph">▦</span>Standings</button>
+            <button class="rail-btn"><span class="glyph">⌕</span>Audit</button>
+            <button class="rail-btn"><span class="glyph">⚙</span>Settings</button>
+          </aside>
+          <div class="app-workspace">
+            <div class="panel"><div class="body" style="display:flex;gap:18px;align-items:center;flex-wrap:wrap;">
+              <span class="badge info">FINISHED</span><span style="width:38px;height:38px;border-radius:6px;background:var(--sunken);border:1px solid var(--control-edge);display:inline-flex;align-items:center;justify-content:center;font-size:9px;color:var(--faint);">LOGO</span>
+              <div class="stat"><span class="k">Ride</span><span class="v">GORBA EPIC 2026</span></div>
+              <div class="stat"><span class="k">Date</span><span class="v">2026-06-13</span></div>
+              <div class="stat"><span class="k">Venue</span><span class="v">GORBA Park</span></div>
+              <div class="stat"><span class="k">Organizer</span><span class="v">GORBA</span></div>
+              <div class="stat"><span class="k">Scorer</span><span class="v">M. Buckaway</span></div>
+              <div class="stat"><span class="k">Lap</span><span class="v">7.5 km</span></div>
+              <div style="flex:1"></div>
+              <div class="stat" style="align-items:flex-end;"><span class="k">Total</span><span class="v">6:00:00</span></div>
+            </div></div>
+            <div class="panel"><div class="body" style="display:flex;gap:10px;align-items:center;">
+              <button class="btn primary">Reopen Ride</button>
+              <span class="muted">The ride is finished; reopen it to keep recording.</span>
+            </div></div>
+            <div class="panel grow"><div class="body"><div class="section-label">Crossings</div><div class="help">Every recorded crossing, ranked by time.</div></div></div>
+          </div>
+        </div>
+        <div class="app-statusbar">
+          <span class="chip"><b>Crossings</b> 80</span>
+          <span class="chip"><b>Cards dealt</b> 78</span>
+          <span class="chip"><b>On course</b> 0</span>
+          <span class="chip"><b>Shoe</b> 337/417</span>
+          <span class="chip"><b>Riders</b> 40</span>
+          <span class="chip"><b>Teams</b> 6</span>
+          <span class="label">FINISHED · 6:00:00</span>
         </div>
       </div>
     </section>
