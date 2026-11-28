@@ -290,6 +290,85 @@ fn test_apply_creates_and_loads_a_ride() -> Result<(), String> {
 }
 
 #[test]
+fn test_apply_delete_ride_allows_a_running_status_when_permitted() -> Result<(), String> {
+    // Arrange
+    let (_directory, mut store) = open_store()?;
+    let id = created_id(applied(
+        &mut store,
+        StoreCommand::CreateRide {
+            config: fixture_config()?,
+            seed: Some(SEED),
+        },
+    ))?;
+    expect_appended(applied(
+        &mut store,
+        StoreCommand::Append {
+            id,
+            event: Box::new(Event {
+                action: EventAction::Start,
+                payload: json!({}),
+            }),
+        },
+    ))?;
+
+    // Act
+    let reply = applied(
+        &mut store,
+        StoreCommand::DeleteRide {
+            id,
+            typed_name: RIDE_NAME.to_owned(),
+            allow_running: true,
+        },
+    )?;
+    let rows = ride_rows(applied(&mut store, StoreCommand::Rides))?;
+
+    // Assert
+    assert!(matches!(reply, StoreReply::RideDeleted { id: deleted } if deleted == id));
+    assert_eq!(rows.len(), 0);
+    Ok(())
+}
+
+#[test]
+fn test_apply_delete_ride_refuses_a_running_status_when_forbidden() -> Result<(), String> {
+    // Arrange
+    let (_directory, mut store) = open_store()?;
+    let id = created_id(applied(
+        &mut store,
+        StoreCommand::CreateRide {
+            config: fixture_config()?,
+            seed: Some(SEED),
+        },
+    ))?;
+    expect_appended(applied(
+        &mut store,
+        StoreCommand::Append {
+            id,
+            event: Box::new(Event {
+                action: EventAction::Start,
+                payload: json!({}),
+            }),
+        },
+    ))?;
+
+    // Act
+    let result = applied(
+        &mut store,
+        StoreCommand::DeleteRide {
+            id,
+            typed_name: RIDE_NAME.to_owned(),
+            allow_running: false,
+        },
+    );
+
+    // Assert
+    assert_eq!(
+        result.err(),
+        Some(format!("ride {id} is RUNNING and cannot be deleted"))
+    );
+    Ok(())
+}
+
+#[test]
 fn test_apply_load_ride_carries_the_audit_row_count() -> Result<(), String> {
     // Arrange: a ride whose audit trail holds two roster events.
     let (_directory, mut store) = open_store()?;

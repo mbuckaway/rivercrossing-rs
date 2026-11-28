@@ -358,16 +358,28 @@ impl Store {
     /// Delete one ride and all its data, after an automatic backup.
     ///
     /// The guard runs first: the ride must exist, `typed_name` must equal the
-    /// stored name byte for byte, and the ride must not be RUNNING. Only then
-    /// does the backup run, and only after a successful backup does the one
-    /// transaction remove the dependents and the ride row.
+    /// stored name byte for byte, and a RUNNING ride is refused unless
+    /// `allow_running` is true. The caller sets `allow_running` after it checks
+    /// that no live clock runs: a stopped ride keeps a RUNNING status because
+    /// the status has no stopped variant. Only then does the backup run, and
+    /// only after a successful backup does the one transaction remove the
+    /// dependents and the ride row.
     ///
     /// # Errors
     ///
     /// Return [`StoreError::RideNotFound`], [`StoreError::RideNameMismatch`],
     /// [`StoreError::RideRunning`] for the guard, and the backup's own error
     /// when it fails. A guard refusal writes no backup and deletes nothing.
-    pub fn delete_ride(&mut self, ride_id: i64, typed_name: &str) -> Result<(), StoreError> {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the guard takes the ride id, the typed name and the caller's running allowance"
+    )]
+    pub fn delete_ride(
+        &mut self,
+        ride_id: i64,
+        typed_name: &str,
+        allow_running: bool,
+    ) -> Result<(), StoreError> {
         let (name, status) = self.ride_name_and_status(ride_id)?;
         if typed_name != name.as_str() {
             return Err(StoreError::RideNameMismatch {
@@ -376,7 +388,7 @@ impl Store {
                 name,
             });
         }
-        if ride_status_from_str(&status)? == RideStatus::Running {
+        if !allow_running && ride_status_from_str(&status)? == RideStatus::Running {
             return Err(StoreError::RideRunning { id: ride_id });
         }
         backup::run(&self.path, DEFAULT_KEEP, &SystemClock)?;

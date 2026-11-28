@@ -2324,11 +2324,23 @@ impl AppState {
         self.selected_library_row().is_some()
     }
 
-    /// Return whether the selected library ride may be deleted (never a running one).
+    /// Return whether the selected library ride may be deleted.
+    ///
+    /// Never the actively-running open ride: a stopped open ride is safe to
+    /// delete, and a non-open row cannot have a live clock.
     #[must_use]
     pub(crate) fn library_delete_ready(&self) -> bool {
-        self.selected_library_row()
-            .is_some_and(|row| row.status != RideStatus::Running)
+        let Some(row) = self.selected_library_row() else {
+            return false;
+        };
+        !self.is_live_open_ride(row.id)
+    }
+
+    /// Return whether *id* is the open ride with a live clock.
+    #[must_use]
+    fn is_live_open_ride(&self, id: i64) -> bool {
+        self.ride.as_ref().is_some_and(|ride| ride.ride_id == id)
+            && self.phase() == RidePhase::Running
     }
 
     /// Return whether the typed confirmation arms the delete.
@@ -2364,6 +2376,10 @@ impl AppState {
 
     /// Submit the typed delete confirmation.
     ///
+    /// The queued command lets the store delete a stopped open ride, whose
+    /// persisted status stays RUNNING because the status has no stopped
+    /// variant.
+    ///
     /// # Errors
     ///
     /// Return the no-selection refusal and the type-the-name gate's refusal.
@@ -2385,6 +2401,7 @@ impl AppState {
         self.pending_store.push(StoreCommand::DeleteRide {
             id,
             typed_name: typed,
+            allow_running: !self.is_live_open_ride(id),
         });
         let _ = self.dialogs.cancel();
         Ok(())

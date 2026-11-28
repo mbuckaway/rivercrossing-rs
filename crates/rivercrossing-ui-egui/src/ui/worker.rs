@@ -82,6 +82,8 @@ pub(crate) enum StoreCommand {
         id: i64,
         /// The typed confirmation line.
         typed_name: String,
+        /// Whether the caller proved that no live clock runs on the ride.
+        allow_running: bool,
     },
     /// Duplicate one ride as a new draft.
     DuplicateRide {
@@ -177,6 +179,10 @@ pub(crate) enum StoreReply {
 ///
 /// Return the store's own failure: a missing ride, an unreadable row, or a
 /// SQLite, I/O or JSON failure of the write.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one match maps each store command to its store call"
+)]
 pub(crate) fn apply(store: &mut Store, command: StoreCommand) -> Result<StoreReply, StoreError> {
     match command {
         StoreCommand::Rides => Ok(StoreReply::Rides(store.rides()?)),
@@ -202,8 +208,12 @@ pub(crate) fn apply(store: &mut Store, command: StoreCommand) -> Result<StoreRep
             Ok(StoreReply::RosterEventAppended)
         }
         StoreCommand::AuditRows { id } => Ok(StoreReply::AuditRows(store.audit_rows(id)?)),
-        StoreCommand::DeleteRide { id, typed_name } => {
-            store.delete_ride(id, &typed_name)?;
+        StoreCommand::DeleteRide {
+            id,
+            typed_name,
+            allow_running,
+        } => {
+            store.delete_ride(id, &typed_name, allow_running)?;
             Ok(StoreReply::RideDeleted { id })
         }
         StoreCommand::DuplicateRide { id } => {

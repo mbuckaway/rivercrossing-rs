@@ -1,0 +1,26 @@
+{
+  "screen": "delete-ride",
+  "steps": [
+    { "try_command": "mi_stop_ride" }, { "wait": 0.4 }, { "try_dialog_confirm": true }, { "wait": 0.4 },
+    { "try_command": "mi_finish_ride" }, { "wait": 0.4 }, { "try_dialog_confirm": true }, { "wait": 0.4 },
+    { "try_command": "mi_clear_ride" }, { "wait": 0.4 }, { "try_dialog_confirm": true }, { "wait": 0.8 },
+    { "command": "mi_new_ride" }, { "wait": 0.5 },
+    { "dialog_set": { "field": "name_input", "value": "DELETE ME RIDE" } },
+    { "dialog_set": { "field": "venue_input", "value": "Kamloops" } },
+    { "dialog_set": { "field": "organizer_input", "value": "GORBA" } },
+    { "dialog_set": { "field": "scorer_input", "value": "Scorer" } },
+    { "dialog_confirm": true }, { "wait": 2 },
+    { "command": "mi_simulation" }, { "wait": 0.5 },
+    { "dialog_set": { "field": "riders_spin", "value": "20" } },
+    { "dialog_set": { "field": "teams_spin", "value": "2" } },
+    { "dialog_set": { "field": "laps_spin", "value": "1" } },
+    { "click": { "role": "Button", "label": "Generate Riders" } }, { "wait": 1 },
+    { "click": { "role": "Button", "label": "GO" } }, { "wait": 6 },
+    { "command": "mi_start_ride" }, { "wait": 0.5 }, { "try_dialog_confirm": true }, { "wait": 0.5 },
+    { "command": "mi_stop_ride" }, { "wait": 0.5 }, { "try_dialog_confirm": true }, { "wait": 0.8 },
+    { "command": "mi_open_library" }, { "wait": 0.8 },
+    { "delete_first_ride": { "prefix": "DELETE ME RIDE" } },
+    { "wait": 0.5 },
+    { "shot": "delete-ride.png" }
+  ]
+}

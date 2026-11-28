@@ -1526,6 +1526,15 @@ fn state_with_roster(phase: RidePhase, roster: &Roster) -> Result<AppState, Stri
     Ok(state)
 }
 
+/// Return the open ride's database id, or the fixture-missing refusal.
+fn open_ride_id(state: &AppState) -> Result<i64, String> {
+    state
+        .ride
+        .as_ref()
+        .map(|ride| ride.ride_id)
+        .ok_or_else(|| "the fixture ride is not open".to_owned())
+}
+
 /// Select one rider record.
 fn select_rider(state: &mut AppState, entry: &str, rider_index: usize) {
     state.rider_editor.selected = Some(RiderSelection {
@@ -3075,25 +3084,201 @@ fn test_submit_delete_ride_requires_the_typed_name() -> Result<(), String> {
     assert_eq!(accepted, Ok(()));
     assert!(matches!(
         state.pending_store.last(),
-        Some(StoreCommand::DeleteRide { id: 7, .. })
+        Some(StoreCommand::DeleteRide {
+            id: 7,
+            allow_running: true,
+            ..
+        })
     ));
     Ok(())
 }
 
 #[test]
-fn test_library_ready_and_delete_ready_follow_the_selection() {
+fn test_submit_delete_ride_on_a_stopped_open_ride_allows_running() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::RunningStopped, &running_roster()?)?;
+    let id = open_ride_id(&state)?;
+    state.set_library_rows(vec![ride_row(id, RIDE_NAME, RideStatus::Running)]);
+    state.library.selected = Some(0);
+    state.delete_library_selected();
+    state
+        .dialogs
+        .set_field("confirm_name_input", RIDE_NAME)
+        .map_err(|_| "the field".to_owned())?;
+
+    // Act
+    let result = state.submit_delete_ride();
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert!(matches!(
+        state.pending_store.last(),
+        Some(StoreCommand::DeleteRide {
+            id: queued,
+            allow_running: true,
+            ..
+        }) if *queued == id
+    ));
+    Ok(())
+}
+
+#[test]
+fn test_submit_delete_ride_on_a_running_open_ride_forbids_running() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Running, &running_roster()?)?;
+    let id = open_ride_id(&state)?;
+    state.set_library_rows(vec![ride_row(id, RIDE_NAME, RideStatus::Running)]);
+    state.library.selected = Some(0);
+    state.delete_library_selected();
+    state
+        .dialogs
+        .set_field("confirm_name_input", RIDE_NAME)
+        .map_err(|_| "the field".to_owned())?;
+
+    // Act
+    let result = state.submit_delete_ride();
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert!(matches!(
+        state.pending_store.last(),
+        Some(StoreCommand::DeleteRide {
+            id: queued,
+            allow_running: false,
+            ..
+        }) if *queued == id
+    ));
+    Ok(())
+}
+
+#[test]
+fn test_submit_delete_ride_given_no_selection_refuses() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.submit_delete_ride();
+
+    // Assert
+    assert_eq!(result, Err("Select a ride first".to_owned()));
+}
+
+#[test]
+fn test_submit_delete_ride_given_a_stale_selection_refuses() {
+    // Arrange
+    let mut state = empty_state();
+    state.library.delete_id = Some(7);
+
+    // Act
+    let result = state.submit_delete_ride();
+
+    // Assert
+    assert_eq!(result, Err("Select a ride first".to_owned()));
+}
+
+#[test]
+fn test_library_ready_given_no_selection_is_false() {
     // Arrange
     let mut state = empty_state();
     state.set_library_rows(vec![ride_row(7, "Live", RideStatus::Running)]);
 
-    // Act and assert
-    assert!(!state.library_ready());
+    // Act
+    let ready = state.library_ready();
+
+    // Assert
+    assert!(!ready);
+}
+
+#[test]
+fn test_library_ready_given_a_selection_is_true() {
+    // Arrange
+    let mut state = empty_state();
+    state.set_library_rows(vec![ride_row(7, "Live", RideStatus::Running)]);
     state.library.selected = Some(0);
-    assert!(state.library_ready());
-    assert!(
-        !state.library_delete_ready(),
-        "a running ride is never deleted"
-    );
+
+    // Act
+    let ready = state.library_ready();
+
+    // Assert
+    assert!(ready);
+}
+
+#[test]
+fn test_library_delete_ready_given_no_selection_is_false() {
+    // Arrange
+    let mut state = empty_state();
+    state.set_library_rows(vec![ride_row(7, "Live", RideStatus::Running)]);
+
+    // Act
+    let ready = state.library_delete_ready();
+
+    // Assert
+    assert!(!ready);
+}
+
+#[test]
+fn test_library_delete_ready_given_a_stopped_open_ride_is_true() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::RunningStopped, &running_roster()?)?;
+    let id = open_ride_id(&state)?;
+    state.set_library_rows(vec![ride_row(id, RIDE_NAME, RideStatus::Running)]);
+    state.library.selected = Some(0);
+
+    // Act
+    let ready = state.library_delete_ready();
+
+    // Assert
+    assert!(ready);
+    Ok(())
+}
+
+#[test]
+fn test_library_delete_ready_given_the_actively_running_open_ride_is_false() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Running, &running_roster()?)?;
+    let id = open_ride_id(&state)?;
+    state.set_library_rows(vec![ride_row(id, RIDE_NAME, RideStatus::Running)]);
+    state.library.selected = Some(0);
+
+    // Act
+    let ready = state.library_delete_ready();
+
+    // Assert
+    assert!(!ready);
+    Ok(())
+}
+
+#[test]
+fn test_library_delete_ready_given_a_non_open_running_row_is_true() -> Result<(), String> {
+    // Arrange: the row cannot have a live clock, because another ride is open.
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    let id = open_ride_id(&state)?;
+    state.set_library_rows(vec![ride_row(id + 1, "Other ride", RideStatus::Running)]);
+    state.library.selected = Some(0);
+
+    // Act
+    let ready = state.library_delete_ready();
+
+    // Assert
+    assert!(ready);
+    Ok(())
+}
+
+#[rstest]
+#[case(RideStatus::Draft)]
+#[case(RideStatus::Finished)]
+#[case(RideStatus::Reopened)]
+fn test_library_delete_ready_given_a_closed_row_is_true(#[case] status: RideStatus) {
+    // Arrange: no ride is open, so the row cannot have a live clock.
+    let mut state = empty_state();
+    state.set_library_rows(vec![ride_row(7, "Closed ride", status)]);
+    state.library.selected = Some(0);
+
+    // Act
+    let ready = state.library_delete_ready();
+
+    // Assert
+    assert!(ready);
 }
 
 // -------------------------------------------------------------- audit

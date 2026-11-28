@@ -30,6 +30,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -72,12 +73,14 @@ class Channel:
             pass
 
 
-def launch(binary: Path, workspace: Path) -> tuple[subprocess.Popen, str, int]:
-    """Start the app and return its process, control host and port."""
+def launch(binary: Path, workspace: Path, home: Path) -> tuple[subprocess.Popen, str, int]:
+    """Start the app against a clean per-run config dir; return its process, host and port."""
     token = secrets.token_hex(32)
+    env = {**os.environ, "HOME": str(home)}
     process = subprocess.Popen(
         [str(binary), "--control", "0", "--control-token", token],
         cwd=workspace,
+        env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         text=True,
@@ -96,15 +99,51 @@ def launch(binary: Path, workspace: Path) -> tuple[subprocess.Popen, str, int]:
     raise RuntimeError("the control server never announced its port")
 
 
+def _tree_mentions(tree: object, text: str) -> bool:
+    """Return whether any access-tree node's name or value equals *text*."""
+    nodes = tree.get("nodes") if isinstance(tree, dict) else None
+    if not isinstance(nodes, list):
+        return False
+    return any(
+        isinstance(node, dict)
+        and (node.get("name") == text or node.get("value") == text)
+        for node in nodes
+    )
+
+
 def run_recipe(channel: Channel, workspace: Path, recipe: dict, out: Path) -> list[Path]:
     """Run one recipe and return the captured files."""
     captured: list[Path] = []
     screen = recipe.get("screen", "screen")
+    # A prior recipe may have left a dialog open; clear the stack before this one runs.
+    for _ in range(6):
+        try:
+            channel.call("ui.dialog.cancel", {})
+        except RuntimeError:
+            break
     for step in recipe.get("steps", []):
         if "command" in step:
             channel.call("ui.command", {"name": step["command"]})
         elif "click" in step:
             channel.call("ui.click", {"selector": step["click"]})
+        elif "click_first" in step:
+            spec = step["click_first"]
+            role = spec["role"]
+            pattern = spec.get("pattern")
+            tree = channel.call("ui.accessTree", {})
+            nodes = tree.get("nodes") if isinstance(tree, dict) else None
+            names = [
+                node.get("name")
+                for node in (nodes or [])
+                if isinstance(node, dict)
+                and node.get("role") == role
+                and isinstance(node.get("name"), str)
+                and (pattern is None or re.search(pattern, node["name"]))
+            ]
+            label = next((name for name in names if names.count(name) == 1), None)
+            if label is None:
+                raise RuntimeError(f"no unique {role!r} node matching {pattern!r}")
+            channel.call("ui.click", {"selector": {"role": role, "label": label}})
         elif "set" in step:
             channel.call("ui.set", step["set"])
         elif "dialog_set" in step:
@@ -123,6 +162,46 @@ def run_recipe(channel: Channel, workspace: Path, recipe: dict, out: Path) -> li
                 channel.call("ui.dialog.confirm", {})
             except RuntimeError:
                 pass
+        elif "assert_absent" in step:
+            tree = channel.call("ui.accessTree", {})
+            if _tree_mentions(tree, step["assert_absent"]):
+                raise RuntimeError(
+                    f"expected {step['assert_absent']!r} to be absent from the access tree"
+                )
+        elif "assert_present" in step:
+            tree = channel.call("ui.accessTree", {})
+            if not _tree_mentions(tree, step["assert_present"]):
+                raise RuntimeError(
+                    f"expected {step['assert_present']!r} to be present in the access tree"
+                )
+        elif "delete_first_ride" in step:
+            prefix = step["delete_first_ride"].get("prefix", "GORBA Test Ride #")
+            tree = channel.call("ui.accessTree", {})
+            nodes = tree.get("nodes") if isinstance(tree, dict) else None
+            name = None
+            for node in nodes or []:
+                if isinstance(node, dict) and node.get("role") == "ListItem":
+                    label = node.get("name")
+                    if isinstance(label, str) and label.startswith(prefix):
+                        name = label
+                        break
+            if name is None:
+                raise RuntimeError(f"no ride row starting with {prefix!r}")
+            channel.call("ui.click", {"selector": {"role": "ListItem", "label": name}})
+            channel.call("ui.click", {"selector": {"role": "Button", "label": "Delete"}})
+            channel.call("ui.dialog.set", {"field": "confirm_name_input", "value": name})
+            channel.call("ui.dialog.confirm", {})
+            time.sleep(float(step.get("settle", 1.5)))
+            after = channel.call("ui.accessTree", {})
+            nodes = after.get("nodes") if isinstance(after, dict) else None
+            still = any(
+                isinstance(node, dict)
+                and node.get("role") == "ListItem"
+                and node.get("name") == name
+                for node in (nodes or [])
+            )
+            if still:
+                raise RuntimeError(f"the deleted ride {name!r} is still in the library")
         elif "wait" in step:
             time.sleep(float(step["wait"]))
         elif "shot" in step:
@@ -150,6 +229,12 @@ def main() -> int:
     parser.add_argument("--binary", type=Path, default=DEFAULT_BIN)
     parser.add_argument("--workspace", type=Path, default=REPO)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument(
+        "--home",
+        type=Path,
+        default=None,
+        help="config dir for the run (default: a fresh temp dir, so captures are deterministic)",
+    )
     parser.add_argument("--recipe", type=Path, action="append", default=[])
     parser.add_argument("--all", action="store_true", help="run every recipe in recipes/")
     arguments = parser.parse_args()
@@ -162,7 +247,8 @@ def main() -> int:
     if not arguments.binary.is_file():
         parser.error(f"no debug binary at {arguments.binary}; run `cargo build -p rivercrossing`")
 
-    process, host, port = launch(arguments.binary, arguments.workspace)
+    home = arguments.home or Path(tempfile.mkdtemp(prefix="rc-capture-"))
+    process, host, port = launch(arguments.binary, arguments.workspace, home)
     failures = 0
     try:
         channel = Channel(host, port, token=process.args[-1])

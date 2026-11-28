@@ -1530,7 +1530,7 @@ fn test_store_delete_ride_writes_the_backup_before_deleting() {
 
     // Act
     store
-        .delete_ride(ride_id, "Club poker night")
+        .delete_ride(ride_id, "Club poker night", false)
         .expect("the ride deletes");
 
     // Assert
@@ -1554,7 +1554,7 @@ fn test_store_delete_ride_a_wrong_name_writes_no_backup() {
         .expect("the ride is created");
 
     // Act
-    let result = store.delete_ride(ride_id, "club poker night");
+    let result = store.delete_ride(ride_id, "club poker night", false);
 
     // Assert
     assert!(matches!(
@@ -1574,7 +1574,7 @@ fn test_store_delete_ride_an_empty_name_is_a_mismatch() {
         .expect("the ride is created");
 
     // Act
-    let result = store.delete_ride(ride_id, "");
+    let result = store.delete_ride(ride_id, "", false);
 
     // Assert
     assert!(matches!(result, Err(StoreError::RideNameMismatch { .. })));
@@ -1597,10 +1597,64 @@ fn test_store_delete_ride_a_running_ride_is_refused_without_a_backup() {
         .expect("the status is seeded");
 
     // Act
-    let result = store.delete_ride(ride_id, "Live");
+    let result = store.delete_ride(ride_id, "Live", false);
 
     // Assert
     assert!(matches!(result, Err(StoreError::RideRunning { id }) if id == ride_id));
+    assert_eq!(backup_files(&db_path).len(), 0);
+    assert_eq!(store.rides().expect("the library reads").len(), 1);
+}
+
+#[test]
+fn test_store_delete_ride_an_allowed_running_ride_is_deleted() {
+    // Arrange
+    let (directory, mut store) = temp_store();
+    let db_path = directory.path().join("rides.db");
+    let ride_id = store
+        .create_ride(&config_named("Live"), None)
+        .expect("the ride is created");
+    store
+        .conn
+        .execute(
+            "UPDATE ride SET status = 'running' WHERE id = ?1",
+            [ride_id],
+        )
+        .expect("the status is seeded");
+
+    // Act
+    store
+        .delete_ride(ride_id, "Live", true)
+        .expect("the stopped ride deletes");
+
+    // Assert
+    assert_eq!(store.rides().expect("the library reads").len(), 0);
+    assert_eq!(backup_files(&db_path).len(), 1);
+}
+
+#[test]
+fn test_store_delete_ride_a_wrong_name_is_refused_even_when_running_is_allowed() {
+    // Arrange
+    let (directory, mut store) = temp_store();
+    let db_path = directory.path().join("rides.db");
+    let ride_id = store
+        .create_ride(&config_named("Live"), None)
+        .expect("the ride is created");
+    store
+        .conn
+        .execute(
+            "UPDATE ride SET status = 'running' WHERE id = ?1",
+            [ride_id],
+        )
+        .expect("the status is seeded");
+
+    // Act
+    let result = store.delete_ride(ride_id, "live", true);
+
+    // Assert
+    assert!(matches!(
+        result,
+        Err(StoreError::RideNameMismatch { id, .. }) if id == ride_id
+    ));
     assert_eq!(backup_files(&db_path).len(), 0);
     assert_eq!(store.rides().expect("the library reads").len(), 1);
 }
@@ -1619,7 +1673,7 @@ fn test_store_delete_ride_a_busy_backup_aborts_before_any_delete() {
         .expect("the holder takes the write lock");
 
     // Act
-    let result = store.delete_ride(ride_id, "Busy");
+    let result = store.delete_ride(ride_id, "Busy", false);
 
     // Assert
     assert!(matches!(result, Err(StoreError::CheckpointBusy { .. })));
@@ -1634,7 +1688,7 @@ fn test_store_delete_ride_unknown_ride_returns_ride_not_found() {
     let (_directory, mut store) = temp_store();
 
     // Act
-    let result = store.delete_ride(999, "any name");
+    let result = store.delete_ride(999, "any name", false);
 
     // Assert
     assert!(matches!(result, Err(StoreError::RideNotFound { id: 999 })));
@@ -1659,7 +1713,7 @@ fn test_store_delete_ride_removes_every_dependent_row() {
 
     // Act
     store
-        .delete_ride(ride_id, "Dependents")
+        .delete_ride(ride_id, "Dependents", false)
         .expect("the ride deletes");
 
     // Assert
@@ -1698,7 +1752,7 @@ fn test_store_delete_ride_keeps_other_rides() {
 
     // Act
     store
-        .delete_ride(doomed, "Doomed")
+        .delete_ride(doomed, "Doomed", false)
         .expect("the ride deletes");
 
     // Assert
