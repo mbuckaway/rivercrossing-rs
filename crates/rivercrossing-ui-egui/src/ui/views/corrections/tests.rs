@@ -295,3 +295,56 @@ fn test_edit_crossing_given_no_credited_card_hides_the_void_button() {
         "a crossing with no card offers no void action"
     );
 }
+
+#[test]
+fn test_set_start_typing_an_iso_date_persists_it_to_the_dialog() {
+    // Arrange
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    state
+        .borrow_mut()
+        .dialogs
+        .open("set_start_dlg", None)
+        .expect("the start dialog opens");
+    let mut fixture = body_fixture(&state, set_start);
+    let field = fixture.by_label("Start date").expect("the date field");
+
+    // Act
+    fixture.click(&field);
+    fixture.type_text("2026-06-13");
+
+    // Assert: the field writes the ISO text back to the frozen field.
+    assert_eq!(
+        state.borrow().dialogs.field("start_date_picker"),
+        Some("2026-06-13")
+    );
+}
+
+#[test]
+fn test_set_start_given_a_non_iso_date_is_rejected_by_the_presenter() {
+    // Arrange: the field keeps whatever the operator types.
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    state
+        .borrow_mut()
+        .dialogs
+        .open("set_start_dlg", None)
+        .expect("the start dialog opens");
+    state
+        .borrow_mut()
+        .dialogs
+        .set_field("start_date_picker", "13/06/2026")
+        .expect("the date field");
+    let fixture = body_fixture(&state, set_start);
+
+    // Act: the form hands the raw text to the presenter's validator.
+    let rejected = crate::ui::presenters::setup::parse_date("13/06/2026");
+
+    // Assert: the view shows the typed text unchanged, and the presenter refuses it.
+    assert!(
+        fixture.texts().iter().any(|run| run.text == "13/06/2026"),
+        "the field shows the typed date unchanged"
+    );
+    assert_eq!(
+        rejected,
+        Err("Date must be YYYY-MM-DD, got '13/06/2026'".to_owned())
+    );
+}

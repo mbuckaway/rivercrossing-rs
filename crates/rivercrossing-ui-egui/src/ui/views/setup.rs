@@ -9,23 +9,21 @@
 
 use std::path::PathBuf;
 
-use craft::egui::{Color32, Key, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo};
-use craft::theme::Srgba;
+use craft::egui::{Key, Response, Role, Sense, Ui, WidgetInfo};
 use craft::theme::TypeRole;
 use craft::theme::Variant;
 use craft::theme::variant::Tone;
-use craft::ui::buttons::Button;
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _};
 use craft::ui::display::{Badge, Shade, Text};
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::sections::Section;
-use craft::ui::style::UiTokens;
 use rivercrossing_cards::JokersMode;
 use rivercrossing_ride::{EntryMode, PlateModel};
 
 use super::dialogs::{
-    field_caption, notice, pair, radio_group, stack_decimal_field, stack_select, stack_text_field,
-    stack_text_field_wide, stack_whole_field, triple,
+    field_caption, focus_ring, iso_date_field, notice, pair, radio_group, small_button,
+    stack_decimal_field, stack_select, stack_text_field, stack_text_field_wide, stack_whole_field,
+    triple,
 };
 use crate::ui::state::AppState;
 
@@ -78,12 +76,6 @@ const STATUS_READY: &str = "Ready";
 /// The logo row's button label.
 const BROWSE_LABEL: &str = "Browse…";
 
-/// The focus ring's width, in points.
-const FOCUS_RING_WIDTH: f32 = 2.0;
-
-/// The gap between a chip and its focus ring, in points.
-const FOCUS_RING_GAP: f32 = 1.0;
-
 /// Show the ride-setup form.
 pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
     notice(ui, "setup_lock_notice", Tone::Info, LOCK_NOTICE);
@@ -101,7 +93,7 @@ fn ride_group(ui: &mut Ui, state: &mut AppState) {
     pair(ui, |left, right| {
         stack_text_field(left, state, "name_input", "Ride name");
         // The mockup writes the date as `2026-06-13`, the field's own ISO spelling.
-        stack_text_field(right, state, "date_picker", "Date");
+        iso_date_field(right, state, "date_picker", "Date");
     });
     pair(ui, |left, right| {
         stack_text_field(left, state, "start_time_picker", "Start time");
@@ -340,19 +332,6 @@ fn pill(ui: &mut Ui, label: impl Into<Label>) -> Response {
     Badge::new(label).variant(Variant::SECONDARY).show(ui)
 }
 
-/// Ring a focused chip in the theme's focus line.
-fn focus_ring(ui: &Ui, rect: Rect) {
-    let env = Env::of(ui);
-    let corners = UiTokens::corner(env.tokens.shape.radius.pill);
-    let ink = Color32::from(Srgba::from(env.tokens.color.line.focus));
-    ui.painter().rect_stroke(
-        rect.expand(FOCUS_RING_GAP),
-        corners,
-        Stroke::new(FOCUS_RING_WIDTH, ink),
-        StrokeKind::Outside,
-    );
-}
-
 /// Show the organizer logo row: the preview tile, the chosen file's chip, its status and Browse.
 ///
 /// The frozen ids are the design's (`logo_preview_bmp`, `logo_status_lbl`, `logo_browse_btn`); the
@@ -389,11 +368,7 @@ fn logo_group(ui: &mut Ui, state: &mut AppState) {
         });
         ui.add_space(Env::of(ui).tokens.space.pad.regular);
         ui.push_id("logo_browse_btn", |ui| {
-            if Button::new(BROWSE_LABEL)
-                .variant(Variant::SECONDARY)
-                .show(ui)
-                .clicked()
-            {
+            if small_button(ui, BROWSE_LABEL, Variant::SECONDARY, true) {
                 // The picker is the platform's, so the app raises it on its next logic pass.
                 state.choose_logo = true;
             }

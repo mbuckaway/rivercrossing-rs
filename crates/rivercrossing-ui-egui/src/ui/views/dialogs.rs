@@ -13,10 +13,14 @@ use std::borrow::Cow;
 
 use craft::behavior::ColumnKey;
 use craft::behavior::{ColumnWidth, DisplayOrder, ItemSource, NavShape, Selection};
-use craft::egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
+use craft::egui::{
+    Align, Align2, Color32, FontId, Layout, Rect, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder,
+    WidgetInfo, pos2, vec2,
+};
 use craft::theme::TypeRole;
 use craft::theme::Variant;
 use craft::theme::variant::{Emphasis, Tone};
+use craft::theme::{Rgba, Srgba};
 use craft::ui::choice::{Checkbox, Radio, RadioGroup};
 use craft::ui::contract::{
     Bind, ColumnSpec, Entry, LeastWidth, Props as _, Show as _, ShowCollection as _,
@@ -26,10 +30,12 @@ use craft::ui::dialog::Dialog;
 use craft::ui::display::{Badge, Shade, Text};
 use craft::ui::list::{List, ListRow};
 use craft::ui::notices::Notice;
-use craft::ui::pickers::{DatePicker, PickedDate, Select};
+use craft::ui::pickers::Select;
 use craft::ui::primitives::Span;
+use craft::ui::runtime::env::Env;
 use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::sections::{DialogRole, FooterButton};
+use craft::ui::style::UiTokens;
 use craft::ui::table::Table;
 use craft::ui::text::{NumberField, TextField};
 
@@ -525,6 +531,173 @@ fn button_enabled(state: &AppState, id: &str, button: Button) -> bool {
     }
 }
 
+// ------------------------------------------------------------------- controls
+
+/// The `.btn.small` height in points (`design/mockups/chrome.css`).
+const SMALL_BUTTON_HEIGHT: f32 = 22.0;
+
+/// The `.btn.small` side padding in points (`design/mockups/chrome.css`).
+const SMALL_BUTTON_PAD: f32 = 9.0;
+
+/// The focus ring's width, in points.
+const FOCUS_RING_WIDTH: f32 = 2.0;
+
+/// The gap between a control and its focus ring, in points.
+const FOCUS_RING_GAP: f32 = 1.0;
+
+/// The pointer and enablement facts a small button's look reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SmallState {
+    /// Whether the button accepts a click.
+    enabled: bool,
+    /// Whether the pointer rests over the button.
+    hovered: bool,
+    /// Whether the pointer holds the button down.
+    pressed: bool,
+}
+
+/// The colours a small button paints.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SmallLook {
+    /// The pill's fill.
+    fill: Rgba,
+    /// The pill's 1 pt edge.
+    edge: Rgba,
+    /// The caption's ink.
+    ink: Rgba,
+}
+
+/// Return the colours a small button of *variant* paints in *state*.
+fn small_look(tokens: &UiTokens, variant: Variant, state: SmallState) -> SmallLook {
+    let colors = &tokens.color;
+    if !state.enabled {
+        return SmallLook {
+            fill: colors.state.disabled_fill,
+            edge: colors.line.border,
+            ink: colors.text.disabled,
+        };
+    }
+    let (rest, hover, pressed, edge, ink) = if variant == Variant::PRIMARY {
+        (
+            colors.accent.strong,
+            colors.accent.strong_hover,
+            colors.accent.strong_pressed,
+            colors.accent.strong,
+            colors.text.on_strong,
+        )
+    } else if variant == Variant::DANGER {
+        (
+            colors.status.bad.solid,
+            colors.status.bad.solid_hover,
+            colors.status.bad.solid_pressed,
+            colors.status.bad.solid,
+            colors.text.on_status,
+        )
+    } else {
+        (
+            colors.surface.panel,
+            colors.state.hover,
+            colors.state.pressed,
+            colors.line.control_edge,
+            colors.text.normal,
+        )
+    };
+    let fill = if state.pressed {
+        pressed
+    } else if state.hovered {
+        hover
+    } else {
+        rest
+    };
+    SmallLook { fill, edge, ink }
+}
+
+/// Show a small pill button; return whether it was clicked this pass.
+///
+/// Craft's `Button` takes its height, padding and label role from its tokens, so the mockup's
+/// `.btn.small` (22 pt high, 9 pt side padding, a caption label) is painted here. The access node
+/// keeps the stock button's role and label, so a role-and-label selector resolves it unchanged.
+pub(crate) fn small_button(
+    ui: &mut Ui,
+    label: &'static str,
+    variant: Variant,
+    enabled: bool,
+) -> bool {
+    let env = Env::of(ui);
+    let font = FontId::proportional(env.tokens.typography.caption.size);
+    let resting = small_look(
+        &env.tokens,
+        variant,
+        SmallState {
+            enabled,
+            hovered: false,
+            pressed: false,
+        },
+    );
+    let width = ui
+        .painter()
+        .layout_no_wrap(
+            label.to_owned(),
+            font.clone(),
+            Color32::from(Srgba::from(resting.ink)),
+        )
+        .size()
+        .x;
+    let size = vec2(width + 2.0 * SMALL_BUTTON_PAD, SMALL_BUTTON_HEIGHT);
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
+    let look = small_look(
+        &env.tokens,
+        variant,
+        SmallState {
+            enabled,
+            hovered: response.hovered(),
+            pressed: response.is_pointer_button_down_on(),
+        },
+    );
+    let corners = UiTokens::corner(env.tokens.shape.radius.pill);
+    ui.painter()
+        .rect_filled(rect, corners, Color32::from(Srgba::from(look.fill)));
+    ui.painter().rect_stroke(
+        rect,
+        corners,
+        Stroke::new(
+            env.tokens.stroke.thin,
+            Color32::from(Srgba::from(look.edge)),
+        ),
+        StrokeKind::Inside,
+    );
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        label,
+        font,
+        Color32::from(Srgba::from(look.ink)),
+    );
+    if response.has_focus() {
+        focus_ring(ui, rect);
+    }
+    enabled && response.clicked()
+}
+
+/// Ring a focused control in the theme's focus line.
+pub(crate) fn focus_ring(ui: &Ui, rect: Rect) {
+    let env = Env::of(ui);
+    let corners = UiTokens::corner(env.tokens.shape.radius.pill);
+    let ink = Color32::from(Srgba::from(env.tokens.color.line.focus));
+    ui.painter().rect_stroke(
+        rect.expand(FOCUS_RING_GAP),
+        corners,
+        Stroke::new(FOCUS_RING_WIDTH, ink),
+        StrokeKind::Outside,
+    );
+}
+
 // --------------------------------------------------------------------- fields
 
 /// Show one text field bound to a dialog's frozen field id.
@@ -717,29 +890,27 @@ pub(crate) fn stack_secret_field(
 /// The date field's placeholder while it holds no date.
 pub(crate) const DATE_PLACEHOLDER: &str = "YYYY-MM-DD";
 
-/// Show one date picker bound to a dialog's ISO-date field.
-pub(crate) fn stack_date_field(
+/// Show one ISO-date text field bound to a dialog's frozen field id.
+///
+/// The mockup writes the date as a plain `YYYY-MM-DD` input, so the field carries the text and the
+/// presenter parses and refuses it; no date parsing lives here.
+pub(crate) fn iso_date_field(
     ui: &mut Ui,
     state: &mut AppState,
     id: &'static str,
     label: &'static str,
 ) {
     let stored = state.dialogs.field(id).unwrap_or_default().to_owned();
-    let mut picked = PickedDate::parse(&stored);
+    let mut value = stored.clone();
     ui.push_id(id, |ui| {
         field_caption(ui, label);
-        if picked.is_none() {
-            // An unset date is not the epoch: the format hint stands in for the empty field.
-            let _ = Text::new(DATE_PLACEHOLDER)
-                .role(TypeRole::Caption)
-                .shade(Shade::Muted)
-                .show(ui);
-        }
-        let _ = DatePicker::new(label, Bind::bound(&mut picked)).show(ui);
+        let _ = TextField::new(label, Bind::bound(&mut value))
+            .placeholder(DATE_PLACEHOLDER)
+            .sizing(CONTROL_SIZING)
+            .show(ui);
     });
-    let text = picked.map_or_else(String::new, |date| date.iso());
-    if text != stored {
-        let _ = state.dialogs.set_field(id, text);
+    if value != stored {
+        let _ = state.dialogs.set_field(id, value);
     }
 }
 

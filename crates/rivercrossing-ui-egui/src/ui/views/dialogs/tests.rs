@@ -2,17 +2,24 @@
 
 //! Unit tests for the dialog host's button roles and close mapping.
 
-use craft::egui::Vec2;
+use std::cell::Cell;
+use std::rc::Rc;
+
+use craft::egui::{Color32, Shape, Vec2};
+use craft::theme::{Srgba, Variant};
 use craft::ui::contract::{LeastWidth, Sizing};
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::runtime::access::Role;
+use craft::ui::runtime::env::Env;
 use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::sections::DialogRole;
 use craft::ui::testing::Fixture;
+use craft::ui::testing::focus::AccessActionKind;
 
 use super::{
-    Activation, CONTROL_SIZING, activation, button_label, button_role, decimal_value, dialog_title,
-    field_caption, least_width, message_body, message_spans, radio_group, select_value, triple,
+    Activation, CONTROL_SIZING, SMALL_BUTTON_HEIGHT, SmallState, activation, button_label,
+    button_role, decimal_value, dialog_title, field_caption, least_width, message_body,
+    message_spans, radio_group, select_value, small_button, small_look, triple,
 };
 use crate::ui::dialogs::spec::{Button, DialogSpec, spec};
 use crate::ui::state::AppState;
@@ -689,4 +696,215 @@ fn test_message_spans_given_the_name_last_emits_no_empty_suffix() {
         spans.first().map(|span| span.text.as_ref()),
         Some("Your ride is ")
     );
+}
+
+// ------------------------------------------------------------- the small button
+
+/// Return a fixture showing one small button and the flag that latches its click.
+fn small_fixture(variant: Variant, enabled: bool) -> (Fixture, Rc<Cell<bool>>) {
+    let clicked = Rc::new(Cell::new(false));
+    let seen = Rc::clone(&clicked);
+    let mut fixture = Fixture::new(move |ui| {
+        let hit = small_button(ui, "Browse…", variant, enabled);
+        seen.set(seen.get() || hit);
+    });
+    fixture.room(Vec2::new(320.0, 120.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(2);
+    (fixture, clicked)
+}
+
+/// Return the fills of every rect the latest frame painted.
+fn rect_fills(fixture: &mut Fixture) -> Vec<Color32> {
+    fixture
+        .frame_shapes()
+        .into_iter()
+        .filter_map(|shape| match shape {
+            Shape::Rect(rect) => Some(rect.fill),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Return the token colour a small button's look paints, as egui holds it.
+fn ink(color: craft::theme::Rgba) -> Color32 {
+    Color32::from(Srgba::from(color))
+}
+
+#[test]
+fn test_small_button_given_a_secondary_button_is_22_points_high() {
+    // Arrange
+    let (mut fixture, clicked) = small_fixture(Variant::SECONDARY, true);
+    let target = fixture.by_label("Browse…").expect("the small button shows");
+
+    // Act
+    fixture.click(&target);
+
+    // Assert: the mockup's `.btn.small` height, and the click reaches the caller.
+    assert_eq!(target.rect.height(), SMALL_BUTTON_HEIGHT);
+    assert!(clicked.get(), "the enabled button reports its click");
+}
+
+#[test]
+fn test_small_button_given_a_disabled_button_ignores_the_click() {
+    // Arrange
+    let (mut fixture, clicked) = small_fixture(Variant::SECONDARY, false);
+    let target = fixture
+        .by_label("Browse…")
+        .expect("the disabled button still shows");
+
+    // Act
+    fixture.click(&target);
+
+    // Assert
+    assert!(!clicked.get(), "a disabled button reports no click");
+}
+
+#[test]
+fn test_small_button_given_the_primary_variant_paints_the_accent_fill() {
+    // Arrange
+    let (mut fixture, _clicked) = small_fixture(Variant::PRIMARY, true);
+    let accent = ink(Env::of_root(fixture.ctx()).tokens.color.accent.strong);
+
+    // Act
+    let fills = rect_fills(&mut fixture);
+
+    // Assert: the primary face takes the accent fill, as `.btn.primary` does.
+    assert!(
+        fills.contains(&accent),
+        "the primary fill shows: {fills:?} {accent:?}"
+    );
+}
+
+#[test]
+fn test_small_button_given_the_danger_variant_paints_the_bad_fill() {
+    // Arrange
+    let (mut fixture, _clicked) = small_fixture(Variant::DANGER, true);
+    let bad = ink(Env::of_root(fixture.ctx()).tokens.color.status.bad.solid);
+
+    // Act
+    let fills = rect_fills(&mut fixture);
+
+    // Assert: the danger face takes the bad token, not the accent.
+    assert!(fills.contains(&bad), "the danger fill shows: {fills:?}");
+}
+
+#[test]
+fn test_small_button_given_the_browse_label_keeps_the_button_role() {
+    // Arrange
+    let (fixture, _clicked) = small_fixture(Variant::SECONDARY, true);
+
+    // Act
+    let named = fixture
+        .by_role(Role::BUTTON)
+        .into_iter()
+        .find(|target| fixture.tree().name_of(target.node) == Some("Browse…"));
+
+    // Assert: the frozen `{role:"Button", label:"Browse…"}` selector still resolves.
+    assert!(named.is_some(), "the small button reports the Button role");
+}
+
+#[test]
+fn test_small_button_a_focused_button_draws_the_focus_ring() {
+    // Arrange
+    let (mut fixture, _clicked) = small_fixture(Variant::SECONDARY, true);
+    let target = fixture.by_label("Browse…").expect("the small button shows");
+    let focus = ink(Env::of_root(fixture.ctx()).tokens.color.line.focus);
+
+    // Act
+    fixture.access(AccessActionKind::Focus, &target);
+    let shapes = fixture.frame_shapes();
+
+    // Assert
+    let ringed = shapes.iter().any(|shape| {
+        matches!(shape, Shape::Rect(rect) if rect.stroke.color == focus && rect.stroke.width > 0.0)
+    });
+    assert!(ringed, "the focused button shows its ring");
+}
+
+#[test]
+fn test_small_look_given_a_resting_secondary_button_returns_the_panel_fill() {
+    // Arrange
+    let (fixture, _clicked) = small_fixture(Variant::SECONDARY, true);
+    let env = Env::of_root(fixture.ctx());
+
+    // Act
+    let look = small_look(
+        &env.tokens,
+        Variant::SECONDARY,
+        SmallState {
+            enabled: true,
+            hovered: false,
+            pressed: false,
+        },
+    );
+
+    // Assert
+    assert_eq!(look.fill, env.tokens.color.surface.panel);
+    assert_eq!(look.edge, env.tokens.color.line.control_edge);
+    assert_eq!(look.ink, env.tokens.color.text.normal);
+}
+
+#[test]
+fn test_small_look_given_a_hovered_secondary_button_returns_the_hover_fill() {
+    // Arrange
+    let (fixture, _clicked) = small_fixture(Variant::SECONDARY, true);
+    let env = Env::of_root(fixture.ctx());
+
+    // Act
+    let look = small_look(
+        &env.tokens,
+        Variant::SECONDARY,
+        SmallState {
+            enabled: true,
+            hovered: true,
+            pressed: false,
+        },
+    );
+
+    // Assert
+    assert_eq!(look.fill, env.tokens.color.state.hover);
+}
+
+#[test]
+fn test_small_look_given_a_pressed_secondary_button_returns_the_pressed_fill() {
+    // Arrange
+    let (fixture, _clicked) = small_fixture(Variant::SECONDARY, true);
+    let env = Env::of_root(fixture.ctx());
+
+    // Act
+    let look = small_look(
+        &env.tokens,
+        Variant::SECONDARY,
+        SmallState {
+            enabled: true,
+            hovered: true,
+            pressed: true,
+        },
+    );
+
+    // Assert
+    assert_eq!(look.fill, env.tokens.color.state.pressed);
+}
+
+#[test]
+fn test_small_look_given_a_disabled_button_returns_the_disabled_ink() {
+    // Arrange
+    let (fixture, _clicked) = small_fixture(Variant::PRIMARY, false);
+    let env = Env::of_root(fixture.ctx());
+
+    // Act
+    let look = small_look(
+        &env.tokens,
+        Variant::PRIMARY,
+        SmallState {
+            enabled: false,
+            hovered: true,
+            pressed: true,
+        },
+    );
+
+    // Assert
+    assert_eq!(look.fill, env.tokens.color.state.disabled_fill);
+    assert_eq!(look.ink, env.tokens.color.text.disabled);
 }

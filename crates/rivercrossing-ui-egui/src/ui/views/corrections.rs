@@ -8,7 +8,7 @@ use craft::ui::buttons::Button;
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::text::TextField;
 
-use super::dialogs::{field_caption, stack_date_field, stack_text_field_filled, value};
+use super::dialogs::{field_caption, iso_date_field, stack_text_field_filled, value};
 use crate::ui::state::AppState;
 
 #[cfg(test)]
@@ -92,7 +92,7 @@ pub(crate) fn crossing_number(ui: &mut Ui, state: &mut AppState) {
 
 /// Show the set-start form.
 pub(crate) fn set_start(ui: &mut Ui, state: &mut AppState) {
-    stack_date_field(ui, state, "start_date_picker", "Start date");
+    iso_date_field(ui, state, "start_date_picker", "Start date");
     stack_text_field_filled(ui, state, "start_time_picker", "Start time (H:MM:SS)");
 }
 

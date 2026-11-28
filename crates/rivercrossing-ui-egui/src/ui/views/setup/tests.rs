@@ -363,6 +363,61 @@ fn test_body_date_field_shows_the_seeded_iso_date() {
     assert!(shown.contains(&"2026-06-13"), "the date field shows ISO");
 }
 
+#[test]
+fn test_body_an_empty_date_field_shows_the_iso_placeholder() {
+    // Arrange
+    let state = setup_state();
+
+    // Act
+    let fixture = setup_fixture(&state);
+
+    // Assert: the format hint stands in for the empty field.
+    assert!(
+        fixture.texts().iter().any(|run| run.text == "YYYY-MM-DD"),
+        "the empty date field offers its format as a placeholder"
+    );
+}
+
+#[test]
+fn test_body_typing_an_iso_date_persists_it_to_the_dialog() {
+    // Arrange
+    let state = setup_state();
+    let mut fixture = setup_fixture(&state);
+    let field = fixture.by_label("Date").expect("the date field");
+
+    // Act
+    fixture.click(&field);
+    fixture.type_text("2026-06-13");
+
+    // Assert
+    assert_eq!(
+        state.borrow().dialogs.field("date_picker"),
+        Some("2026-06-13")
+    );
+}
+
+#[test]
+fn test_body_given_a_malformed_date_the_form_reports_the_presenter_message() {
+    // Arrange
+    let state = setup_state();
+    let seeded = state
+        .borrow_mut()
+        .dialogs
+        .set_field("date_picker", "2026-13-45");
+    assert_eq!(seeded, Ok(()));
+    let _fixture = setup_fixture(&state);
+
+    // Act: the dialog's OK runs the presenter's validation.
+    let outcome = state.borrow_mut().submit_setup();
+
+    // Assert
+    let errors = outcome.expect_err("the malformed date is refused");
+    assert!(
+        errors.contains(&"Date must be YYYY-MM-DD, got '2026-13-45'".to_owned()),
+        "the presenter's date message shows: {errors:?}"
+    );
+}
+
 // ---------------------------------------------------------------- tie-break chips
 
 #[test]

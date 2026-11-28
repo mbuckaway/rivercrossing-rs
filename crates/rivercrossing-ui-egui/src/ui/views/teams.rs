@@ -15,8 +15,8 @@ use craft::ui::contract::{Props as _, Show as _};
 use craft::ui::display::{Badge, Shade, Text};
 
 use super::dialogs::{
-    COUNT, NAME, TableData, TableRow, columns, field_caption, notice, split, stack_flag,
-    stack_text_field, stack_text_field_lines, table, value,
+    COUNT, NAME, TableData, TableRow, columns, field_caption, notice, small_button, split,
+    stack_flag, stack_text_field, stack_text_field_lines, table, value,
 };
 use crate::ui::state::AppState;
 
@@ -271,11 +271,7 @@ fn logo_row(ui: &mut Ui, state: &mut AppState) {
             .show(ui);
         ui.add_space(gap);
         ui.push_id("pick_card_btn", |ui| {
-            if Button::new(BROWSE_LABEL)
-                .variant(Variant::SECONDARY)
-                .show(ui)
-                .clicked()
-            {
+            if small_button(ui, BROWSE_LABEL, Variant::SECONDARY, true) {
                 let _ = state.pick_team_card();
             }
         });
