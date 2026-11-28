@@ -33,6 +33,8 @@ use rivercrossing_standings::hand_name::hand_name;
 use rivercrossing_standings::rank::rank_by_kind;
 use rivercrossing_standings::{LIVE_TIEBREAK_ORDER, Placed, ZeroLapMode};
 
+use super::data_source::card_text;
+
 #[cfg(test)]
 mod tests;
 
@@ -55,10 +57,10 @@ pub(crate) const CORRECTION_ACTIONS: [EventAction; 8] = [
 ///
 /// `place` is `None` for a did-not-start row, which no ranker emits; only the
 /// team/solo split appends one. `hand` is the human prose name, empty for an
-/// entry that never credited a card. `draw` is the entry's drawn tie-break card
-/// as its card code, empty while no draw happened and on a DNS row.
-/// `total_time` is the last crossing minus the gun and `best_lap` is the
-/// quickest derived lap, both in whole seconds.
+/// entry that never credited a card, and `best5` is that hand's five cards as
+/// suit-glyph tokens. `draw` is the entry's drawn tie-break card as its card
+/// code, empty while no draw happened and on a DNS row. `total_time` is the
+/// last crossing minus the gun, in whole seconds.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct StandingsRowModel {
     /// The 1-based place inside the row's own section, or `None` for a DNS row.
@@ -75,12 +77,12 @@ pub(crate) struct StandingsRowModel {
     pub(crate) laps: u32,
     /// The hand's prose name, empty when the entry holds no card.
     pub(crate) hand: String,
+    /// The hand's five cards as suit-glyph tokens, space-joined.
+    pub(crate) best5: String,
     /// The drawn tie-break card's code, empty when the entry drew none.
     pub(crate) draw: String,
     /// The last crossing minus the gun, in seconds.
     pub(crate) total_time: f64,
-    /// The quickest derived lap, in seconds.
-    pub(crate) best_lap: f64,
 }
 
 /// The results window's whole model.
@@ -198,9 +200,15 @@ fn row_model(placed: &Placed) -> StandingsRowModel {
         sex: result.sex.clone(),
         laps: result.laps,
         hand: hand_name(&result.hand).unwrap_or_default(),
+        best5: result
+            .hand
+            .best5()
+            .iter()
+            .map(|card| card_text(&card.code()))
+            .collect::<Vec<_>>()
+            .join(" "),
         draw: draw_text(placed),
         total_time: result.total_time,
-        best_lap: result.best_lap,
     }
 }
 

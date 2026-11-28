@@ -1,0 +1,4 @@
+FIRSTNAME,LASTNAME,TYPE,TEAMNAME,PLATE,NOTES,SEX,laps,cards,best_hand,total_time
+Ada,Lovelace,solo,,1,,F,12,5,Pair — Nines,3600.0
+Grace,Hopper,team,Byte Club,3,Bench mob,F,7,5,Pair — Kings,1234.5
+Edsger,Dijkstra,team,Byte Club,3,,M,7,5,Pair — Kings,1234.5

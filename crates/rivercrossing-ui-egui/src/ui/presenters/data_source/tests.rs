@@ -13,8 +13,8 @@ use rivercrossing_store::Store;
 use rstest::rstest;
 
 use super::{
-    FeedRow, StopLight, clock_fraction, clock_seconds, counters, current_lap, feed_rows,
-    filter_rows, format_duration, is_miss, review_rows, status_text, stop_light_mode,
+    FeedRow, StopLight, card_text, clock_fraction, clock_seconds, counters, current_lap, feed_rows,
+    filter_rows, format_duration, is_miss, review_rows, status_text, stop_light_mode, time_text,
 };
 
 /// The ride name every fixture uses.
@@ -143,8 +143,10 @@ fn crossing(seq: u32) -> Result<Crossing, String> {
 fn row(plate: &str, name: &str, card: Option<&str>) -> FeedRow {
     FeedRow {
         entry: EntryId("entry".to_owned()),
+        time: "10:00".to_owned(),
         plate: plate.to_owned(),
         name: name.to_owned(),
+        team: String::new(),
         lap: 1,
         lap_time: 100.0,
         total_time: 100.0,
@@ -336,7 +338,9 @@ fn test_feed_rows_flag_a_short_lap() -> Result<(), String> {
         .crossings()
         .get(1)
         .ok_or("the second lap is missing")?;
-    let dealt = engine.held_card_for(second).map(|card| card.code());
+    let dealt = engine
+        .held_card_for(second)
+        .map(|card| card_text(&card.code()));
 
     // Act
     let rows = feed_rows(&engine, &roster);
@@ -837,4 +841,32 @@ fn test_a_miss_row_has_no_total() -> Result<(), String> {
     assert_eq!(rows.len(), 1);
     assert!(rows[0].total_time.abs() < f64::EPSILON);
     Ok(())
+}
+
+#[rstest::rstest]
+#[case::diamond("9D", "9♦")]
+#[case::heart("10H", "10♥")]
+#[case::spade("AS", "A♠")]
+#[case::club("KC", "K♣")]
+#[case::joker("JK", "Joker")]
+fn test_card_text_draws_the_suit_glyph(#[case] code: &str, #[case] expected: &str) {
+    // Act
+    let text = card_text(code);
+
+    // Assert
+    assert_eq!(text, expected);
+}
+
+#[rstest]
+#[case::midnight(0_i64, "00:00")]
+#[case::evening(22 * 3600 + 41 * 60, "22:41")]
+fn test_time_text_reads_the_ride_offset(#[case] seconds: i64, #[case] expected: &str) {
+    // Arrange: a crossing at that many seconds after the epoch, in the ride's offset.
+    let at = Timestamp::UNIX_EPOCH + time::Duration::seconds(seconds);
+
+    // Act
+    let text = time_text(time::UtcOffset::UTC, at);
+
+    // Assert
+    assert_eq!(text, expected);
 }

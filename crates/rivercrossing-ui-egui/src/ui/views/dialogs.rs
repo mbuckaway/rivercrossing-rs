@@ -1,120 +1,150 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The dialog host: the top [`DialogStack`] dialog shown over an `egui::Modal`.
+//! The dialog host: the top [`DialogStack`] dialog shown as an `ArtCraft` `dialog::Dialog`.
 //!
-//! The title, the fields and the buttons in focus order come from the frozen
-//! [`crate::ui::dialogs::spec`] contract. Esc routes through the stack's cancel, Enter through its
-//! default, and a clicked button reports its own id through [`DialogStack::activate`]. The ride
-//! setup's OK validates its form and hands the config to the app; every other dialog only reports
-//! its event until its own screen lands in a later release.
+//! The title, the fields and the buttons in the frozen contract's order come from
+//! [`crate::ui::dialogs::spec`]. The craft dialog owns Esc, Enter, the focus trap and the footer's
+//! platform order; a clicked or activated button reports its frozen button through
+//! [`DialogStack::activate`] and Esc through [`DialogStack::key`]. The ride setup's OK validates its
+//! form and hands the config to the app; every other dialog only reports its event until its own
+//! screen lands in a later release.
 
-use craft::egui::{self, Context, Key, Modifiers, Response, Stroke, Ui};
+use std::borrow::Cow;
 
-use super::text;
+use craft::behavior::ColumnKey;
+use craft::behavior::{ColumnWidth, DisplayOrder, ItemSource, NavShape, Selection};
+use craft::egui::{
+    Align, Align2, Color32, FontId, Layout, Rect, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder,
+    WidgetInfo, pos2, vec2,
+};
+use craft::theme::TypeRole;
+use craft::theme::Variant;
+use craft::theme::variant::{Emphasis, Tone};
+use craft::theme::{Rgba, Srgba};
+use craft::ui::choice::{Checkbox, Radio, RadioGroup};
+use craft::ui::contract::{
+    Bind, ColumnSpec, Entry, LeastWidth, Props as _, Show as _, ShowCollection as _,
+    ShowContainer as _, Sizing,
+};
+use craft::ui::dialog::Dialog;
+use craft::ui::display::{Badge, Shade, Text};
+use craft::ui::list::{List, ListRow};
+use craft::ui::notices::Notice;
+use craft::ui::pickers::Select;
+use craft::ui::primitives::Span;
+use craft::ui::runtime::env::Env;
+use craft::ui::runtime::overlay::CloseReason;
+use craft::ui::sections::{DialogRole, FooterButton};
+use craft::ui::style::UiTokens;
+use craft::ui::table::Table;
+use craft::ui::text::{NumberField, TextField};
+
 use super::{
     audit, corrections, csv, issues, library, publish, results, riders, selftest, settings, setup,
     simulation, system, teams,
 };
 use crate::ui::dialogs::spec::{self, Button, DialogSpec};
-use crate::ui::dialogs::stack::{self, Focus};
-use crate::ui::ids;
+use crate::ui::dialogs::stack::{self, Key};
 use crate::ui::state::{AppState, NativeTask};
+
+#[cfg(test)]
+mod tests;
+
+/// The dialogs whose tables or two-column rows need a wide window.
+const WIDE: [&str; 11] = [
+    "ride_setup_dlg",
+    "shortcuts_dlg",
+    "rider_editor_dlg",
+    "csv_preview_dlg",
+    "team_editor_dlg",
+    "rider_issues_dlg",
+    "ride_library_dlg",
+    "audit_dlg",
+    "results_dlg",
+    "settings_dlg",
+    "publish_wordpress_dlg",
+];
+
+/// The name column, shared by the dialogs whose first column names a row.
+pub(crate) const NAME: ColumnKey = ColumnKey::new("name");
+/// The plate column.
+pub(crate) const PLATE: ColumnKey = ColumnKey::new("plate");
+/// The team column.
+pub(crate) const TEAM: ColumnKey = ColumnKey::new("team");
+/// The sex column.
+pub(crate) const SEX: ColumnKey = ColumnKey::new("sex");
+/// The lap column.
+pub(crate) const LAP: ColumnKey = ColumnKey::new("lap");
+/// The time column.
+pub(crate) const TIME: ColumnKey = ColumnKey::new("time");
+/// The date column.
+pub(crate) const DATE: ColumnKey = ColumnKey::new("date");
+/// The kind column.
+pub(crate) const KIND: ColumnKey = ColumnKey::new("kind");
+/// The count column.
+pub(crate) const COUNT: ColumnKey = ColumnKey::new("count");
+/// The status column.
+pub(crate) const STATUS: ColumnKey = ColumnKey::new("status");
+/// The issue column.
+pub(crate) const ISSUE: ColumnKey = ColumnKey::new("issue");
+/// The action column.
+pub(crate) const ACTION: ColumnKey = ColumnKey::new("action");
+/// The entry column.
+pub(crate) const ENTRY: ColumnKey = ColumnKey::new("entry");
+/// The reason column.
+pub(crate) const REASON: ColumnKey = ColumnKey::new("reason");
+/// The shortcut column.
+pub(crate) const SHORTCUT: ColumnKey = ColumnKey::new("shortcut");
+/// The place column.
+pub(crate) const PLACE: ColumnKey = ColumnKey::new("place");
+/// The best-hand column.
+pub(crate) const HAND: ColumnKey = ColumnKey::new("hand");
+/// The best-five-cards column.
+pub(crate) const BEST5: ColumnKey = ColumnKey::new("best5");
+/// The total-time column.
+pub(crate) const TOTAL: ColumnKey = ColumnKey::new("total");
+/// The draw column.
+pub(crate) const DRAW: ColumnKey = ColumnKey::new("draw");
 
 /// What closed the dialog this pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Activation {
-    /// A clicked button.
+    /// A clicked or activated button.
     Button(Button),
-    /// Enter, the default button.
-    Enter,
-    /// Esc, the cancel button.
+    /// Esc, the close action, or another close that is not a pick.
     Escape,
 }
 
 /// Show the top dialog, when one is open.
-pub(crate) fn show(ctx: &Context, state: &mut AppState) {
+pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
     let Some(top) = state.dialogs.top().cloned() else {
         return;
     };
     let Some(spec) = spec::spec(top.id) else {
         return;
     };
-    let focused = match &top.focus {
-        Focus::Field(field) => Some(*field),
-        Focus::Button(_) => None,
-    };
-    let mut activation: Option<Activation> = None;
-    let ctx = ctx.clone();
-    let modal = egui::Modal::new(egui::Id::unique(top.id)).show(&ctx, |ui| {
-        ui.set_min_width(480.0);
-        let title = dialog_title(state, spec);
-        ui.heading(title).accessible_name(title);
-        match top.id {
-            "ride_setup_dlg" => setup::body(ui, state, focused),
-            "rider_editor_dlg" => riders::editor_body(ui, state),
-            "add_rider_dlg" => riders::form_body(ui, state, focused),
-            "team_editor_dlg" => teams::editor_body(ui, state),
-            "add_team_dlg" => teams::form_body(ui, state, focused),
-            "csv_preview_dlg" => csv::body(ui, state),
-            "rider_issues_dlg" => issues::body(ui, state),
-            "ride_library_dlg" => library::body(ui, state),
-            "delete_ride_dlg" => library::delete_body(ui, state, focused),
-            "audit_dlg" => audit::body(ui, state),
-            "settings_dlg" => settings::body(ui, state),
-            "selftest_dlg" => selftest::body(ui, state),
-            "about_dlg" => system::about(ui, state),
-            "shortcuts_dlg" => system::shortcuts(ui, state),
-            "edit_crossing_dlg" => corrections::edit_crossing(ui, state, focused),
-            "manual_deal_dlg" => corrections::manual_deal(ui, state, focused),
-            "dnf_confirm_dlg" => corrections::dnf(ui, state, focused),
-            "void_card_confirm_dlg" => corrections::void_card(ui, state, focused),
-            "crossing_number_dlg" => corrections::crossing_number(ui, state, focused),
-            "set_start_dlg" => corrections::set_start(ui, state, focused),
-            "crossing_detail_dlg" => corrections::detail(ui, state),
-            "results_dlg" => results::body(ui, state),
-            "publish_wordpress_dlg" => publish::form_body(ui, state, focused),
-            "publish_running_dlg" => publish::running_body(ui, state),
-            "simulation_dlg" => simulation::form_body(ui, state),
-            "sim_running_dlg" => simulation::running_body(ui, state),
-            "resume_dlg" => message_body(ui, state.launch_message.as_deref()),
-            "exit_running_dlg" => message_body(ui, state.quit_message.as_deref()),
-            _ => generic_fields(ui, state, top.id, focused),
-        }
-        ui.separator();
-        ui.horizontal(|ui| {
-            for button in spec.buttons {
-                let response = ui
-                    .push_id(button.as_str(), |ui| {
-                        ui.add_enabled(
-                            button_enabled(state, top.id, *button),
-                            egui::Button::new(button_label(state, top.id, *button)),
-                        )
-                    })
-                    .inner;
-                if top.focus == Focus::Button(*button) {
-                    focus_ring(ui, &response);
-                }
-                if response.clicked() {
-                    activation = Some(Activation::Button(*button));
-                }
-            }
-        });
-    });
-    if modal.should_close() {
-        activation = Some(Activation::Escape);
-    }
-    if ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter)) {
-        activation = Some(Activation::Enter);
-    }
-    apply(state, spec, activation);
+    let mut open = true;
+    let output = ui
+        .push_id(spec.id, |ui| {
+            let title = dialog_title(state, spec);
+            let shown = Dialog::new(title)
+                .least_width(least_width(spec))
+                .buttons(footer_buttons(state, spec))
+                .close_on_enter(true)
+                .opened(Bind::bound(&mut open))
+                .show(ui, |ui, _| body(ui, state, spec.id));
+            shown.output
+        })
+        .inner;
+    apply(state, spec, activation(output.closed, output.picked, spec));
 }
 
 /// Show the pending native confirmation, when an action raised one.
 ///
 /// The action has not run yet: the confirmation queues its command only when the operator picks
 /// the confirm button. Cancel, Esc and a backdrop click clear the confirmation and run nothing.
-/// The Cancel button holds the keyboard focus, so Enter is the safe answer.
-pub(crate) fn show_native(ctx: &Context, state: &mut AppState) {
+/// Cancel is the accepting button, so it holds the keyboard focus and Enter is the safe answer.
+pub(crate) fn show_native(ui: &mut Ui, state: &mut AppState) {
     let Some(native) = state.pending_native.as_ref() else {
         return;
     };
@@ -122,56 +152,207 @@ pub(crate) fn show_native(ctx: &Context, state: &mut AppState) {
         // A save picker has no in-app stand-in; an unavailable host posts the notice instead.
         return;
     }
-    let dialog = native.dialog;
-    let then = native.then.clone();
-    let title = AppState::native_title(dialog);
+    let title = AppState::native_title(native.dialog);
     let message = state.native_message(native);
-    let confirm = AppState::native_confirm_label(native);
-    let mut choice: Option<bool> = None;
-    let ctx = ctx.clone();
-    let focus_key = egui::Id::unique(("native-confirm-focus", then.as_str()));
-    let modal =
-        egui::Modal::new(egui::Id::unique(("native-confirm", then.as_str()))).show(&ctx, |ui| {
-            ui.set_min_width(380.0);
-            ui.heading(title).accessible_name(title);
-            text(ui, &message);
-            ui.separator();
-            ui.horizontal(|ui| {
-                let cancel = ui
-                    .push_id("native_cancel_btn", |ui| ui.button("Cancel"))
-                    .inner;
-                let accepted = ui
-                    .push_id("native_confirm_btn", |ui| ui.button(confirm))
-                    .inner
-                    .accessible_name(format!("Confirm {confirm}"));
-                let focused = ui.data(|data| data.get_temp::<bool>(focus_key).unwrap_or(false));
-                if !focused {
-                    cancel.request_focus();
-                    ui.data_mut(|data| data.insert_temp(focus_key, true));
-                }
-                if cancel.clicked() {
-                    choice = Some(false);
-                }
-                if accepted.clicked() {
-                    choice = Some(true);
-                }
-            });
-        });
-    if modal.should_close() {
-        choice = Some(false);
+    let confirm = format!("Confirm {}", AppState::native_confirm_label(native));
+    let then = native.then.clone();
+    let mut open = true;
+    let output = ui
+        .push_id(("native-confirm", then.as_str()), |ui| {
+            let buttons = [
+                FooterButton::new("Cancel", DialogRole::Accept),
+                FooterButton::new(confirm, DialogRole::Destructive),
+            ];
+            Dialog::new(title)
+                .buttons(buttons)
+                .opened(Bind::bound(&mut open))
+                .show(ui, |ui, _| {
+                    let _ = Text::new(message.clone()).show(ui);
+                })
+                .output
+        })
+        .inner;
+    if output.picked == Some(1) {
+        let _ = state.confirm_native();
+    } else if output.picked.is_some() || output.closed.is_some() {
+        let _ = state.cancel_native();
     }
-    match choice {
-        Some(true) => {
-            let _ = state.confirm_native();
+}
+
+/// Return the button a footer pick or the dialog's close reports.
+fn activation(
+    closed: Option<CloseReason>,
+    picked: Option<usize>,
+    spec: &DialogSpec,
+) -> Option<Activation> {
+    if let Some(index) = picked {
+        return spec.buttons.get(index).copied().map(Activation::Button);
+    }
+    match closed? {
+        CloseReason::Enter | CloseReason::Activated => {
+            Some(Activation::Button(stack::primary_button(spec)))
         }
-        Some(false) => {
-            let _ = state.cancel_native();
+        _ => Some(Activation::Escape),
+    }
+}
+
+/// Return the footer role of *button*: the Enter button accepts, the cancel leaves, and the
+/// destructive outcomes take the danger look.
+fn button_role(spec: &DialogSpec, button: Button) -> DialogRole {
+    if button == stack::primary_button(spec) {
+        return DialogRole::Accept;
+    }
+    if button == spec.cancel {
+        return DialogRole::Cancel;
+    }
+    if is_danger(button) {
+        return DialogRole::Destructive;
+    }
+    DialogRole::Other
+}
+
+/// Return whether the button destroys something. An OK that is neither the default nor the cancel
+/// is the Exit Running dialog's "quit and keep the ride running", the one destructive OK.
+fn is_danger(button: Button) -> bool {
+    matches!(
+        button,
+        Button::Ok | Button::Delete | Button::Custom("delete_btn" | "void_card_btn")
+    )
+}
+
+/// Return the dialog's least width: the wide role for the dialogs whose tables need it.
+fn least_width(spec: &DialogSpec) -> LeastWidth {
+    if WIDE.contains(&spec.id) {
+        LeastWidth::WideDialog
+    } else {
+        LeastWidth::Dialog
+    }
+}
+
+/// Return the footer buttons: the frozen labels, roles and enabled states.
+fn footer_buttons(state: &AppState, spec: &DialogSpec) -> Vec<FooterButton> {
+    spec.buttons
+        .iter()
+        .map(|button| {
+            FooterButton::new(
+                button_label(state, spec.id, *button),
+                button_role(spec, *button),
+            )
+            .enabled(button_enabled(state, spec.id, *button))
+        })
+        .collect()
+}
+
+/// Show the dialog's body, dispatched by its frozen window id.
+fn body(ui: &mut Ui, state: &mut AppState, id: &str) {
+    // Frozen field ids repeat across windows (`plate_input` is the console's and the deal
+    // dialog's), and a dialog renders over the console in the same pass; a per-window scope keeps
+    // the widget ids unique.
+    ui.push_id(("dialog", id), |ui| body_in(ui, state, id));
+}
+
+/// Show the body of dialog *id* inside the window's id scope.
+fn body_in(ui: &mut Ui, state: &mut AppState, id: &str) {
+    match id {
+        "ride_setup_dlg" => setup::body(ui, state),
+        "add_rider_dlg" => riders::form_body(ui, state),
+        "add_team_dlg" => teams::form_body(ui, state),
+        "edit_crossing_dlg" => corrections::edit_crossing(ui, state),
+        "manual_deal_dlg" => corrections::manual_deal(ui, state),
+        "dnf_confirm_dlg" => corrections::dnf(ui, state),
+        "void_card_confirm_dlg" => corrections::void_card(ui, state),
+        "crossing_number_dlg" => corrections::crossing_number(ui, state),
+        "set_start_dlg" => corrections::set_start(ui, state),
+        "publish_wordpress_dlg" => publish::form_body(ui, state),
+        "simulation_dlg" => simulation::form_body(ui, state),
+        other => report_body(ui, state, other),
+    }
+}
+
+/// Show a dialog whose body is a report or a table.
+fn report_body(ui: &mut Ui, state: &mut AppState, id: &str) {
+    match id {
+        "rider_editor_dlg" => riders::editor_body(ui, state),
+        "team_editor_dlg" => teams::editor_body(ui, state),
+        "csv_preview_dlg" => csv::body(ui, state),
+        "rider_issues_dlg" => issues::body(ui, state),
+        "ride_library_dlg" => library::body(ui, state),
+        "audit_dlg" => audit::body(ui, state),
+        "results_dlg" => results::body(ui, state),
+        "shortcuts_dlg" => system::shortcuts(ui),
+        "selftest_dlg" => selftest::body(ui, state),
+        "crossing_detail_dlg" => corrections::detail(ui, state),
+        other => notice_body(ui, state, other),
+    }
+}
+
+/// Show a dialog whose body is a message, a notice or a progress window.
+fn notice_body(ui: &mut Ui, state: &mut AppState, id: &str) {
+    match id {
+        "delete_ride_dlg" => library::delete_body(ui, state),
+        "resume_dlg" => {
+            let (message, name) = (state.launch_message.clone(), state.launch_ride_name.clone());
+            message_body(ui, message, name.as_deref());
         }
-        None => {}
+        "exit_running_dlg" => {
+            let (message, name) = (state.quit_message.clone(), state.quit_ride_name.clone());
+            message_body(ui, message, name.as_deref());
+        }
+        "start_blocked_dlg" => blocked_body(ui, state),
+        "settings_dlg" => settings::body(ui, state),
+        "about_dlg" => system::about(ui),
+        "publish_running_dlg" => publish::running_body(ui, state),
+        "sim_running_dlg" => simulation::running_body(ui, state),
+        _ => {}
     }
-    if state.pending_native.is_none() {
-        ctx.data_mut(|data| data.remove::<bool>(focus_key));
+}
+
+/// Show a dialog's message line, with the ride name emphasised.
+fn message_body(ui: &mut Ui, message: Option<String>, name: Option<&str>) {
+    let shown = message.unwrap_or_default();
+    ui.push_id("message_lbl", |ui| {
+        let _ = Text::styled(message_spans(&shown, name)).show(ui);
+    });
+}
+
+/// Return the message's styled spans: the ride name is the strong value the mockup emphasises.
+fn message_spans(message: &str, name: Option<&str>) -> Vec<Span<'static>> {
+    let Some(name) = name.filter(|name| !name.is_empty()) else {
+        return vec![Span::new(message.to_owned())];
+    };
+    let Some(at) = message.find(name) else {
+        return vec![Span::new(message.to_owned())];
+    };
+    let mut spans = Vec::with_capacity(3);
+    let before = message.get(..at).unwrap_or_default();
+    if !before.is_empty() {
+        spans.push(Span::new(before.to_owned()));
     }
+    spans.push(Span::new(name.to_owned()).strong());
+    let after = message.get(at + name.len()..).unwrap_or_default();
+    if !after.is_empty() {
+        spans.push(Span::new(after.to_owned()));
+    }
+    spans
+}
+
+/// Show why the ride cannot start: the notice over the frozen reason list.
+fn blocked_body(ui: &mut Ui, state: &AppState) {
+    let reasons: Vec<String> = state
+        .notice
+        .clone()
+        .unwrap_or_default()
+        .split("; ")
+        .map(str::to_owned)
+        .collect();
+    let _ = Notice::new(Tone::Bad, "The ride cannot start yet.").show(ui);
+    ui.push_id("start_blocked_list", |ui| {
+        let _ = List::<usize>::new("Cannot start").max_rows(6).show_items(
+            ui,
+            &Lines(&reasons),
+            &mut |key, _| ListRow::new(reasons.get(*key).cloned().unwrap_or_default()),
+        );
+    });
 }
 
 /// Route the activation to the dialog stack.
@@ -179,88 +360,97 @@ fn apply(state: &mut AppState, spec: &DialogSpec, activation: Option<Activation>
     let Some(activation) = activation else {
         return;
     };
-    let submitting = matches!(
-        activation,
-        Activation::Button(Button::Ok) | Activation::Enter
-    );
-    if submitting {
-        if let Some(outcome) = state.submit_top_form() {
-            // A refused form keeps the dialog open and shows its messages in the infobar.
-            let _ = outcome;
-            return;
-        }
-        if spec.id == "exit_running_dlg" {
-            // OK is "Quit — keep ride running": the ride keeps timing on the wall clock.
-            state.confirm_quit();
-            let _ = state.dialogs.key(stack::Key::Escape);
-            return;
-        }
+    let Activation::Button(button) = activation else {
+        escape(state, spec);
+        return;
+    };
+    if button == Button::Ok && !spec.destructive && state.submit_top_form().is_some() {
+        // A refused form keeps the dialog open and shows its messages in the infobar; a submitted
+        // one closes itself.
+        return;
     }
-    match (spec.id, activation) {
-        (_, Activation::Escape) => {
-            if spec.id == "simulation_dlg" {
-                state.persist_sim_settings();
-            }
-            let _ = state.dialogs.key(stack::Key::Escape);
-        }
-        ("ride_library_dlg", Activation::Button(Button::Custom("duplicate_btn"))) => {
+    route(state, spec, button);
+}
+
+/// Route one button to its dialog's action, or close the dialog.
+fn route(state: &mut AppState, spec: &DialogSpec, button: Button) {
+    if spec.id == "exit_running_dlg" && button == Button::Ok {
+        // OK is "Quit — keep ride running": the ride keeps timing on the wall clock.
+        state.confirm_quit();
+        escape(state, spec);
+        return;
+    }
+    if route_editor(state, spec.id, button) || route_running(state, spec.id, button) {
+        return;
+    }
+    if button == spec.cancel || is_close(button) {
+        escape(state, spec);
+        return;
+    }
+    let _ = state.dialogs.activate(button);
+}
+
+/// Run an editor or list dialog's own action for *button*; return whether it had one.
+fn route_editor(state: &mut AppState, id: &str, button: Button) -> bool {
+    match (id, button) {
+        ("ride_library_dlg", Button::Custom("duplicate_btn")) => {
             let _ = state.duplicate_library_selected();
         }
-        ("ride_library_dlg", Activation::Button(Button::Delete)) => {
+        ("ride_library_dlg", Button::Delete) => {
             let _ = state.delete_library_selected();
         }
-        ("delete_ride_dlg", Activation::Button(Button::Delete)) => {
+        ("delete_ride_dlg", Button::Delete) => {
             let _ = state.submit_delete_ride();
         }
-        ("exit_running_dlg", Activation::Button(Button::Custom("finish_first_btn"))) => {
-            state.finish_and_quit();
-            let _ = state.dialogs.key(stack::Key::Escape);
-        }
-        ("resume_dlg", Activation::Button(Button::Custom("continue_btn"))) => {
-            state.resume_continue();
-        }
-        ("resume_dlg", Activation::Button(Button::Custom("library_btn"))) => {
-            state.resume_library();
-        }
-        ("selftest_dlg", Activation::Button(Button::Custom("rerun_btn"))) => {
-            state.rerun_selftest();
-        }
-        ("crossing_detail_dlg", Activation::Button(Button::Custom("edit_btn"))) => {
-            state.open_crossing_number();
-        }
-        ("crossing_detail_dlg", Activation::Button(Button::Custom("edit_time_btn"))) => {
-            state.open_edit_crossing();
-        }
-        ("crossing_detail_dlg", Activation::Button(Button::Custom("void_card_btn"))) => {
-            state.open_void_card();
-        }
-        ("crossing_detail_dlg", Activation::Button(Button::Custom("delete_btn"))) => {
+        ("resume_dlg", Button::Custom("continue_btn")) => state.resume_continue(),
+        ("resume_dlg", Button::Custom("library_btn")) => state.resume_library(),
+        ("selftest_dlg", Button::Custom("rerun_btn")) => state.rerun_selftest(),
+        ("crossing_detail_dlg", Button::Custom("edit_btn")) => state.open_crossing_number(),
+        ("crossing_detail_dlg", Button::Custom("edit_time_btn")) => state.open_edit_crossing(),
+        ("crossing_detail_dlg", Button::Custom("void_card_btn")) => state.open_void_card(),
+        ("crossing_detail_dlg", Button::Custom("delete_btn")) => {
             let _ = state.raise_delete_crossing();
         }
-        ("simulation_dlg", Activation::Button(Button::Custom("gen_riders_btn"))) => {
+        _ => return false,
+    }
+    true
+}
+
+/// Run a lifecycle, simulator or publish dialog's own action for *button*; return whether it had
+/// one.
+fn route_running(state: &mut AppState, id: &str, button: Button) -> bool {
+    match (id, button) {
+        ("exit_running_dlg", Button::Custom("finish_first_btn")) => state.finish_and_quit(),
+        ("simulation_dlg", Button::Custom("new_ride_btn")) => {
+            let today = time::OffsetDateTime::now_utc().date();
+            if let Err(message) = state.create_sim_test_ride(today) {
+                state.note(message);
+            }
+        }
+        ("simulation_dlg", Button::Custom("gen_riders_btn")) => {
             if let Err(message) = state.generate_sim_riders() {
                 state.note(message);
             }
         }
-        ("simulation_dlg", Activation::Button(Button::Custom("check_btn"))) => {
-            state.check_simulation();
+        ("simulation_dlg", Button::Custom("check_btn")) => state.check_simulation(),
+        ("simulation_dlg", Button::Custom("go_btn")) => {
+            if let Err(message) = state.submit_simulation() {
+                state.note(message);
+            }
         }
-        ("publish_running_dlg", Activation::Button(Button::Custom("cancel_btn"))) => {
-            state.request_publish_cancel();
-        }
-        ("sim_running_dlg", Activation::Button(Button::Custom("cancel_btn"))) => {
-            state.request_sim_cancel();
-        }
-        (_, Activation::Enter) => {
-            let _ = state.dialogs.key(stack::Key::Enter);
-        }
-        (_, Activation::Button(button)) if button == spec.cancel || is_close(button) => {
-            let _ = state.dialogs.key(stack::Key::Escape);
-        }
-        (_, Activation::Button(button)) => {
-            let _ = state.dialogs.activate(button);
-        }
+        ("publish_running_dlg", Button::Custom("cancel_btn")) => state.request_publish_cancel(),
+        ("sim_running_dlg", Button::Custom("cancel_btn")) => state.request_sim_cancel(),
+        _ => return false,
     }
+    true
+}
+
+/// Close the dialog as its cancel: Esc, the close action, or the safe button.
+fn escape(state: &mut AppState, spec: &DialogSpec) {
+    if spec.id == "simulation_dlg" {
+        state.persist_sim_settings();
+    }
+    let _ = state.dialogs.key(Key::Escape);
 }
 
 /// Return whether the button only dismisses its dialog.
@@ -268,14 +458,10 @@ fn is_close(button: Button) -> bool {
     button == Button::Close
 }
 
-/// Show a dialog's message line.
-fn message_body(ui: &mut Ui, message: Option<&str>) {
-    ui.push_id("message_lbl", |ui| text(ui, message.unwrap_or("")));
-}
-
-/// Return the dialog's displayed title; the Add windows retitle in edit mode.
+/// Return the dialog's displayed title; the Add and Setup windows retitle in edit mode.
 fn dialog_title(state: &AppState, spec: &DialogSpec) -> &'static str {
     match spec.id {
+        "ride_setup_dlg" if state.setup_edit.is_some() => "Edit Ride",
         "add_rider_dlg" if state.rider_editor.editing.is_some() => "Edit Rider",
         "add_team_dlg" if state.team_editor.editing.is_some() => "Edit Team",
         "edit_crossing_dlg" if state.correction.add => "Add Crossing at Time",
@@ -286,15 +472,17 @@ fn dialog_title(state: &AppState, spec: &DialogSpec) -> &'static str {
 /// Return the human label of a dialog button.
 fn button_label(state: &AppState, id: &str, button: Button) -> &'static str {
     match (id, button) {
-        ("add_rider_dlg" | "settings_dlg", Button::Ok) => "Save",
+        ("add_rider_dlg" | "ride_setup_dlg", Button::Ok) => "Save",
         ("add_team_dlg", Button::Ok) if state.team_editor.editing.is_some() => "Save",
         ("add_team_dlg", Button::Ok) => "Add",
         ("csv_preview_dlg", Button::Ok) => "Import",
         ("ride_library_dlg", Button::Ok) => "Open",
+        ("ride_library_dlg", Button::Custom("duplicate_btn")) => "Duplicate…",
         ("publish_wordpress_dlg", Button::Ok) => "Publish",
-        ("simulation_dlg", Button::Ok) => "GO",
+        ("simulation_dlg", Button::Custom("new_ride_btn")) => "New Ride",
         ("simulation_dlg", Button::Custom("gen_riders_btn")) => "Generate Riders",
         ("simulation_dlg", Button::Custom("check_btn")) => "Check",
+        ("simulation_dlg", Button::Custom("go_btn")) => "GO",
         ("publish_running_dlg" | "sim_running_dlg", Button::Custom("cancel_btn"))
         | (_, Button::Cancel) => "Cancel",
         ("exit_running_dlg", Button::Ok) => "Quit — keep ride running",
@@ -308,6 +496,7 @@ fn button_label(state: &AppState, id: &str, button: Button) -> &'static str {
         ("crossing_detail_dlg", Button::Custom("edit_btn")) => "Edit Plate",
         ("crossing_detail_dlg", Button::Custom("edit_time_btn")) => "Edit Time…",
         ("crossing_detail_dlg", Button::Custom("void_card_btn")) => "Void Card…",
+        ("crossing_detail_dlg", Button::Custom("delete_btn")) => "Delete…",
         (_, Button::Custom(id)) => id,
     }
 }
@@ -324,6 +513,8 @@ fn button_enabled(state: &AppState, id: &str, button: Button) -> bool {
         ("delete_ride_dlg", Button::Delete) => state.delete_ride_armed(),
         ("ride_library_dlg", Button::Ok | Button::Custom("duplicate_btn")) => state.library_ready(),
         ("ride_library_dlg", Button::Delete) => state.library_delete_ready(),
+        ("simulation_dlg", Button::Custom("new_ride_btn")) => state.sim_new_ride_enabled(),
+        ("simulation_dlg", Button::Custom("go_btn")) => state.sim_go_enabled(),
         ("crossing_detail_dlg", Button::Custom("edit_btn")) => {
             actions.is_some_and(|actions| actions.edit)
         }
@@ -340,91 +531,770 @@ fn button_enabled(state: &AppState, id: &str, button: Button) -> bool {
     }
 }
 
+// ------------------------------------------------------------------- controls
+
+/// The `.btn.small` height in points (`design/mockups/chrome.css`).
+const SMALL_BUTTON_HEIGHT: f32 = 22.0;
+
+/// The `.btn.small` side padding in points (`design/mockups/chrome.css`).
+const SMALL_BUTTON_PAD: f32 = 9.0;
+
+/// The focus ring's width, in points.
+const FOCUS_RING_WIDTH: f32 = 2.0;
+
+/// The gap between a control and its focus ring, in points.
+const FOCUS_RING_GAP: f32 = 1.0;
+
+/// The pointer and enablement facts a small button's look reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SmallState {
+    /// Whether the button accepts a click.
+    enabled: bool,
+    /// Whether the pointer rests over the button.
+    hovered: bool,
+    /// Whether the pointer holds the button down.
+    pressed: bool,
+}
+
+/// The colours a small button paints.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SmallLook {
+    /// The pill's fill.
+    fill: Rgba,
+    /// The pill's 1 pt edge.
+    edge: Rgba,
+    /// The caption's ink.
+    ink: Rgba,
+}
+
+/// Return the colours a small button of *variant* paints in *state*.
+fn small_look(tokens: &UiTokens, variant: Variant, state: SmallState) -> SmallLook {
+    let colors = &tokens.color;
+    if !state.enabled {
+        return SmallLook {
+            fill: colors.state.disabled_fill,
+            edge: colors.line.border,
+            ink: colors.text.disabled,
+        };
+    }
+    let (rest, hover, pressed, edge, ink) = if variant == Variant::PRIMARY {
+        (
+            colors.accent.strong,
+            colors.accent.strong_hover,
+            colors.accent.strong_pressed,
+            colors.accent.strong,
+            colors.text.on_strong,
+        )
+    } else if variant == Variant::DANGER {
+        (
+            colors.status.bad.solid,
+            colors.status.bad.solid_hover,
+            colors.status.bad.solid_pressed,
+            colors.status.bad.solid,
+            colors.text.on_status,
+        )
+    } else {
+        (
+            colors.surface.panel,
+            colors.state.hover,
+            colors.state.pressed,
+            colors.line.control_edge,
+            colors.text.normal,
+        )
+    };
+    let fill = if state.pressed {
+        pressed
+    } else if state.hovered {
+        hover
+    } else {
+        rest
+    };
+    SmallLook { fill, edge, ink }
+}
+
+/// Show a small pill button; return whether it was clicked this pass.
+///
+/// Craft's `Button` takes its height, padding and label role from its tokens, so the mockup's
+/// `.btn.small` (22 pt high, 9 pt side padding, a caption label) is painted here. The access node
+/// keeps the stock button's role and label, so a role-and-label selector resolves it unchanged.
+pub(crate) fn small_button(
+    ui: &mut Ui,
+    label: &'static str,
+    variant: Variant,
+    enabled: bool,
+) -> bool {
+    let env = Env::of(ui);
+    let font = FontId::proportional(env.tokens.typography.caption.size);
+    let resting = small_look(
+        &env.tokens,
+        variant,
+        SmallState {
+            enabled,
+            hovered: false,
+            pressed: false,
+        },
+    );
+    let width = ui
+        .painter()
+        .layout_no_wrap(
+            label.to_owned(),
+            font.clone(),
+            Color32::from(Srgba::from(resting.ink)),
+        )
+        .size()
+        .x;
+    let size = vec2(width + 2.0 * SMALL_BUTTON_PAD, SMALL_BUTTON_HEIGHT);
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
+    let look = small_look(
+        &env.tokens,
+        variant,
+        SmallState {
+            enabled,
+            hovered: response.hovered(),
+            pressed: response.is_pointer_button_down_on(),
+        },
+    );
+    let corners = UiTokens::corner(env.tokens.shape.radius.pill);
+    ui.painter()
+        .rect_filled(rect, corners, Color32::from(Srgba::from(look.fill)));
+    ui.painter().rect_stroke(
+        rect,
+        corners,
+        Stroke::new(
+            env.tokens.stroke.thin,
+            Color32::from(Srgba::from(look.edge)),
+        ),
+        StrokeKind::Inside,
+    );
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        label,
+        font,
+        Color32::from(Srgba::from(look.ink)),
+    );
+    if response.has_focus() {
+        focus_ring(ui, rect);
+    }
+    enabled && response.clicked()
+}
+
+/// Ring a focused control in the theme's focus line.
+pub(crate) fn focus_ring(ui: &Ui, rect: Rect) {
+    let env = Env::of(ui);
+    let corners = UiTokens::corner(env.tokens.shape.radius.pill);
+    let ink = Color32::from(Srgba::from(env.tokens.color.line.focus));
+    ui.painter().rect_stroke(
+        rect.expand(FOCUS_RING_GAP),
+        corners,
+        Stroke::new(FOCUS_RING_WIDTH, ink),
+        StrokeKind::Outside,
+    );
+}
+
+// --------------------------------------------------------------------- fields
+
 /// Show one text field bound to a dialog's frozen field id.
 pub(crate) fn stack_text_field(
     ui: &mut Ui,
     state: &mut AppState,
-    id: &str,
-    label: &str,
-    focused: Option<&str>,
+    id: &'static str,
+    label: &'static str,
 ) {
-    let mut text = state.dialogs.field(id).unwrap_or_default().to_owned();
-    let response = ui
-        .push_id(id, |ui| {
-            ui.horizontal(|ui| {
-                ui.add(egui::Label::new(label).selectable(false))
-                    .accessible_name(label);
-                ui.add(
-                    egui::TextEdit::singleline(&mut text)
-                        .desired_width(240.0)
-                        .hint_text(label),
-                )
-                .accessible_name(label)
-            })
-            .inner
-        })
-        .inner;
-    if focused == Some(id) {
-        focus_ring(ui, &response);
+    stack_text_field_lines(ui, state, id, label, 1);
+}
+
+/// Show one text field of *lines* rows bound to a dialog's frozen field id.
+///
+/// Above one row the field wraps and takes the design's textarea height
+/// (`design/mockups/index.html`, `#s-add-team` `textarea rows="2"`).
+pub(crate) fn stack_text_field_lines(
+    ui: &mut Ui,
+    state: &mut AppState,
+    id: &'static str,
+    label: &'static str,
+    lines: usize,
+) {
+    let stored = state.dialogs.field(id).unwrap_or_default().to_owned();
+    let mut value = stored.clone();
+    ui.push_id(id, |ui| {
+        field_caption(ui, label);
+        // A content-sized field collapses to its text, and an empty field has none; the minimum
+        // width keeps a form field readable without a fill that would overrun a two-column cell.
+        let _ = TextField::new(label, Bind::bound(&mut value))
+            .lines(lines)
+            .sizing(CONTROL_SIZING)
+            .show(ui);
+    });
+    if value != stored {
+        let _ = state.dialogs.set_field(id, value);
     }
-    if response.changed() {
+}
+
+/// Show one full-row text field bound to a dialog's frozen field id.
+///
+/// A field that owns the whole row fills it: craft's fill-width leaf would overrun a two-column
+/// cell, so only a full-row field uses it.
+pub(crate) fn stack_text_field_wide(
+    ui: &mut Ui,
+    state: &mut AppState,
+    id: &'static str,
+    label: &'static str,
+) {
+    let stored = state.dialogs.field(id).unwrap_or_default().to_owned();
+    let mut value = stored.clone();
+    ui.push_id(id, |ui| {
+        field_caption(ui, label);
+        let _ = TextField::new(label, Bind::bound(&mut value))
+            .sizing(Sizing::FillWidth)
+            .show(ui);
+    });
+    if value != stored {
+        let _ = state.dialogs.set_field(id, value);
+    }
+}
+
+/// The width a number field takes: the design's narrow numeric input, not the full column.
+const NUMBER_FIELD_WIDTH: f32 = 120.0;
+
+/// The sizing of a form control: content width. Craft's fill-width leaf measures against the form
+/// column rather than the row cell, which pushes a `pair`'s right-hand control off the row; content
+/// sizing keeps each control in its own column.
+pub(crate) const CONTROL_SIZING: Sizing = Sizing::Content;
+
+/// Show one full-row text field that fills the dialog's form, for a single-column form.
+///
+/// Craft's content sizing collapses an empty field to its text, and its fill sizing would overrun a
+/// `pair`/`triple` cell; a single-column dialog has no cell to overrun, so it fills.
+pub(crate) fn stack_text_field_filled(
+    ui: &mut Ui,
+    state: &mut AppState,
+    id: &'static str,
+    label: &'static str,
+) {
+    let stored = state.dialogs.field(id).unwrap_or_default().to_owned();
+    let mut value = stored.clone();
+    ui.push_id(id, |ui| {
+        field_caption(ui, label);
+        let _ = TextField::new(label, Bind::bound(&mut value))
+            .sizing(Sizing::FillWidth)
+            .show(ui);
+    });
+    if value != stored {
+        let _ = state.dialogs.set_field(id, value);
+    }
+}
+
+/// Show a field's caption above its control.
+///
+/// A field's label names it for assistive technology; the design also draws it, muted and small,
+/// above the control (`design/mockups/index.html`, `.field label`). Without this a form is a column
+/// of unlabelled boxes.
+pub(crate) fn field_caption(ui: &mut Ui, caption: &'static str) {
+    let _ = Text::new(caption)
+        .role(TypeRole::Caption)
+        .shade(Shade::Muted)
+        .show(ui);
+}
+
+/// Show two fields side by side: the design's two-column form (`design/mockups/index.html`,
+/// `.grid2`).
+pub(crate) fn pair(ui: &mut Ui, content: impl FnOnce(&mut Ui, &mut Ui)) {
+    ui.columns(2, |columns| {
+        let (left, right) = columns.split_at_mut(1);
+        if let (Some(left), Some(right)) = (left.first_mut(), right.first_mut()) {
+            content(left, right);
+        }
+    });
+}
+
+/// Show three fields side by side: the design's three-column form (`design/mockups/index.html`,
+/// `.grid3`).
+pub(crate) fn triple(ui: &mut Ui, content: impl FnOnce(&mut Ui, &mut Ui, &mut Ui)) {
+    ui.columns(3, |columns| {
+        let (head, tail) = columns.split_at_mut(1);
+        let (middle, last) = tail.split_at_mut(1);
+        if let (Some(first), Some(second), Some(third)) =
+            (head.first_mut(), middle.first_mut(), last.first_mut())
+        {
+            content(first, second, third);
+        }
+    });
+}
+
+/// Show the design's two-pane split (`design/mockups/index.html`, `.split`): a filling left pane
+/// and a `right_width` wide right pane, both at least `min_height` tall.
+///
+/// The panes are separate child rooms, so one closure draws both from one borrow of the app state.
+pub(crate) fn split(
+    ui: &mut Ui,
+    right_width: f32,
+    min_height: f32,
+    content: impl FnOnce(&mut Ui, &mut Ui),
+) {
+    let gap = craft::ui::runtime::env::Env::of(ui)
+        .tokens
+        .space
+        .pad
+        .regular;
+    let total = ui.available_width();
+    // A room narrower than the record pane gives the pane the whole width, never an inverted rect.
+    let right_width = right_width.min(total);
+    let left_width = (total - right_width - gap).max(0.0);
+    let (row, _) = ui.allocate_exact_size(vec2(total, min_height), Sense::hover());
+    let left = Rect::from_min_size(row.min, vec2(left_width, row.height()));
+    let right = Rect::from_min_size(
+        pos2(row.max.x - right_width, row.min.y),
+        vec2(right_width, row.height()),
+    );
+    let seam = ui.next_auto_id();
+    let pane = |ui: &mut Ui, salt: &'static str, room: Rect| {
+        ui.new_child(
+            UiBuilder::new()
+                .id_salt(seam.with(salt))
+                .max_rect(room)
+                .layout(Layout::top_down(Align::Min)),
+        )
+    };
+    let mut left_ui = pane(ui, "left", left);
+    let mut right_ui = pane(ui, "right", right);
+    content(&mut left_ui, &mut right_ui);
+}
+
+/// Show one masked text field bound to a dialog's frozen field id.
+pub(crate) fn stack_secret_field(
+    ui: &mut Ui,
+    state: &mut AppState,
+    id: &'static str,
+    label: &'static str,
+) {
+    let stored = state.dialogs.field(id).unwrap_or_default().to_owned();
+    let mut value = stored.clone();
+    ui.push_id(id, |ui| {
+        field_caption(ui, label);
+        let _ = TextField::new(label, Bind::bound(&mut value))
+            .masked()
+            .show(ui);
+    });
+    if value != stored {
+        let _ = state.dialogs.set_field(id, value);
+    }
+}
+
+/// The date field's placeholder while it holds no date.
+pub(crate) const DATE_PLACEHOLDER: &str = "YYYY-MM-DD";
+
+/// Show one ISO-date text field bound to a dialog's frozen field id.
+///
+/// The mockup writes the date as a plain `YYYY-MM-DD` input, so the field carries the text and the
+/// presenter parses and refuses it; no date parsing lives here.
+pub(crate) fn iso_date_field(
+    ui: &mut Ui,
+    state: &mut AppState,
+    id: &'static str,
+    label: &'static str,
+) {
+    let stored = state.dialogs.field(id).unwrap_or_default().to_owned();
+    let mut value = stored.clone();
+    ui.push_id(id, |ui| {
+        field_caption(ui, label);
+        let _ = TextField::new(label, Bind::bound(&mut value))
+            .placeholder(DATE_PLACEHOLDER)
+            .sizing(CONTROL_SIZING)
+            .show(ui);
+    });
+    if value != stored {
+        let _ = state.dialogs.set_field(id, value);
+    }
+}
+
+/// Show one whole-number field bound to a dialog's field, written back as a plain integer.
+pub(crate) fn stack_whole_field(
+    ui: &mut Ui,
+    state: &mut AppState,
+    id: &'static str,
+    label: &'static str,
+    default: f64,
+    range: std::ops::RangeInclusive<f64>,
+) {
+    let stored = state.dialogs.field(id).unwrap_or_default().to_owned();
+    let mut value = Some(stored.trim().parse().unwrap_or(default));
+    ui.push_id(id, |ui| {
+        field_caption(ui, label);
+        // A narrow cell: the design's numeric inputs are a tenth of a column wide, not the column.
+        let cell = craft::egui::vec2(NUMBER_FIELD_WIDTH, ui.spacing().interact_size.y);
+        let _ = ui.allocate_ui_with_layout(
+            cell,
+            craft::egui::Layout::top_down(craft::egui::Align::Min),
+            |ui| {
+                let _ = NumberField::new(label, Bind::bound(&mut value))
+                    .range(range)
+                    .step(1.0)
+                    .snap_typed(true)
+                    .show(ui);
+            },
+        );
+    });
+    let text = value.map_or_else(String::new, |number| format!("{number:.0}"));
+    if text != stored {
         let _ = state.dialogs.set_field(id, text);
     }
 }
 
-/// Show the dialog's declared fields as text fields.
-fn generic_fields(ui: &mut Ui, state: &mut AppState, window: &str, focused: Option<&str>) {
-    for field in ids::fields()
-        .into_iter()
-        .filter(|field| field.window == window)
-    {
-        let mut text = state.dialogs.field(field.id).unwrap_or_default().to_owned();
-        let label = field_label(field.id);
-        let response = ui
-            .push_id(field.id, |ui| {
+/// Show one decimal field bound to a dialog's field, written back with one decimal.
+pub(crate) fn stack_decimal_field(
+    ui: &mut Ui,
+    state: &mut AppState,
+    id: &'static str,
+    label: &'static str,
+    default: f64,
+    range: std::ops::RangeInclusive<f64>,
+) {
+    let stored = state.dialogs.field(id).unwrap_or_default().to_owned();
+    let mut value = Some(stored.trim().parse().unwrap_or(default));
+    ui.push_id(id, |ui| {
+        field_caption(ui, label);
+        let cell = craft::egui::vec2(NUMBER_FIELD_WIDTH, ui.spacing().interact_size.y);
+        let _ = ui.allocate_ui_with_layout(
+            cell,
+            craft::egui::Layout::top_down(craft::egui::Align::Min),
+            |ui| {
+                let _ = NumberField::new(label, Bind::bound(&mut value))
+                    .range(range)
+                    .step(0.1)
+                    .show(ui);
+            },
+        );
+    });
+    let text = value.map_or_else(String::new, |number| format!("{number:.1}"));
+    if text != stored {
+        let _ = state.dialogs.set_field(id, text);
+    }
+}
+
+/// Show one decimal field over a value the caller holds, in a cell *width* points wide and written
+/// back with one decimal.
+pub(crate) fn decimal_value(
+    ui: &mut Ui,
+    id: &'static str,
+    label: &'static str,
+    value: &mut f64,
+    width: f32,
+    range: std::ops::RangeInclusive<f64>,
+) {
+    let mut number = Some(*value);
+    ui.push_id(id, |ui| {
+        // A row gives the fill-width field exactly the cell's room; in a stacked column it would
+        // take the whole form column instead.
+        let cell = craft::egui::vec2(width, ui.spacing().interact_size.y);
+        let _ = ui.allocate_ui_with_layout(
+            cell,
+            craft::egui::Layout::left_to_right(craft::egui::Align::Center),
+            |ui| {
+                let _ = NumberField::new(label, Bind::bound(&mut number))
+                    .range(range)
+                    .step(0.1)
+                    .sizing(CONTROL_SIZING)
+                    .show(ui);
+            },
+        );
+    });
+    if let Some(number) = number {
+        *value = number;
+    }
+}
+
+/// Show one select bound to a dialog's field; *choices* pairs each visible label with its stored
+/// value, and the first entry shows while the stored value names none of them.
+pub(crate) fn stack_select(
+    ui: &mut Ui,
+    state: &mut AppState,
+    id: &'static str,
+    label: &'static str,
+    choices: &[(&'static str, &'static str)],
+) {
+    let stored = state.dialogs.field(id).unwrap_or_default().to_owned();
+    field_caption(ui, label);
+    if let Some(value) = select_value(ui, id, label, &stored, choices) {
+        let _ = state.dialogs.set_field(id, value);
+    }
+}
+
+/// Show one select over *choices*; return the stored value picked this pass, when it changed.
+pub(crate) fn select_value(
+    ui: &mut Ui,
+    id: &'static str,
+    label: &'static str,
+    stored: &str,
+    choices: &[(&'static str, &'static str)],
+) -> Option<&'static str> {
+    let names: Vec<String> = choices.iter().map(|(name, _)| (*name).to_owned()).collect();
+    let current = choices
+        .iter()
+        .position(|(_, value)| *value == stored)
+        .unwrap_or(0);
+    let picked = pick(ui, id, label, &names, current);
+    if picked == current {
+        return None;
+    }
+    choices.get(picked).map(|(_, value)| *value)
+}
+
+/// Show one select over choices built at run time; return the value picked this pass, when it
+/// changed.
+pub(crate) fn select_owned(
+    ui: &mut Ui,
+    id: &'static str,
+    label: &'static str,
+    stored: &str,
+    choices: &[(String, String)],
+) -> Option<String> {
+    let names: Vec<String> = choices.iter().map(|(name, _)| name.clone()).collect();
+    let current = choices
+        .iter()
+        .position(|(_, value)| *value == stored)
+        .unwrap_or(0);
+    let picked = pick(ui, id, label, &names, current);
+    if picked == current {
+        return None;
+    }
+    choices.get(picked).map(|(_, value)| value.clone())
+}
+
+/// Show a select of *names* with *current* picked; return the picked index.
+fn pick(
+    ui: &mut Ui,
+    id: &'static str,
+    label: &'static str,
+    names: &[String],
+    current: usize,
+) -> usize {
+    let mut picked = current;
+    let entries: Vec<Entry<usize>> = names
+        .iter()
+        .enumerate()
+        .map(|(at, name)| Entry::new(at, name.clone()))
+        .collect();
+    ui.push_id(id, |ui| {
+        let _ = Select::new(label, Bind::bound(&mut picked), &entries)
+            .sizing(CONTROL_SIZING)
+            .show(ui);
+    });
+    picked
+}
+
+/// Show a check box bound to a dialog's `"true"`/`"false"` field; return the new value when it
+/// changed.
+pub(crate) fn stack_flag(
+    ui: &mut Ui,
+    state: &AppState,
+    id: &'static str,
+    label: &'static str,
+) -> Option<bool> {
+    let stored = state.dialogs.field(id) == Some("true");
+    let mut on = stored;
+    ui.push_id(id, |ui| {
+        let _ = Checkbox::new(Bind::bound(&mut on)).label(label).show(ui);
+    });
+    (on != stored).then_some(on)
+}
+
+/// Show a radio group over its frozen `_radio` controls; *options* pairs each value with its frozen
+/// id and its label. Return the value picked this pass.
+///
+/// The group's visible caption stands above its members, as the design's `.field label` does, and
+/// the members sit in one horizontal row. The row takes `Spatial` navigation, so Up and Down move
+/// between rows while Left and Right move between members.
+pub(crate) fn radio_group(
+    ui: &mut Ui,
+    group: &'static str,
+    picked: u8,
+    options: &[(u8, &'static str, &'static str)],
+) -> u8 {
+    let mut chosen = picked;
+    ui.push_id(group, |ui| {
+        field_caption(ui, group);
+        let _ = RadioGroup::new(group, Bind::bound(&mut chosen))
+            .nav(NavShape::Spatial)
+            .show(ui, |ui, _| {
                 ui.horizontal(|ui| {
-                    ui.add(egui::Label::new(label.clone()).selectable(false));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut text)
-                            .desired_width(240.0)
-                            .hint_text(label.clone()),
-                    )
-                    .accessible_name(label)
-                })
-                .inner
-            })
-            .inner;
-        if focused == Some(field.id) {
-            focus_ring(ui, &response);
-        }
-        if response.changed() {
-            let _ = state.dialogs.set_field(field.id, text);
-        }
-    }
-    if window == "start_blocked_dlg" {
-        ui.add(egui::Label::new(state.notice.as_deref().unwrap_or("")).selectable(false));
+                    for (value, name, label) in options {
+                        ui.push_id(*name, |ui| {
+                            let _ = Radio::new(*value).label(*label).show(ui);
+                        });
+                    }
+                });
+            });
+    });
+    chosen
+}
+
+/// Show a notice under a frozen id.
+pub(crate) fn notice(ui: &mut Ui, id: &'static str, tone: Tone, message: impl Into<String>) {
+    ui.push_id(id, |ui| {
+        let _ = Notice::new(tone, message.into()).show(ui);
+    });
+}
+
+/// Show a read-only value under a frozen id, after its caption.
+pub(crate) fn value(
+    ui: &mut Ui,
+    id: &'static str,
+    caption: &'static str,
+    value: impl Into<String>,
+) {
+    ui.push_id(id, |ui| {
+        ui.vertical(|ui| {
+            // The caption reads muted and small, as the design's field captions do.
+            let _ = Text::new(caption)
+                .role(TypeRole::Caption)
+                .shade(Shade::Muted)
+                .show(ui);
+            let _ = Text::new(value.into()).show(ui);
+        });
+    });
+}
+
+// --------------------------------------------------------------------- tables
+
+/// One row of a dialog table: its accessible label and its cells.
+#[derive(Default)]
+pub(crate) struct TableRow {
+    /// The row's label, which also names it to assistive technology.
+    pub(crate) label: String,
+    /// The row's cells, by column.
+    pub(crate) cells: Vec<(ColumnKey, String)>,
+    /// The row's cells drawn as a badge, by column.
+    pub(crate) badges: Vec<(ColumnKey, BadgeCell)>,
+}
+
+/// One cell drawn as a badge in a tone, over its column's text.
+pub(crate) struct BadgeCell {
+    /// The badge's text.
+    pub(crate) text: String,
+    /// The badge's tone.
+    pub(crate) tone: Tone,
+}
+
+/// A dialog table's columns and rows.
+pub(crate) struct TableData {
+    /// The table's columns.
+    pub(crate) columns: Vec<ColumnSpec>,
+    /// The table's rows.
+    pub(crate) rows: Vec<TableRow>,
+}
+
+impl TableData {
+    /// Return the label of the row at *key*.
+    fn label(&self, key: usize) -> String {
+        self.rows
+            .get(key)
+            .map_or_else(String::new, |row| row.label.clone())
     }
 }
 
-/// Return the caption of a declared field.
-fn field_label(id: &str) -> String {
-    match id {
-        "confirm_name_input" => "Type the ride name",
-        "start_date_picker" => "Date (YYYY-MM-DD)",
-        "start_time_picker" => "Start time (HH:MM)",
-        "reason_input" => "Reason",
-        "plate_input" => "Plate",
-        other => other,
+/// The table's rows as a keyed collection source.
+struct Rows<'a>(&'a TableData);
+
+impl DisplayOrder<usize> for Rows<'_> {
+    fn len(&self) -> usize {
+        self.0.rows.len()
     }
-    .to_owned()
+
+    fn key(&self, at: usize) -> usize {
+        at
+    }
+
+    fn index_of(&self, key: &usize) -> Option<usize> {
+        (*key < self.0.rows.len()).then_some(*key)
+    }
+
+    fn text(&self, at: usize) -> Option<Cow<'_, str>> {
+        self.0
+            .rows
+            .get(at)
+            .map(|row| Cow::Borrowed(row.label.as_str()))
+    }
 }
 
-/// Draw the focus ring around a control.
-pub(crate) fn focus_ring(ui: &Ui, response: &Response) {
-    ui.painter().rect_stroke(
-        response.rect.expand(2.0),
-        egui::CornerRadius::same(4),
-        Stroke::new(2.0, ui.visuals().selection.stroke.color),
-        egui::StrokeKind::Outside,
-    );
+impl ItemSource<usize> for Rows<'_> {}
+
+/// A list of plain lines as a keyed collection source.
+struct Lines<'a>(&'a [String]);
+
+impl DisplayOrder<usize> for Lines<'_> {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn key(&self, at: usize) -> usize {
+        at
+    }
+
+    fn index_of(&self, key: &usize) -> Option<usize> {
+        (*key < self.0.len()).then_some(*key)
+    }
+
+    fn text(&self, at: usize) -> Option<Cow<'_, str>> {
+        self.0.get(at).map(|line| Cow::Borrowed(line.as_str()))
+    }
+}
+
+impl ItemSource<usize> for Lines<'_> {}
+
+/// Show one dialog table; return the row picked this pass, when it differs from *selected*.
+pub(crate) fn table(
+    ui: &mut Ui,
+    name: &'static str,
+    data: &TableData,
+    visible: u16,
+    empty: &'static str,
+    selected: Option<usize>,
+) -> Option<usize> {
+    let mut selection = selected.map_or_else(Selection::default, Selection::single);
+    ui.push_id(name, |ui| {
+        let _ = Table::<usize>::new(name, data.columns.clone())
+            .striped(true)
+            .max_rows(visible)
+            .empty(empty)
+            .selection(Bind::bound(&mut selection))
+            .show_items(ui, &Rows(data), &mut |key, icx| {
+                let mut row = ListRow::new(data.label(*key))
+                    .cells(icx.cells())
+                    .striped(icx.row.striped);
+                if let Some(entry) = data.rows.get(*key) {
+                    for (column, text) in &entry.cells {
+                        row = row.cell(column.clone(), text.clone());
+                    }
+                    for (column, badge) in &entry.badges {
+                        row = row.cell_field(column.clone(), badge_of(badge), |_| {});
+                    }
+                }
+                row
+            });
+    });
+    if selection.lead == selected {
+        None
+    } else {
+        selection.lead
+    }
+}
+
+/// Return the badge a row's badge cell draws.
+fn badge_of(cell: &BadgeCell) -> Badge {
+    Badge::new(cell.text.clone()).variant(Variant::look(Emphasis::Soft, cell.tone))
+}
+
+/// Return the columns of a table whose cells hold plain content widths.
+pub(crate) fn columns(specs: &[(ColumnKey, &'static str)]) -> Vec<ColumnSpec> {
+    specs
+        .iter()
+        .map(|(key, header)| ColumnSpec::new(key.clone(), *header, ColumnWidth::Content))
+        .collect()
 }

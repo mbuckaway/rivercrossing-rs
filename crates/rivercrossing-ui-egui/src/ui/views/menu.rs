@@ -27,13 +27,13 @@ pub(crate) struct MenuRow {
     pub(crate) id: ActionId,
     /// The row's label.
     pub(crate) label: &'static str,
-    /// The shortcut text, when the row has one.
-    pub(crate) shortcut: Option<String>,
+    /// The documented shortcut, when the row has one.
+    pub(crate) shortcut: Option<Shortcut>,
     /// Whether the row accepts activation.
     pub(crate) enabled: bool,
     /// The check mark's state, for a checkable row.
     pub(crate) checked: Option<bool>,
-    /// The radio mark's state, for a zoom row.
+    /// The radio mark's state, for a density or text-size row.
     pub(crate) radio: Option<bool>,
     /// Whether a separator stands above the row.
     pub(crate) separator_before: bool,
@@ -57,14 +57,15 @@ pub(crate) fn rows(state: &AppState) -> Vec<MenuRow> {
         .map(|row| {
             let (checked, radio) = match row.target {
                 Target::Check(check) => (Some(check_value(state, check)), None),
-                Target::Zoom(percent) => (None, Some(state.settings.zoom_percent == percent)),
+                Target::Density(spelling) => (None, Some(state.settings.density == spelling)),
+                Target::TextSize(spelling) => (None, Some(state.settings.text_size == spelling)),
                 _ => (None, None),
             };
             MenuRow {
                 section: section(row.id),
                 id: row.id,
                 label: row.label,
-                shortcut: row.shortcut.map(Shortcut::text),
+                shortcut: row.shortcut,
                 enabled: state.implemented(row.id) && enabled(row.id, &gate),
                 checked,
                 radio,
@@ -102,7 +103,7 @@ pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
                         item = item.radio_mark(radio);
                     }
                     if let Some(shortcut) = &row.shortcut {
-                        item = item.shortcut(shortcut.clone());
+                        item = item.shortcut(shortcut.text());
                     }
                     let ran = ui.push_id(row.id.as_str(), |ui| item.show(ui).ran).inner;
                     if ran {
@@ -135,8 +136,8 @@ fn check_value(state: &AppState, check: CheckKind) -> bool {
 
 /// Return whether a separator stands above the row.
 ///
-/// The six publish options sit after a separator, and so does the View menu's zoom block.
+/// The six publish options sit after a separator, and so does the View menu's size block.
 fn starts_a_group(id: ActionId) -> bool {
-    use crate::ui::action::id::{MI_SHOW_TIMES, MI_ZOOM_90};
-    id == MI_SHOW_TIMES || id == MI_ZOOM_90
+    use crate::ui::action::id::{MI_DENSITY_COMPACT, MI_SHOW_TIMES};
+    id == MI_SHOW_TIMES || id == MI_DENSITY_COMPACT
 }

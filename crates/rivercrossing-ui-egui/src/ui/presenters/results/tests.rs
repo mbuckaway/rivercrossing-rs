@@ -23,7 +23,9 @@ use rivercrossing_store::Store;
 use rstest::rstest;
 use serde_json::json;
 
-use super::{CORRECTION_ACTIONS, ExportWatermark, has_correction_since, standings_model};
+use super::{
+    CORRECTION_ACTIONS, ExportWatermark, StandingsRowModel, has_correction_since, standings_model,
+};
 
 /// The ride name every fixture uses.
 const RIDE_NAME: &str = "GORBA EPIC 2026";
@@ -387,7 +389,7 @@ fn test_standings_model_given_a_no_card_entry_leaves_the_hand_blank() -> Result<
 }
 
 #[test]
-fn test_standings_model_given_recorded_laps_reads_the_hand_and_the_best_lap() -> Result<(), String>
+fn test_standings_model_given_recorded_laps_reads_the_hand_and_the_total_time() -> Result<(), String>
 {
     // Arrange
     let roster = two_solo_roster()?;
@@ -406,8 +408,45 @@ fn test_standings_model_given_recorded_laps_reads_the_hand_and_the_best_lap() ->
         .find(|row| row.plate == "10")
         .ok_or_else(|| "no row for plate 10".to_owned())?;
     assert_ne!(row.hand.as_str(), "");
-    assert_eq!(row.best_lap, 60.0);
     assert_eq!(row.total_time, 150.0);
+    Ok(())
+}
+
+#[test]
+fn test_standings_model_given_five_credited_laps_joins_the_best5_cards() -> Result<(), String> {
+    // Arrange: five credited laps deal five cards, so the hand plays exactly five.
+    let roster = two_solo_roster()?;
+    let mut engine = draft_engine(&fixture_config(1, false)?, &roster)?;
+    start(&mut engine)?;
+    lap(&mut engine, "10", 60)?;
+    lap(&mut engine, "10", 120)?;
+    lap(&mut engine, "10", 180)?;
+    lap(&mut engine, "10", 240)?;
+    lap(&mut engine, "10", 300)?;
+
+    // Act
+    let model = standings_model(&engine, ORDER, true, None)?;
+    let row = model
+        .solo
+        .iter()
+        .find(|row| row.plate == "10")
+        .ok_or_else(|| "no row for plate 10".to_owned())?;
+
+    // Assert: the row lists the columns the window shows, the cards as space-joined glyphs.
+    // The destructuring is exhaustive, so a field that returns or leaves breaks this test.
+    let StandingsRowModel {
+        place: _,
+        plate: _,
+        name: _,
+        kind: _,
+        sex: _,
+        laps: _,
+        hand: _,
+        best5,
+        draw: _,
+        total_time: _,
+    } = row;
+    assert_eq!(best5.as_str(), "5♦ 5♣ A♠ Q♦ 7♣");
     Ok(())
 }
 

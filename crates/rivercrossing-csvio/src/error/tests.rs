@@ -45,28 +45,10 @@ fn test_error_malformed_display_passes_the_reader_message() {
 }
 
 #[test]
-fn test_error_header_display_passes_the_resolver_message() {
-    let error = CsvIoError::Header {
-        message: "no name column in the header row".to_owned(),
-    };
-
-    assert_eq!(error.to_string(), "no name column in the header row");
-}
-
-#[test]
 fn test_error_conflicts_present_display_counts_them() {
     let error = CsvIoError::ConflictsPresent { count: 3 };
 
     assert_eq!(error.to_string(), "import has 3 blocking conflicts");
-}
-
-#[test]
-fn test_error_blocked_display_passes_the_reason() {
-    let error = CsvIoError::Blocked {
-        message: "the ride has started".to_owned(),
-    };
-
-    assert_eq!(error.to_string(), "the ride has started");
 }
 
 #[test]

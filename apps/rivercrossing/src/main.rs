@@ -2,6 +2,9 @@
 
 //! The `RiverCrossing` desktop binary: open the shell window and run it until it closes.
 
+// The release build opens no console window on Windows; the debug build keeps it for diagnostics.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use rivercrossing_ui_egui::ui::automation::ControlConfig;
 
 #[cfg(debug_assertions)]

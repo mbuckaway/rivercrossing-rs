@@ -3,9 +3,12 @@
 //! The `RiverCrossing` shell app and its eframe entry point.
 //!
 //! The app owns the state the views render, the one store thread, the sound player, the launch log
-//! and the debug control channel. `logic` drains the store replies, persists a submitted ride, runs
-//! the queued commands, answers the native dialogs, plays the queued cues and applies the theme and
-//! zoom; `ui` renders the menu bar, the console and the top dialog.
+//! and the debug control channel. `logic` drives the native menu bar and the documented
+//! accelerators, drains the store replies, persists a submitted ride, runs the queued commands,
+//! answers the native dialogs and plays the queued cues; `frame_input` hands the
+//! runtime the `ArtCraft` appearance the settings describe; `ui` renders
+//! the menu bar (the in-window bar when no platform bar is installed), the console and the top
+//! dialog.
 
 use std::fmt;
 use std::io::Write;
@@ -16,20 +19,25 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use craft::dialogs::{FileDialog, Wake};
-use craft::egui::{Context, ThemePreference, Ui, ViewportCommand};
-use craft::ui::runtime::env::RootEnv;
+use craft::egui::{Context, Event, Ui, ViewportCommand};
 use craft::ui::runtime::frame::FrameInput;
 use craft::ui::shell::app::{ShellApp, run as run_shell};
 use craft::ui::shell::embed::CloseDecision;
 use craft::window::restore::Store;
+use rivercrossing_ride::RideConfig;
 use serde_json::json;
 use time::OffsetDateTime;
 
+use super::action::enable::RidePhase;
 use super::action::spec::{CommandId, NativeDialog};
 use super::automation::{self, Control, ControlConfig};
+use super::help;
 use super::logging::LaunchLog;
+#[cfg(target_os = "macos")]
+use super::macos;
 use super::native::{self, NativeDialogs};
-use super::presenters::simulator;
+use super::native_menu::NativeBar;
+use super::presenters::{publish_wordpress, simulator};
 use super::publish_job::{self, PublishOutcome, WordPressWriter};
 use super::sound::{SilentBackend, SoundPlayer};
 use super::state::exports::ExportKind;
@@ -113,14 +121,16 @@ pub struct RiverCrossingApp {
     worker: Option<StoreWorker>,
     /// The console's cue player.
     sound: SoundPlayer,
+    /// The browser that opens the user guide.
+    browser: Box<dyn help::BrowserLauncher>,
     /// This launch's NDJSON log.
     log: Option<LaunchLog>,
-    /// The appearance last applied to the context.
-    applied_appearance: Option<ThemePreference>,
-    /// The zoom percentage last applied to the context.
-    applied_zoom: Option<u16>,
     /// The native message boxes (R-85).
     native: NativeDialogs,
+    /// The root window's platform menu bar; uninstalled off macOS and in a headless host.
+    menubar: NativeBar,
+    /// Set by a macOS close request: the next pass minimizes the window instead of quitting.
+    minimize_next_frame: bool,
     /// Whether the operator confirmed the quit and the window may close.
     quit_confirmed: bool,
     /// The publish attempt running on its own thread.
@@ -137,10 +147,11 @@ impl fmt::Debug for RiverCrossingApp {
             .field("state", &self.state)
             .field("worker", &self.worker.is_some())
             .field("sound_muted", &self.sound.is_muted())
+            .field("browser", &self.browser)
             .field("log", &self.log.as_ref().map(LaunchLog::path))
-            .field("applied_appearance", &self.applied_appearance)
-            .field("applied_zoom", &self.applied_zoom)
             .field("native", &self.native)
+            .field("menubar", &self.menubar.is_installed())
+            .field("minimize_next_frame", &self.minimize_next_frame)
             .field("quit_confirmed", &self.quit_confirmed)
             .field("publish_job", &self.publish_job.is_some())
             .field("sim_job", &self.sim_job.is_some())
@@ -220,10 +231,11 @@ impl RiverCrossingApp {
             state: AppState::new(settings, paths.settings),
             worker: None,
             sound,
+            browser: Box::new(help::SystemLauncher),
             log: None,
-            applied_appearance: None,
-            applied_zoom: None,
             native,
+            menubar: NativeBar::default(),
+            minimize_next_frame: false,
             quit_confirmed: false,
             publish_job: None,
             sim_job: None,
@@ -300,10 +312,16 @@ impl RiverCrossingApp {
         })));
     }
 
+    /// Open the user guide through *launcher* (tests).
+    #[cfg(test)]
+    pub(crate) fn set_browser(&mut self, launcher: Box<dyn help::BrowserLauncher>) {
+        self.browser = launcher;
+    }
+
     /// Export the open ride's roster as CSV.
     ///
-    /// The OS save picker that chooses *path* arrives with PR D's `craft_dialogs`; a headless host
-    /// and the snapshot tests call this directly.
+    /// The File ▸ Export Riders CSV command raises the OS save picker; a headless host and the
+    /// snapshot tests call this directly.
     ///
     /// # Errors
     ///
@@ -314,7 +332,8 @@ impl RiverCrossingApp {
 
     /// Preview *path* and open the CSV preview dialog.
     ///
-    /// The OS open picker that chooses *path* arrives with PR D's `craft_dialogs`.
+    /// The File ▸ Import Riders CSV command raises the OS open picker; a headless host and the
+    /// snapshot tests call this directly.
     ///
     /// # Errors
     ///
@@ -418,7 +437,12 @@ impl RiverCrossingApp {
 
     /// Open the publish progress window in its running state.
     pub fn show_publish_running(&mut self) {
-        "Publishing…".clone_into(&mut self.state.publish_status);
+        let url = if self.state.settings.wp_url.is_empty() {
+            "https://example.test".to_owned()
+        } else {
+            self.state.settings.wp_url.clone()
+        };
+        format!("Publishing to {url}…").clone_into(&mut self.state.publish_status);
         let _ = self.state.dialogs.open("publish_running_dlg", None);
     }
 
@@ -484,11 +508,32 @@ impl RiverCrossingApp {
     /// modal, a save picker queues its export, and a cancel runs nothing.
     fn answer_native_dialogs(&mut self) {
         for (pending, answer) in self.native.answers() {
+            if let (NativeTask::ChooseLogo, craft::dialogs::Answer::Paths(paths)) =
+                (&pending.then, &answer)
+            {
+                // The picker's answer is the form's logo path; there is nothing else to raise.
+                self.state.setup_logo = paths
+                    .first()
+                    .map_or_else(String::new, |path| path.to_string_lossy().into_owned());
+                continue;
+            }
             match (&pending.then, &answer) {
+                (NativeTask::ChooseCsv, craft::dialogs::Answer::Paths(paths)) => {
+                    self.pick_csv(paths);
+                }
+                (NativeTask::ExportRosterCsv, craft::dialogs::Answer::Paths(paths)) => {
+                    self.pick_roster(paths);
+                }
                 (NativeTask::ExportFile { kind }, craft::dialogs::Answer::Paths(paths)) => {
                     self.pick_export(*kind, paths);
                 }
-                (NativeTask::ExportFile { .. }, craft::dialogs::Answer::Unavailable(reason)) => {
+                (
+                    NativeTask::ChooseLogo
+                    | NativeTask::ChooseCsv
+                    | NativeTask::ExportFile { .. }
+                    | NativeTask::ExportRosterCsv,
+                    craft::dialogs::Answer::Unavailable(reason),
+                ) => {
                     self.event("native-unavailable", json!({ "reason": reason }));
                     self.state.note(FILE_PICKER_UNAVAILABLE);
                 }
@@ -546,6 +591,15 @@ impl RiverCrossingApp {
         }
     }
 
+    /// Record a finished backup: the path goes to the log, and only a backup the operator asked
+    /// for earns a notice. The status bar belongs to the ride, and it names no directory.
+    fn backup_reply(&mut self, path: &Path) {
+        self.event("backup", json!({ "path": path.display().to_string() }));
+        if self.state.take_backup_announcement() {
+            self.state.note(BACKUP_WRITTEN);
+        }
+    }
+
     /// Open *target* with the platform's handler, posting a notice when it cannot.
     fn open_target(&mut self, target: &str) {
         if let Some(notice) =
@@ -582,6 +636,7 @@ impl RiverCrossingApp {
                 self.event("ride-created", json!({ "ride_id": id }));
                 self.request_load(id);
             }
+            Ok(StoreReply::RideUpdated { id, config }) => self.apply_ride_update(id, config),
             Ok(StoreReply::PreviousSession(session)) => {
                 self.event(
                     "previous-session",
@@ -604,8 +659,8 @@ impl RiverCrossingApp {
             Ok(StoreReply::RideDuplicated(id)) => {
                 self.library_changed(("ride-duplicated", "Ride duplicated"), id);
             }
-            Ok(StoreReply::AuditRows(rows)) => self.state.audit_row_count = rows.len(),
-            Ok(StoreReply::Backup(path)) => self.state.note(path.display().to_string()),
+            Ok(StoreReply::AuditRows(rows)) => self.apply_audit_rows(rows),
+            Ok(StoreReply::Backup(path)) => self.backup_reply(&path),
             Ok(StoreReply::Exported { kind, path }) => {
                 self.event(
                     "export",
@@ -621,11 +676,14 @@ impl RiverCrossingApp {
                 self.state.note(message);
             }
             Ok(_other) => {}
-            Err(message) => {
-                self.state.note(message.clone());
-                self.event("store-error", json!({ "message": message }));
-            }
+            Err(message) => self.apply_store_error(&message),
         }
+    }
+
+    /// Post a store failure as the notice and the log event.
+    fn apply_store_error(&mut self, message: &str) {
+        self.state.note(message.to_owned());
+        self.event("store-error", json!({ "message": message }));
     }
 
     /// Report a library change and ask the store for the fresh rows.
@@ -636,6 +694,38 @@ impl RiverCrossingApp {
         self.send_store(StoreCommand::Rides);
     }
 
+    /// Apply an edited setup to the open ride, leaving its shoe, roster and event log alone.
+    ///
+    /// The dialog closes only once the store confirms the write, so a refused edit keeps the
+    /// operator's values on screen.
+    fn apply_ride_update(&mut self, id: i64, config: RideConfig) {
+        match self.update_open_engine(id, config) {
+            Some(Ok(())) => {
+                self.state.note(RIDE_UPDATED);
+                self.state.close_setup_dialog();
+            }
+            Some(Err(message)) => self.state.note(message),
+            None => {}
+        }
+        self.event("ride-updated", json!({ "ride_id": id }));
+    }
+
+    /// Replace the open ride's setup when it is *id*; return `None` for another ride.
+    fn update_open_engine(&mut self, id: i64, config: RideConfig) -> Option<Result<(), String>> {
+        let ride = self.state.ride.as_mut()?;
+        if ride.ride_id != id {
+            return None;
+        }
+        match ride.engine.update_config(config.clone()) {
+            Ok(()) => {
+                ride.config = config;
+                ride.roster.set_status(ride.engine.state());
+                Some(Ok(()))
+            }
+            Err(error) => Some(Err(error.to_string())),
+        }
+    }
+
     /// Load the ride a store reply carries, and point the store at it.
     fn apply_ride_reply(&mut self, reply: StoreReply) {
         let StoreReply::Ride {
@@ -643,6 +733,7 @@ impl RiverCrossingApp {
             config,
             roster,
             engine,
+            audit_row_count,
         } = reply
         else {
             return;
@@ -656,9 +747,15 @@ impl RiverCrossingApp {
         ride.roster.set_status(ride.engine.state());
         self.event("ride-loaded", json!({ "ride_id": ride_id }));
         self.state.ride = Some(ride);
-        self.state.audit_row_count = 0;
+        self.state.audit_row_count = audit_row_count;
         self.state.refresh_models();
         self.send_store(StoreCommand::SetActiveRide { id: ride_id });
+    }
+
+    /// Show one ride's audit rows and refresh the §15 row count.
+    fn apply_audit_rows(&mut self, rows: Vec<rivercrossing_store::AuditRow>) {
+        self.state.audit_row_count = rows.len();
+        self.state.set_audit_rows(rows);
     }
 
     /// Send one command to the store thread, when it is running.
@@ -712,15 +809,37 @@ impl RiverCrossingApp {
                     self.raise_export_picker(kind);
                 }
             }
-            // The roster CSV's own save picker is deferred; the export names the missing piece.
-            CommandId::ExportRosterCsv => self.state.note(FILE_PICKER_UNAVAILABLE),
+            // The roster CSV writes through the same save picker the results exports use.
+            CommandId::ExportRosterCsv => self.raise_roster_picker(),
             CommandId::PreviewHtml => self.preview(ExportKind::Html),
             CommandId::PreviewPosterHtml => self.preview(ExportKind::PosterHtml),
             CommandId::PreviewPdf => self.preview(ExportKind::Pdf),
-            other => self.state.note(format!(
-                "{} is not available in this release",
-                other.as_str()
-            )),
+            CommandId::OpenUserGuide => self.open_user_guide(),
+            CommandId::DuplicateRide => self.state.duplicate_open_ride(),
+        }
+    }
+
+    /// Write the bundled guide beside the settings file and open it in the browser.
+    ///
+    /// The settings file lives in the per-user config directory, so the guide lands at
+    /// `config_dir_for(...)/user-guide.html` and opens with the platform handler.
+    fn open_user_guide(&mut self) {
+        let directory = self
+            .state
+            .settings_path
+            .parent()
+            .map_or_else(PathBuf::new, Path::to_path_buf);
+        match help::write_user_guide(&directory) {
+            Ok(path) => self.launch_guide(&path),
+            Err(message) => self.state.note(message),
+        }
+    }
+
+    /// Open *path*, posting the launcher's message when it cannot start.
+    fn launch_guide(&mut self, path: &Path) {
+        if let Err(message) = self.browser.open(path) {
+            self.state
+                .note(format!("cannot open the user guide: {message}"));
         }
     }
 
@@ -736,6 +855,73 @@ impl RiverCrossingApp {
             .file_name(self.state.export_file_name(kind));
         self.event("export-picker", json!({ "kind": kind.as_str() }));
         self.native.ask_file(&pending, dialog);
+    }
+
+    /// Raise the platform's open picker for the organizer logo.
+    fn choose_logo(&mut self) {
+        let pending = PendingNative {
+            dialog: NativeDialog::Confirm,
+            then: NativeTask::ChooseLogo,
+        };
+        let dialog = FileDialog::open()
+            .title("Choose the organizer logo")
+            .filter("PNG", &["png"]);
+        self.event("logo-picker", json!({}));
+        self.native.ask_file(&pending, dialog);
+    }
+
+    /// Raise the platform's open picker for the riders CSV.
+    fn choose_csv(&mut self) {
+        let pending = PendingNative {
+            dialog: NativeDialog::Confirm,
+            then: NativeTask::ChooseCsv,
+        };
+        let dialog = FileDialog::open()
+            .title("Import Riders CSV")
+            .filter("CSV", &["csv"]);
+        self.event("csv-picker", json!({}));
+        self.native.ask_file(&pending, dialog);
+    }
+
+    /// Raise the platform's save picker for the roster CSV.
+    fn raise_roster_picker(&mut self) {
+        let pending = PendingNative {
+            dialog: NativeDialog::Confirm,
+            then: NativeTask::ExportRosterCsv,
+        };
+        let file_name = roster_file_name(
+            self.state
+                .ride
+                .as_ref()
+                .map(|ride| ride.config.name.as_str()),
+        );
+        let dialog = FileDialog::save()
+            .title("Save roster CSV")
+            .filter("CSV", &["csv"])
+            .file_name(file_name);
+        self.event("roster-picker", json!({}));
+        self.native.ask_file(&pending, dialog);
+    }
+
+    /// Preview the picked riders CSV and open the preview dialog.
+    fn pick_csv(&mut self, paths: &[PathBuf]) {
+        let Some(path) = paths.first() else {
+            return;
+        };
+        if let Err(message) = self.open_csv_preview(path) {
+            self.state.note(message);
+        }
+    }
+
+    /// Write the picked roster CSV, posting the writer's refusal when it cannot.
+    fn pick_roster(&mut self, paths: &[PathBuf]) {
+        let Some(path) = paths.first() else {
+            return;
+        };
+        if let Err(message) = self.export_csv(path) {
+            self.state.note(message);
+        }
+        self.event("roster-export", json!({}));
     }
 
     /// Open the last file that *kind* wrote, or post why it cannot.
@@ -910,25 +1096,6 @@ impl RiverCrossingApp {
         }
     }
 
-    /// Apply the appearance and the text zoom whenever either setting changes.
-    fn apply_appearance(&mut self, ctx: &Context) {
-        let appearance = match self.state.settings.appearance.as_str() {
-            "light" => ThemePreference::Light,
-            "dark" => ThemePreference::Dark,
-            _ => ThemePreference::System,
-        };
-        if self.applied_appearance != Some(appearance) {
-            ctx.set_theme(appearance);
-            self.applied_appearance = Some(appearance);
-        }
-        let zoom = self.state.settings.zoom_percent;
-        if self.applied_zoom != Some(zoom) {
-            let factor = f32::from(zoom.max(10)) / 100.0;
-            ctx.set_zoom_factor(factor);
-            self.applied_zoom = Some(zoom);
-        }
-    }
-
     /// Close the window at the quit deadline, or ask for a frame at it.
     fn quit_deadline(&self, ctx: &Context) {
         let Some(deadline) = self.quit_after else {
@@ -955,27 +1122,45 @@ impl Drop for RiverCrossingApp {
 
 impl ShellApp for RiverCrossingApp {
     fn frame_input(&mut self) -> FrameInput {
-        FrameInput::new(RootEnv::default())
+        FrameInput::new(super::appearance::root_env(&self.state.settings))
     }
 
     fn ui(&mut self, ui: &mut Ui) {
-        views::menu::show(ui, &mut self.state);
-        ui.separator();
-        views::console::show(ui, &mut self.state);
-        views::dialogs::show(ui.ctx(), &mut self.state);
-        views::dialogs::show_native(ui.ctx(), &mut self.state);
+        // The in-window bar is the fallback: a platform menu bar replaces it where one is
+        // installed (macOS). It renders in the console shell's title bar.
+        views::console::show(ui, &mut self.state, !self.menubar.is_installed());
+        views::dialogs::show(ui, &mut self.state);
+        views::dialogs::show_native(ui, &mut self.state);
         self.native.show_pending();
         if let Some(control) = self.control.as_mut() {
             control.ui(&mut self.state, ui.ctx());
         }
+        if activation_consumed(ui.ctx()) {
+            // The activation only queues its effect; the next frame's logic pass runs it, so ask
+            // for that frame rather than waiting for the next input or the scheduled deadline.
+            ui.ctx().request_repaint();
+        }
     }
 
     fn logic(&mut self, ctx: &Context) {
+        self.menubar.drive(ctx, &mut self.state);
         self.answer_native_dialogs();
         self.drain_worker();
         self.drain_pending_store();
         self.start_pending_create();
         self.raise_native_dialogs();
+        if std::mem::take(&mut self.state.choose_logo) {
+            self.choose_logo();
+        }
+        if std::mem::take(&mut self.state.choose_csv) {
+            self.choose_csv();
+        }
+        if let Some(path) = self.state.take_open_export() {
+            self.open_target(&path.to_string_lossy());
+        }
+        if let Some(link) = self.state.take_open_link() {
+            self.open_target(&link);
+        }
         self.run_pending_command();
         self.sync_cancel_flags();
         self.start_pending_publish();
@@ -983,7 +1168,6 @@ impl ShellApp for RiverCrossingApp {
         self.start_pending_sim();
         self.drain_sim();
         self.play_pending_cues();
-        self.apply_appearance(ctx);
         let _ = self.state.due_hourly_backup(OffsetDateTime::now_utc());
         self.drain_pending_store();
         if let Some(control) = self.control.as_mut() {
@@ -992,6 +1176,11 @@ impl ShellApp for RiverCrossingApp {
         if std::mem::take(&mut self.state.close_requested) {
             self.quit_confirmed = true;
             ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+        if std::mem::take(&mut self.minimize_next_frame) {
+            // A macOS close request hides the window. `hold_close` already sent Minimized(false)
+            // and Focus in the pass that held the close, so the minimize goes in this next pass.
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
         }
         self.quit_deadline(ctx);
     }
@@ -1004,12 +1193,21 @@ impl ShellApp for RiverCrossingApp {
         if self.publish_job.is_some() || self.sim_job.is_some() {
             next = next.min(now + JOB_POLL_INTERVAL);
         }
+        if self.state.phase() == RidePhase::Running {
+            next = next.min(now + CLOCK_TICK_INTERVAL);
+        }
         Some(next)
     }
 
     fn close_requested(&mut self) -> CloseDecision {
         if self.quit_confirmed || self.quit_after.is_some() || self.control.is_some() {
             return CloseDecision::Close;
+        }
+        if cfg!(target_os = "macos") {
+            // macOS hides the window instead of quitting: the app keeps running and the Dock
+            // icon brings it back. Quit runs only from File ▸ Exit (⌘Q), which asks its confirm.
+            self.minimize_next_frame = true;
+            return CloseDecision::Hold;
         }
         self.state.request_quit();
         CloseDecision::Hold
@@ -1030,6 +1228,10 @@ pub fn run(quit_after: Option<Duration>, control: Option<ControlConfig>) -> efra
     )));
     run_shell(window::spec_with_store(placement), move |ctx| {
         ctx.enable_accesskit();
+        // AppKit's window tab bar is off before the first frame: it is a title-row strip the app
+        // never uses, and it contributes View ▸ Hide Tab Bar and Show All Tabs.
+        #[cfg(target_os = "macos")]
+        macos::disallow_window_tabs();
         let automation = control.is_some();
         let control = control.map(|config| {
             Control::start(config, ctx).unwrap_or_else(|error| start_failure(&error))
@@ -1039,6 +1241,9 @@ pub fn run(quit_after: Option<Duration>, control: Option<ControlConfig>) -> efra
             // The control host cannot press an OS dialog; its confirmations render in-app.
             app.set_native_unavailable();
         }
+        // Install the platform menu bar here, in eframe's creator closure: winit builds its default
+        // menu before this and would replace one installed earlier.
+        app.menubar.install(ctx, &app.state);
         app
     })
 }
@@ -1046,11 +1251,41 @@ pub fn run(quit_after: Option<Duration>, control: Option<ControlConfig>) -> efra
 /// The pause between two polls of a running job's channel.
 const JOB_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
+/// The wall clock's tick: one second, so the console's elapsed and remaining readouts advance while a
+/// ride is live.
+const CLOCK_TICK_INTERVAL: Duration = Duration::from_secs(1);
+
+/// What the status bar says after a backup the operator asked for. It names no file: the path is in
+/// the log.
+const BACKUP_WRITTEN: &str = "Backup written";
+
+/// What the status bar says after an Edit Ride save reaches the live engine and the database.
+const RIDE_UPDATED: &str = "Ride setup saved";
+
+/// Whether this pass consumed a pointer click or a key press.
+fn activation_consumed(ctx: &Context) -> bool {
+    ctx.input(|input| {
+        input.pointer.any_click()
+            || input
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::Key { pressed: true, .. }))
+    })
+}
+
 /// Return the notice for a failed `open`, or `None` when the handler started.
 fn open_notice(target: &str, opener: &dyn Fn(&str) -> Result<(), String>) -> Option<String> {
     opener(target)
         .err()
         .map(|error| format!("cannot open {target}: {error}"))
+}
+
+/// Return the roster CSV's suggested file name: the ride's slug, or the plain fallback.
+fn roster_file_name(ride: Option<&str>) -> String {
+    ride.map_or_else(
+        || "roster.csv".to_owned(),
+        |name| format!("{}-roster.csv", publish_wordpress::slugify(name)),
+    )
 }
 
 /// Return the instant of the next whole UTC hour, or *now* when the clock is at it.

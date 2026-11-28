@@ -1,0 +1,5 @@
+FIRSTNAME,LASTNAME,TYPE,TEAMNAME,PLATE,NOTES,SEX
+Ada,Lovelace,solo,,1,,F
+Alan,Turing,solo,,2,,M
+Grace,Hopper,team,Byte Club,3,Bench mob,F
+Edsger,Dijkstra,team,Byte Club,3,,M
