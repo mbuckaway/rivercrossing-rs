@@ -2108,6 +2108,7 @@ fn test_export_csv_writes_the_roster() -> Result<(), String> {
         body.starts_with("FIRSTNAME,LASTNAME,TYPE"),
         "the export holds the canonical header: {body:?}"
     );
+    assert_eq!(state.exported_file, Some(path.clone()));
     assert!(
         state
             .notice
@@ -2126,6 +2127,23 @@ fn test_export_csv_given_no_ride_refuses() {
 
     // Assert
     assert_eq!(result, Err("Open a ride first".to_owned()));
+    assert_eq!(state.exported_file, None);
+}
+
+#[test]
+fn test_export_csv_given_an_unwritable_path_returns_the_failure() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = directory.path().join("missing").join("roster.csv");
+
+    // Act
+    let result = state.export_csv(&path);
+
+    // Assert
+    assert!(result.is_err(), "the write failure surfaces: {result:?}");
+    assert_eq!(state.exported_file, None);
+    Ok(())
 }
 
 // --------------------------------------------------------------- teams
@@ -2744,6 +2762,80 @@ fn test_run_native_task_ignores_the_roster_export() {
     // Assert
     assert_eq!(state.pending_command, None);
     assert_eq!(state.pending_store.len(), 0);
+}
+
+#[test]
+fn test_run_native_task_open_published_queues_the_link() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    state.run_native_task(NativeTask::OpenPublished {
+        link: "https://example.test/?page_id=7".to_owned(),
+    });
+
+    // Assert
+    assert_eq!(
+        state.open_link,
+        Some("https://example.test/?page_id=7".to_owned())
+    );
+}
+
+#[test]
+fn test_run_native_task_retry_publish_given_no_form_notes_the_refusal() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    state.run_native_task(NativeTask::RetryPublish);
+
+    // Assert
+    assert_eq!(
+        state.notice,
+        Some("There is no publish to retry".to_owned())
+    );
+    assert_eq!(
+        state
+            .pending_publish
+            .as_ref()
+            .map(|start| start.form.base_url.as_str()),
+        None
+    );
+}
+
+#[test]
+fn test_run_native_task_retry_publish_given_a_kept_form_queues_it() -> Result<(), String> {
+    // Arrange
+    let mut state = empty_state();
+    state.ride = loaded_ride(RidePhase::Finished)?;
+    state.open_publish();
+    state
+        .dialogs
+        .set_field("wp_url_input", "https://example.test")
+        .map_err(|_| "the field".to_owned())?;
+    state
+        .dialogs
+        .set_field("wp_username_input", "organizer")
+        .map_err(|_| "the field".to_owned())?;
+    state
+        .dialogs
+        .set_field("wp_password_input", "abcd efgh")
+        .map_err(|_| "the field".to_owned())?;
+    state.submit_publish()?;
+    state.pending_publish = None;
+
+    // Act
+    state.run_native_task(NativeTask::RetryPublish);
+
+    // Assert
+    assert_eq!(
+        state
+            .pending_publish
+            .as_ref()
+            .map(|start| start.form.base_url.as_str()),
+        Some("https://example.test")
+    );
+    Ok(())
 }
 
 #[test]
@@ -4323,6 +4415,22 @@ fn test_take_open_export_returns_the_file_once() {
 
     // Assert
     assert_eq!(first, Some(path));
+    assert_eq!(second, None);
+}
+
+#[test]
+fn test_take_open_link_returns_the_link_once() {
+    // Arrange
+    let mut state = empty_state();
+    let link = "https://example.test/?page_id=7".to_owned();
+    state.open_link = Some(link.clone());
+
+    // Act
+    let first = state.take_open_link();
+    let second = state.take_open_link();
+
+    // Assert
+    assert_eq!(first, Some(link));
     assert_eq!(second, None);
 }
 

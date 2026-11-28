@@ -393,6 +393,8 @@ pub(crate) struct AppState {
     pub(crate) exported_file: Option<PathBuf>,
     /// The export file that the success notice's Open action queued for the next logic pass.
     pub(crate) open_export: Option<PathBuf>,
+    /// The published page that the success notice's Open action queued for the next logic pass.
+    pub(crate) open_link: Option<String>,
     /// The exports that exist this session.
     pub(crate) exports: ExportPresence,
     /// The results window's cached model and export watermark.
@@ -532,6 +534,7 @@ impl AppState {
             notice: None,
             exported_file: None,
             open_export: None,
+            open_link: None,
             exports: ExportPresence::default(),
             results: exports::ResultsState::default(),
             pending_export: None,
@@ -633,6 +636,11 @@ impl AppState {
     /// Take the export file that the success notice's Open action queued.
     pub(crate) fn take_open_export(&mut self) -> Option<PathBuf> {
         self.open_export.take()
+    }
+
+    /// Take the URL the publish success notice's Open action queued.
+    pub(crate) fn take_open_link(&mut self) -> Option<String> {
+        self.open_link.take()
     }
 
     /// Write the settings to the state file.
@@ -1573,6 +1581,8 @@ impl AppState {
         };
         riders::csv_export(roster, path, None)?;
         self.note(format!("Exported {}", path.display()));
+        // The console's success notice names the file and offers to open it.
+        self.exported_file = Some(path.to_path_buf());
         Ok(())
     }
 
@@ -2012,14 +2022,17 @@ impl AppState {
             NativeTask::DeleteCrossing { entry, seq } => {
                 let _ = self.delete_crossing(&entry, seq);
             }
-            // The app runs these itself: a file picker answers with a path, and the publish
-            // outcomes own their own button rules.
+            NativeTask::OpenPublished { link } => self.open_link = Some(link),
+            NativeTask::RetryPublish => {
+                if let Err(message) = self.retry_publish() {
+                    self.note(message);
+                }
+            }
+            // The app runs these itself: a file picker answers with a path.
             NativeTask::ChooseLogo
             | NativeTask::ChooseCsv
             | NativeTask::ExportFile { .. }
-            | NativeTask::ExportRosterCsv
-            | NativeTask::OpenPublished { .. }
-            | NativeTask::RetryPublish => {}
+            | NativeTask::ExportRosterCsv => {}
         }
     }
 

@@ -1153,6 +1153,9 @@ impl ShellApp for RiverCrossingApp {
         if let Some(path) = self.state.take_open_export() {
             self.open_target(&path.to_string_lossy());
         }
+        if let Some(link) = self.state.take_open_link() {
+            self.open_target(&link);
+        }
         self.run_pending_command();
         self.sync_cancel_flags();
         self.start_pending_publish();
