@@ -71,3 +71,43 @@ Every finding is fixed except the five accepted below. The unit suite grew from 
 - **The `views` module-level lint expectations stay.** They are pre-existing and unrelated
   to this branch; removing them would surface findings across the whole view layer.
 - **`Gate`'s `Drop` joins craft-ipc threads.** Bounded (≤ 250 ms) and only at process exit.
+
+## Round 3 — the whole codebase against the updated standard
+
+The updated global standard (canonical crates, Desktop GUI block) was pulled in and the
+review then covered the **entire workspace**, not only a branch diff: eight partitions
+(domain crates, roster/csvio, store, export/WordPress, UI core, UI views, app/tooling, and a
+standards-compliance sweep). It produced **251 findings: 1 blocking, 30 high, 119 medium,
+101 low**.
+
+### Fixed in this round
+
+- **Blocking:** eframe's `accesskit` feature was never enabled, so the tree the app built at
+  install never reached the OS. Enabled; `egui-winit/accesskit` is in the graph.
+- **All 30 high:** the roster's cross-team edit, the CSV read cap bypass, the per-load logo
+  temp leak, the HTML `<!--<script>` breakout, credential exposure in `Debug`/`Clone` and
+  the unzeroized password, the blanket view-layer lint expectations, six dead store replies
+  and two dead commands, the inert `verbose_logging` setting, dead dialog Tab keys, the
+  offset-paired editor rows, the per-frame crossing-detail clone, the untested binary
+  parser, `autotests = false`/`[[test]]`, the stale `=2.0.1` path pins, the macOS bundle
+  executable name, the nextest default filter, and the required banned-transitive skips.
+- **31 medium defects:** Shoe reconfigure bounds and joker saturation, replay's stop instant,
+  edit-past-successor, back-dated crossings, the >52-tie draw, `void_card`'s parameter,
+  riderless-solo substitution, CSV kind derivation / plate ordering / file-line numbering,
+  the roster plate invariant, restore ordering, per-step migration stamping, the Windows
+  sync handle, settings password redaction, HTML fallback escaping, the PDF temp file and
+  error stage, the WordPress transport error type, the missing-lap sentinel, the pre-read
+  logo cap, the settings clone and average-speed width, two dead presenter items, and the
+  action/section classification tables.
+
+### Accepted with reasons
+
+- **88 medium and 101 low findings remain**, almost all simplification/naming suggestions
+  rather than defects: extract-this-helper, share-this-table, rename-this-test, replace-a-
+  literal-with-a-const. They are recorded here rather than changed in this pass because each
+  is a style judgement with real regression surface, and the working code is deliberate.
+  They are a follow-up list, not a silent omission.
+- The launch log stays hand-rolled (reasoned in `CODINGSTANDARDS-RUST.md`), and the
+  workspace keeps explicit `craft::` imports rather than the prelude.
+- `AppSettings` still stores the WordPress password in the clear, as the Python app did; only
+  its `Debug` output is redacted. Changing the persistence format is a product decision.
