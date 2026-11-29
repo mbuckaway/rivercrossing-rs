@@ -17,6 +17,8 @@ and the screenshots land in the `--out` directory's `<theme>/` subdirectory.
 Each step is one of:
     {"command": "<action id>"}          ui.command {"name": ...}
     {"review": "<dialog id>"}           ui.review {"dialog": ...} (the debug review seam)
+    {"review": "<dialog id>", "path": "<file>"}
+                                        ui.review with `path` (the CSV preview's file)
     {"click": {"label": "Riders"}}      ui.click {"selector": <selector>}
     {"set": {"label": "...", "value": "..."}}   ui.set
     {"wait": 0.3}                       sleep, to let a queued command land
@@ -154,7 +156,10 @@ def run_recipe(channel: Channel, workspace: Path, recipe: dict, out: Path) -> li
         if "command" in step:
             channel.call("ui.command", {"name": step["command"]})
         elif "review" in step:
-            channel.call("ui.review", {"dialog": step["review"]})
+            params = {"dialog": step["review"]}
+            if "path" in step:
+                params["path"] = step["path"]
+            channel.call("ui.review", params)
         elif "click" in step:
             channel.call("ui.click", {"selector": step["click"]})
         elif "click_first" in step:

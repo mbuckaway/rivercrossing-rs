@@ -14,6 +14,7 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use craft::egui::{Context, UserAttentionType, ViewportCommand};
 use craft::ipc::client::Client;
@@ -30,8 +31,24 @@ use super::window::APP_ID;
 /// app contends for the same lock.
 const LOCK_NAME: &str = "rivercrossing.lock";
 
+/// The module's log file under the runtime directory.
+const LOG_NAME: &str = "rivercrossing.log";
+
 /// The method a second launch sends to raise the running window.
 const ACTIVATE: &str = "app.activate";
+
+/// The retries a forward makes: eight 250 ms steps give a first launch up to two seconds to
+/// publish its record before a fast second launch gives up.
+const FORWARD_RETRIES: u32 = 8;
+
+/// The pause between two forward attempts.
+const FORWARD_PAUSE: Duration = Duration::from_millis(250);
+
+/// The exit status of a launch that forwarded its raise.
+const EXIT_FORWARDED: i32 = 0;
+
+/// The exit status of a launch that found no window to raise.
+const EXIT_UNRAISED: i32 = 2;
 
 /// The wake path from `app.activate` to the UI thread.
 ///
@@ -77,6 +94,19 @@ impl FocusSignal {
 }
 
 impl Activate for FocusSignal {
+    /// Set the pending raise, then wake the registered context.
+    ///
+    /// The context is cloned out of the lock before the repaint, so the repaint handler never
+    /// runs while the signal lock is held.
+    ///
+    /// # Panics
+    ///
+    /// Panics when another thread poisoned the signal lock, because that means a thread panicked
+    /// while it held the context slot.
+    #[expect(
+        clippy::expect_used,
+        reason = "a poisoned focus-signal lock means another thread panicked, which is a bug"
+    )]
     fn activate(
         &self,
         _token: Option<String>,
@@ -84,9 +114,12 @@ impl Activate for FocusSignal {
         _open: Option<Value>,
     ) -> Activation {
         self.pending.store(true, Ordering::SeqCst);
-        if let Ok(slot) = self.ctx.lock()
-            && let Some(ctx) = slot.as_ref()
-        {
+        let ctx = self
+            .ctx
+            .lock()
+            .expect("the focus signal lock is not poisoned")
+            .clone();
+        if let Some(ctx) = ctx {
             ctx.request_repaint();
         }
         Activation::Requested
@@ -104,20 +137,15 @@ pub(crate) enum Raise {
     Attention,
 }
 
-const MINIMIZED_THEN_FOCUS: &[Raise] = &[Raise::Unminimize, Raise::Focus];
-const MINIMIZED_THEN_ATTENTION: &[Raise] = &[Raise::Unminimize, Raise::Attention];
 const FOCUS: &[Raise] = &[Raise::Focus];
 const ATTENTION: &[Raise] = &[Raise::Attention];
 
 impl Raise {
-    /// Return the ordered steps that raise a window.
-    pub(crate) fn plan(was_minimized: bool, wayland: bool) -> &'static [Raise] {
-        match (was_minimized, wayland) {
-            (true, false) => MINIMIZED_THEN_FOCUS,
-            (true, true) => MINIMIZED_THEN_ATTENTION,
-            (false, false) => FOCUS,
-            (false, true) => ATTENTION,
-        }
+    /// Return the steps that raise a window.
+    ///
+    /// The restore step is sent separately, so the plan never names [`Raise::Unminimize`].
+    pub(crate) fn plan(wayland: bool) -> &'static [Raise] {
+        if wayland { ATTENTION } else { FOCUS }
     }
 
     /// Return the viewport command for this step.
@@ -129,6 +157,29 @@ impl Raise {
                 ViewportCommand::RequestUserAttention(UserAttentionType::Informational)
             }
         }
+    }
+}
+
+/// What a launch does with the claim it tried to take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Launch {
+    /// Raise the running window and exit rather than open a second one.
+    Forward,
+    /// Claim the session and open the window.
+    Claim,
+}
+
+/// Return what a launch does, from whether it took the lock and whether a live record exists.
+///
+/// A held lock with no record is this launch's own claim. A held lock beside a live record is a
+/// legacy instance (an older build publishes a record but holds no fixed-name lock), and a lock
+/// that another launch holds may have no record yet: both forward rather than open a second
+/// window.
+pub(crate) fn launch_decision(locked: bool, live: bool) -> Launch {
+    if locked && !live {
+        Launch::Claim
+    } else {
+        Launch::Forward
     }
 }
 
@@ -162,63 +213,99 @@ impl Frames for NoFrames {
     fn close_ticket(&self, _ticket: &str) {}
 }
 
-/// The process-lifetime claim: the advisory lock and the activate server.
+/// The process-lifetime claim: the advisory lock and the activate server, when it started.
 pub(crate) struct Gate {
     _lock: File,
-    server: Server,
+    server: Option<Server>,
 }
 
 impl Gate {
-    /// Stop the server and release the lock.
+    /// Stop the server when one started, then release the lock.
     ///
     /// # Errors
     ///
     /// Return the link failure when the instance record cannot be removed.
     pub(crate) fn shutdown(self) -> Result<(), LinkError> {
-        self.server.shutdown()
+        match self.server {
+            Some(server) => server.shutdown(),
+            None => Ok(()),
+        }
     }
 }
 
 /// Claim this user session for the app, or forward the launch to the running window.
 ///
 /// Return the gate for the first launch. A launch that finds the claim held forwards
-/// `app.activate` and exits. Return `None` when the runtime directory or the server fails, so the
-/// app still opens a window.
+/// `app.activate` and exits. Return `None` when the runtime directory or the lock fails, so the
+/// app still opens a window without a claim.
 pub(crate) fn gate(signal: &Arc<FocusSignal>) -> Option<Gate> {
     let dir = match RuntimeDir::resolve() {
         Ok(dir) => dir,
         Err(err) => {
-            log(&format!("cannot find the runtime directory: {err}"));
+            log(
+                None,
+                "warning",
+                &format!("cannot find the runtime directory: {err}"),
+            );
             return None;
         }
     };
-    match acquire(&dir.path().join(LOCK_NAME)) {
-        Ok(lock) => claim(&dir, lock, signal),
-        Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => forward_and_exit(&dir),
+    let lock = match acquire(&dir.path().join(LOCK_NAME)) {
+        Ok(lock) => Some(lock),
+        Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => None,
         Err(err) => {
-            log(&format!("cannot open the single-instance lock: {err}"));
-            None
+            log(
+                Some(dir.path()),
+                "warning",
+                &format!("cannot open the single-instance lock: {err}"),
+            );
+            return None;
+        }
+    };
+    let live = live_record(&dir);
+    let launch = launch_decision(lock.is_some(), live);
+    match (lock, launch) {
+        (Some(lock), Launch::Claim) => Some(claim(&dir, lock, signal)),
+        _ => forward_and_exit(&dir),
+    }
+}
+
+/// Return whether a live record for this app can answer `app.activate`.
+fn live_record(dir: &RuntimeDir) -> bool {
+    match Discovery::scan(dir) {
+        Ok(records) => should_forward(&records, APP_ID).is_some(),
+        Err(err) => {
+            log(
+                Some(dir.path()),
+                "warning",
+                &format!("cannot scan the running instances: {err}"),
+            );
+            false
         }
     }
 }
 
 /// Start the activate server over a held lock.
-fn claim(dir: &RuntimeDir, lock: File, signal: &Arc<FocusSignal>) -> Option<Gate> {
-    match Discovery::scan(dir) {
-        // An older build publishes a record but holds no fixed-name lock. Forward to it rather
-        // than start a second window.
-        Ok(records) if should_forward(&records, APP_ID).is_some() => forward_and_exit(dir),
-        Ok(_) => {}
-        Err(err) => log(&format!("cannot scan the running instances: {err}")),
-    }
+///
+/// A server that cannot start still returns a gate: the lock is held for the whole process
+/// lifetime, because releasing it would let a later launch claim the session and open a second
+/// window.
+fn claim(dir: &RuntimeDir, lock: File, signal: &Arc<FocusSignal>) -> Gate {
     match Server::start(server_config(dir, signal)) {
-        Ok(server) => Some(Gate {
+        Ok(server) => Gate {
             _lock: lock,
-            server,
-        }),
+            server: Some(server),
+        },
         Err(err) => {
-            log(&format!("cannot start the single-instance server: {err}"));
-            None
+            log(
+                Some(dir.path()),
+                "warning",
+                &format!("cannot start the single-instance server: {err}"),
+            );
+            Gate {
+                _lock: lock,
+                server: None,
+            }
         }
     }
 }
@@ -248,12 +335,45 @@ pub(crate) fn should_forward<'a>(
 
 /// Forward `app.activate` to the running window, then exit.
 ///
-/// A failure is logged and the launch still exits: the goal is one window, never a second.
+/// A failure exits with status two: the launch opened no window and raised none. A successful
+/// forward exits with status zero.
 fn forward_and_exit(dir: &RuntimeDir) -> ! {
-    if let Err(err) = forward(dir) {
-        log(&format!("cannot raise the running window: {err}"));
+    match raise_running(dir) {
+        Ok(()) => std::process::exit(EXIT_FORWARDED),
+        Err(err) => {
+            log(
+                Some(dir.path()),
+                "error",
+                &format!("cannot raise the running window: {err}"),
+            );
+            std::process::exit(EXIT_UNRAISED)
+        }
     }
-    std::process::exit(0)
+}
+
+/// Ask the running window to raise itself, retrying while the first launch publishes its record.
+fn raise_running(dir: &RuntimeDir) -> Result<(), LinkError> {
+    raise_with(|| forward(dir), || std::thread::sleep(FORWARD_PAUSE))
+}
+
+/// Call *attempt* until it succeeds or the retry budget runs out, pausing between calls.
+fn raise_with(
+    mut attempt: impl FnMut() -> Result<(), LinkError>,
+    mut pause: impl FnMut(),
+) -> Result<(), LinkError> {
+    let mut outcome = attempt();
+    let mut tries = 1;
+    while outcome.is_err() && should_retry(tries) {
+        pause();
+        outcome = attempt();
+        tries += 1;
+    }
+    outcome
+}
+
+/// Return whether a launch that has tried *tries* times may try again.
+fn should_retry(tries: u32) -> bool {
+    tries <= FORWARD_RETRIES
 }
 
 /// Connect to the live record and ask it to raise its window.
@@ -309,9 +429,34 @@ fn wayland_session(session: Option<&OsStr>, display: Option<&OsStr>) -> bool {
     session.is_some_and(|value| value == wayland) || display.is_some_and(|value| !value.is_empty())
 }
 
-/// Write one warning on stderr.
-fn log(message: &str) {
-    writeln!(std::io::stderr(), "warning: {message}").ok();
+/// Write one diagnostic line to the module log, or on stderr when the runtime directory is
+/// unknown.
+fn log(dir: Option<&Path>, level: &str, message: &str) {
+    write_log(dir, &mut std::io::stderr(), &format!("{level}: {message}"));
+}
+
+/// Append *line* to the log under *dir*, or write it to *fallback* when no directory is known or
+/// the log cannot be written.
+fn write_log(dir: Option<&Path>, fallback: &mut impl Write, line: &str) {
+    let logged = match dir {
+        Some(dir) => append_line(&dir.join(LOG_NAME), line).is_ok(),
+        None => false,
+    };
+    if !logged {
+        let _ = writeln!(fallback, "{line}");
+    }
+}
+
+/// Create or append *line* to *path*, owner-only where the platform has the notion.
+fn append_line(path: &Path, line: &str) -> std::io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    writeln!(options.open(path)?, "{line}")
 }
 
 #[cfg(test)]

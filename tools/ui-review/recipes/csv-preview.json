@@ -10,7 +10,7 @@
     { "settle": 0.3 },
     { "dialog_confirm": true },
     { "await_present": "IMPORT RIDE" },
-    { "review": "csv_preview_dlg" },
+    { "review": "csv_preview_dlg", "path": "crates/rivercrossing-csvio/fixtures/dup_plate.csv" },
     { "wait": 0.8 },
     { "shot": "csv-preview.png" }
   ]

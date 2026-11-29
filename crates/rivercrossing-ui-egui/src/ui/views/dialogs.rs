@@ -23,6 +23,7 @@ use craft::theme::Variant;
 use craft::theme::variant::{Emphasis, Tone};
 use craft::theme::{Rgba, Srgba};
 use craft::ui::choice::{Checkbox, Radio, RadioGroup};
+use craft::ui::contract::overlay::{OverlayFit, ViewportShare};
 use craft::ui::contract::{
     Bind, Entry, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
 };
@@ -148,13 +149,21 @@ pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
         .push_id(spec.id, |ui| {
             let title = dialog_title(state, spec);
             let shown = Dialog::new(title)
-                .overlay(|overlay| overlay.min_width(MinWidth::Points(tier(spec.id))))
+                .overlay(|overlay| {
+                    // The mockup sizes a dialog `min(tier, 100%)`. Craft's 80% width cap would
+                    // hold a 980 pt dialog to 880 in the documented 1100 pt window, so widen the
+                    // cap to keep the tier whenever the window can hold it; the height cap stays
+                    // so a tall dialog scrolls.
+                    overlay
+                        .fit(OverlayFit::ContentCapped(ViewportShare::new(0.96, 0.9)))
+                        .min_width(MinWidth::Points(tier(spec.id)))
+                })
                 .buttons(footer_buttons(state, spec))
                 .close_on_enter(true)
                 .opened(Bind::bound(&mut open))
                 .show(ui, |ui, _| {
-                    // The overlay floor does not size a content-sized dialog, so the body
-                    // carries the tier: fixing the content width makes the frame take it.
+                    // The body pins the content to the tier, so a fill-width child cannot
+                    // stretch the dialog past it.
                     ui.set_width(body_min_width(ui, spec.id));
                     body(ui, state, spec.id);
                 });
@@ -256,11 +265,12 @@ pub(crate) fn tier(id: &str) -> f32 {
     TIER_DEFAULT
 }
 
-/// Return the body width for dialog *id*: its tier less the frame's pad and border.
+/// Return the body width for dialog *id*: the content width that pins the frame to its tier.
 ///
-/// The overlay's `min_width` does not size a content-sized dialog, so the body carries the
-/// tier instead; the frame adds the regular pad on both sides plus a one-point border.
-pub(crate) fn body_min_width(ui: &Ui, id: &str) -> f32 {
+/// The overlay floor asks the layer for the same width; the body carries it, because the pinned
+/// craft build caps a floating dialog at 80% of the room, and the frame still adds the regular pad
+/// on both sides plus a one-point border.
+fn body_min_width(ui: &Ui, id: &str) -> f32 {
     let pad = Env::of(ui).tokens.space.pad.regular;
     (tier(id) - 2.0 * pad - 2.0).max(0.0)
 }

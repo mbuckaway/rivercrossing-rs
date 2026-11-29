@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use craft::dialogs::{Answer, FileDialog, Request};
 use craft::egui::{
     Context, Event, Key as EguiKey, Modifiers, RawInput, Theme, ThemePreference, UserAttentionType,
-    Vec2, ViewportCommand, ViewportId,
+    Vec2, ViewportCommand, ViewportId, ViewportInfo,
 };
 use craft::host::target::Os;
 use craft::ipc::server::Activate;
@@ -31,7 +31,7 @@ use rivercrossing_store::Store;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::{AppPaths, RIDE_UPDATED, RiverCrossingApp};
+use super::{AppPaths, RIDE_UPDATED, RiverCrossingApp, wants_gate};
 use crate::ui::action::effect::{DispatchError, Effect};
 use crate::ui::action::enable::{RidePhase, enabled};
 use crate::ui::action::id::{
@@ -388,6 +388,74 @@ fn test_app_logic_without_a_focus_signal_sends_no_raise() {
                 || commands.contains(&ViewportCommand::Minimized(false))
         });
     assert!(!raised);
+}
+
+/// Return a raw input that reports the root viewport minimized.
+fn minimized_input() -> RawInput {
+    let mut input = RawInput::default();
+    input.viewports.insert(
+        ViewportId::ROOT,
+        ViewportInfo {
+            minimized: Some(true),
+            ..ViewportInfo::default()
+        },
+    );
+    input
+}
+
+#[test]
+fn test_app_logic_keeps_the_raise_armed_while_the_viewport_reports_minimized() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+    let focus = Arc::new(FocusSignal::new());
+    app.borrow_mut().focus = Some(Arc::clone(&focus));
+    app.borrow_mut().wayland = false;
+    let _ = focus.activate(None, None, None);
+    let ctx = Context::default();
+    let _signal_pass = ctx.run_logic(&RawInput::default(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Act: the focus pass runs while the viewport still reports minimized.
+    let _minimized_pass = ctx.run_logic(&minimized_input(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Assert
+    assert!(app.borrow().raise_next, "the raise stays armed");
+}
+
+#[test]
+fn test_app_logic_stops_rearming_the_raise_after_two_extra_passes() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+    let focus = Arc::new(FocusSignal::new());
+    app.borrow_mut().focus = Some(Arc::clone(&focus));
+    app.borrow_mut().wayland = false;
+    let _ = focus.activate(None, None, None);
+    let ctx = Context::default();
+    let _signal_pass = ctx.run_logic(&RawInput::default(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Act: three minimized passes exhaust the two-pass retry budget.
+    let _first = ctx.run_logic(&minimized_input(), |ctx| app.borrow_mut().logic(ctx));
+    let _second = ctx.run_logic(&minimized_input(), |ctx| app.borrow_mut().logic(ctx));
+    let _third = ctx.run_logic(&minimized_input(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Assert
+    assert!(!app.borrow().raise_next, "the retry budget is spent");
+}
+
+#[rstest]
+#[case::operator_launch(false, false, true)]
+#[case::automation_launch(true, false, false)]
+#[case::smoke_launch(false, true, false)]
+#[case::automation_smoke_launch(true, true, false)]
+fn test_wants_gate_given_a_launch_reports_the_claim(
+    #[case] control: bool,
+    #[case] quit_after: bool,
+    #[case] expected: bool,
+) {
+    // Act
+    let gated = wants_gate(control, quit_after);
+
+    // Assert
+    assert_eq!(gated, expected);
 }
 
 #[test]

@@ -19,7 +19,7 @@ use rstest::rstest;
 use super::exports::ExportKind;
 use super::{
     AppState, ExportPresence, LoadedRide, NativeTask, PendingNative, RiderSelection, SetupRadios,
-    new_ride_seed,
+    new_ride_seed, open_failure,
 };
 use crate::ui::action::effect::{DispatchError, Effect};
 use crate::ui::action::enable::{GateState, RidePhase};
@@ -32,6 +32,7 @@ use crate::ui::action::id::{
     MI_UNDO_CROSSING, WX_ID_ABOUT, WX_ID_EXIT,
 };
 use crate::ui::action::spec::{CheckKind, CommandId, NativeDialog};
+use crate::ui::dialogs::stack::DialogError;
 use crate::ui::dialogs::stack::Focus;
 use crate::ui::presenters::console::RIDE_STARTED;
 use crate::ui::presenters::rider_issues;
@@ -4708,6 +4709,19 @@ fn test_review_dialog_given_csv_preview_opens_the_preview() -> Result<(), String
 }
 
 #[test]
+fn test_review_dialog_given_csv_preview_without_a_path_refuses() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.review_dialog("csv_preview_dlg", None);
+
+    // Assert
+    assert_eq!(result, Err("the csv preview needs a `path`".to_owned()));
+    assert_eq!(state.dialogs.top(), None);
+}
+
+#[test]
 fn test_review_dialog_given_csv_preview_without_a_ride_refuses() {
     // Arrange
     let mut state = empty_state();
@@ -5011,4 +5025,51 @@ fn test_open_unavailable_stores_the_message_and_opens_the_dialog() {
         state.dialogs.top().map(|dialog| dialog.id),
         Some("feature_unavailable_dlg")
     );
+}
+
+#[test]
+fn test_open_unavailable_given_a_refused_dialog_leaves_the_note() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    state.show_unavailable("no_such_dlg", "Open a ride first");
+
+    // Assert
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("the notice could not open: the dialog is not in the frozen contract")
+    );
+    assert_eq!(state.dialogs.top(), None);
+    assert_eq!(
+        state.unavailable_message.as_deref(),
+        Some("Open a ride first")
+    );
+}
+
+#[test]
+fn test_open_failure_given_an_unknown_field_names_it() {
+    // Arrange
+    let error = DialogError::UnknownField;
+
+    // Act
+    let note = open_failure(error);
+
+    // Assert
+    assert_eq!(
+        note,
+        "the notice could not open: the dialog has no such field"
+    );
+}
+
+#[test]
+fn test_open_failure_given_no_dialog_names_it() {
+    // Arrange
+    let error = DialogError::NotOpen;
+
+    // Act
+    let note = open_failure(error);
+
+    // Assert
+    assert_eq!(note, "the notice could not open: no dialog is open");
 }

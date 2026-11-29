@@ -625,3 +625,108 @@ fn test_review_given_an_unknown_dialog_errors() {
     // Assert
     assert_eq!(reply, Err("no review scenario for nope".to_owned()));
 }
+
+#[test]
+fn test_review_given_a_parent_component_errors() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let reply = review(
+        &mut state,
+        &json!({"dialog": "csv_preview_dlg", "path": "../dup_plate.csv"}),
+    );
+
+    // Assert
+    assert_eq!(
+        reply,
+        Err("the review path `../dup_plate.csv` leaves its directory".to_owned())
+    );
+}
+
+#[test]
+fn test_review_given_a_non_csv_extension_errors() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let reply = review(
+        &mut state,
+        &json!({"dialog": "csv_preview_dlg", "path": "notes.txt"}),
+    );
+
+    // Assert
+    assert_eq!(
+        reply,
+        Err("the review path `notes.txt` is not a .csv file".to_owned())
+    );
+}
+
+#[test]
+fn test_review_given_a_missing_file_errors() -> Result<(), String> {
+    // Arrange
+    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = directory.path().join("missing.csv");
+    let cause = std::fs::metadata(&path).expect_err("the file is absent");
+    let mut state = empty_state();
+
+    // Act
+    let reply = review(
+        &mut state,
+        &json!({"dialog": "csv_preview_dlg", "path": path.to_string_lossy()}),
+    );
+
+    // Assert
+    assert_eq!(
+        reply,
+        Err(format!(
+            "cannot read the review path `{}`: {cause}",
+            path.display()
+        ))
+    );
+    Ok(())
+}
+
+#[test]
+fn test_review_given_a_directory_path_errors() -> Result<(), String> {
+    // Arrange
+    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = directory.path().join("riders.csv");
+    std::fs::create_dir(&path).map_err(|error| error.to_string())?;
+    let mut state = empty_state();
+
+    // Act
+    let reply = review(
+        &mut state,
+        &json!({"dialog": "csv_preview_dlg", "path": path.to_string_lossy()}),
+    );
+
+    // Assert
+    assert_eq!(
+        reply,
+        Err(format!(
+            "the review path `{}` is not a file",
+            path.display()
+        ))
+    );
+    Ok(())
+}
+
+#[test]
+fn test_review_given_a_csv_path_reaches_the_state() -> Result<(), String> {
+    // Arrange
+    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = directory.path().join("riders.csv");
+    std::fs::write(&path, "FIRSTNAME,LASTNAME\n").map_err(|error| error.to_string())?;
+    let mut state = empty_state();
+
+    // Act
+    let reply = review(
+        &mut state,
+        &json!({"dialog": "csv_preview_dlg", "path": path.to_string_lossy()}),
+    );
+
+    // Assert: the path passed the seam, so the state refused for its own reason.
+    assert_eq!(reply, Err("Open a ride first".to_owned()));
+    Ok(())
+}

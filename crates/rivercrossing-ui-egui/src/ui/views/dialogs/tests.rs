@@ -15,13 +15,14 @@ use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::sections::DialogRole;
 use craft::ui::testing::Fixture;
 use craft::ui::testing::focus::AccessActionKind;
+use rstest::rstest;
 
 use super::{
     Activation, CONTROL_SIZING, SMALL_BUTTON_HEIGHT, SmallState, activation, button_label,
     button_role, decimal_value, dialog_title, field_caption, message_body, message_spans,
     radio_group, select_value, show, small_button, small_look, split, tier, triple,
 };
-use crate::ui::dialogs::spec::{Button, DIALOGS, DialogSpec, spec};
+use crate::ui::dialogs::spec::{Button, DialogSpec, spec};
 use crate::ui::state::AppState;
 
 /// Return the frozen contract of *id*; the test fixtures name frozen dialogs only.
@@ -1103,39 +1104,91 @@ fn test_split_given_a_room_narrower_than_the_record_keeps_it_in_view() {
     );
 }
 
+// ------------------------------------------------------------ the mockup tiers
+
+/// The room the tier fixtures render in, large enough for the widest dialog.
+const TIER_ROOM: Vec2 = Vec2::new(1600.0, 1200.0);
+
+/// Return a fixture that opens frozen dialog *id* over a blank state in *room*.
+fn dialog_fixture(id: &'static str, room: Vec2) -> Fixture {
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    state
+        .borrow_mut()
+        .dialogs
+        .open(id, None)
+        .expect("the frozen dialog opens");
+    let shown = Rc::clone(&state);
+    let mut fixture = Fixture::new(move |ui| show(ui, &mut shown.borrow_mut()));
+    fixture.room(room);
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(3);
+    fixture
+}
+
+/// Return the width the fixture rendered dialog *id*'s frame at.
+fn rendered_dialog_width(fixture: &Fixture, id: &str) -> f32 {
+    fixture
+        .by_role(Role::DIALOG)
+        .first()
+        .map_or_else(|| panic!("{id} renders"), |target| target.rect.width())
+}
+
+#[rstest]
+#[case::ride_setup("ride_setup_dlg")]
+#[case::start_blocked("start_blocked_dlg")]
+#[case::exit_running("exit_running_dlg")]
+#[case::delete_ride("delete_ride_dlg")]
+#[case::resume("resume_dlg")]
+#[case::set_start("set_start_dlg")]
+#[case::about("about_dlg")]
+#[case::shortcuts("shortcuts_dlg")]
+#[case::rider_editor("rider_editor_dlg")]
+#[case::add_rider("add_rider_dlg")]
+#[case::csv_preview("csv_preview_dlg")]
+#[case::team_editor("team_editor_dlg")]
+#[case::add_team("add_team_dlg")]
+#[case::rider_issues("rider_issues_dlg")]
+#[case::edit_crossing("edit_crossing_dlg")]
+#[case::manual_deal("manual_deal_dlg")]
+#[case::dnf_confirm("dnf_confirm_dlg")]
+#[case::void_card_confirm("void_card_confirm_dlg")]
+#[case::ride_library("ride_library_dlg")]
+#[case::audit("audit_dlg")]
+#[case::settings("settings_dlg")]
+#[case::selftest("selftest_dlg")]
+#[case::crossing_detail("crossing_detail_dlg")]
+#[case::crossing_number("crossing_number_dlg")]
+#[case::results("results_dlg")]
+#[case::publish_wordpress("publish_wordpress_dlg")]
+#[case::publish_running("publish_running_dlg")]
+#[case::simulation("simulation_dlg")]
+#[case::sim_running("sim_running_dlg")]
+#[case::feature_unavailable("feature_unavailable_dlg")]
+fn test_show_given_a_frozen_dialog_renders_its_mockup_tier(#[case] id: &'static str) {
+    // Arrange
+    let fixture = dialog_fixture(id, TIER_ROOM);
+
+    // Act
+    let width = rendered_dialog_width(&fixture, id);
+
+    // Assert: the rendered dialog matches the mockup's tier within four points.
+    let expected = tier(id);
+    assert!(
+        (width - expected).abs() <= 4.0,
+        "{id} renders {width:.1} not {expected:.0}"
+    );
+}
+
 #[test]
-fn test_every_dialog_renders_its_mockup_tier() {
-    // Arrange: one host fixture per frozen dialog, opened over a blank state.
-    let room = Vec2::new(1600.0, 1200.0);
-    let mut wrong: Vec<String> = Vec::new();
-    for frozen in DIALOGS {
-        let state = Rc::new(RefCell::new(AppState::blank()));
-        state
-            .borrow_mut()
-            .dialogs
-            .open(frozen.id, None)
-            .expect("the frozen dialog opens");
-        let shown = Rc::clone(&state);
-        let mut fixture = Fixture::new(move |ui| show(ui, &mut shown.borrow_mut()));
-        fixture.room(room);
-        UiFonts::new(&I18nScripts).install(fixture.ctx());
-        fixture.idle(3);
+fn test_show_given_a_wide_dialog_in_a_small_room_fills_the_room_cap() {
+    // Arrange: at the app's documented 1100-point window a wide dialog still renders its tier,
+    // because the overlay's width cap is widened to hold it (the mockup's `min(980px, 100%)`).
+    let id = "rider_editor_dlg";
+    let fixture = dialog_fixture(id, Vec2::new(1100.0, 780.0));
 
-        // Act
-        let rect = fixture
-            .by_role(Role::DIALOG)
-            .first()
-            .map_or_else(|| panic!("{} renders", frozen.id), |target| target.rect);
-        let expected = tier(frozen.id);
+    // Act
+    let width = rendered_dialog_width(&fixture, id);
 
-        // Assert: the rendered dialog matches the mockup's tier within four points.
-        if (rect.width() - expected).abs() > 4.0 {
-            wrong.push(format!(
-                "{} renders {:.1} not {expected:.0}",
-                frozen.id,
-                rect.width()
-            ));
-        }
-    }
-    assert!(wrong.is_empty(), "tiers out of range: {wrong:#?}");
+    // Assert
+    assert!((width - 980.0).abs() <= 4.0, "renders {width:.1} not 980");
 }

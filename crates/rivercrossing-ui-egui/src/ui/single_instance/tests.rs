@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::cell::{Cell, RefCell};
 use std::ffi::OsStr;
 use std::io::ErrorKind;
 use std::sync::{Arc, Mutex};
@@ -7,12 +8,13 @@ use std::time::Duration;
 
 use craft::egui::{Context, UserAttentionType, ViewportCommand};
 use craft::ipc::server::{Activate, Activation, ControlSink, Frames};
-use craft::ipc::{Endpoint, InstanceRecord};
+use craft::ipc::{Discovery, Endpoint, InstanceRecord, LinkError, RuntimeDir};
 use serde_json::Value;
 
 use super::{
-    FocusSignal, NoFrames, NoSink, Raise, acquire, activate_params, server_config, should_forward,
-    wayland_session,
+    FORWARD_RETRIES, FocusSignal, Gate, Launch, NoFrames, NoSink, Raise, acquire, activate_params,
+    forward, launch_decision, live_record, log, raise_with, server_config, should_forward,
+    should_retry, wayland_session, write_log,
 };
 
 fn record(app: &str, pid: u32) -> InstanceRecord {
@@ -72,6 +74,293 @@ fn test_should_forward_several_records_returns_the_matching_one() {
     assert_eq!(found.map(|entry| entry.pid), Some(42));
 }
 
+// ------------------------------------------------------------ launch decision
+
+#[test]
+fn test_launch_decision_given_the_lock_and_no_record_claims() {
+    // Arrange: this launch took the lock and no window has published a record.
+    let locked = true;
+    let live = false;
+
+    // Act
+    let launch = launch_decision(locked, live);
+
+    // Assert
+    assert_eq!(launch, Launch::Claim);
+}
+
+#[test]
+fn test_launch_decision_given_the_lock_and_a_live_record_forwards() {
+    // Arrange: an older build publishes a record but holds no fixed-name lock.
+    let locked = true;
+    let live = true;
+
+    // Act
+    let launch = launch_decision(locked, live);
+
+    // Assert
+    assert_eq!(launch, Launch::Forward);
+}
+
+#[test]
+fn test_launch_decision_given_no_lock_and_a_live_record_forwards() {
+    // Arrange: a normal second launch lost the lock to the running window.
+    let locked = false;
+    let live = true;
+
+    // Act
+    let launch = launch_decision(locked, live);
+
+    // Assert
+    assert_eq!(launch, Launch::Forward);
+}
+
+#[test]
+fn test_launch_decision_given_no_lock_and_no_record_forwards() {
+    // Arrange: a fast second launch reached the lock before the first published its record.
+    let locked = false;
+    let live = false;
+
+    // Act
+    let launch = launch_decision(locked, live);
+
+    // Assert
+    assert_eq!(launch, Launch::Forward);
+}
+
+// ------------------------------------------------------------------ the retry
+
+#[test]
+fn test_should_retry_below_the_budget_is_true() {
+    // Arrange
+    let tries = 1;
+
+    // Act
+    let again = should_retry(tries);
+
+    // Assert
+    assert!(again);
+}
+
+#[test]
+fn test_should_retry_at_the_budget_is_true() {
+    // Arrange
+    let tries = FORWARD_RETRIES;
+
+    // Act
+    let again = should_retry(tries);
+
+    // Assert
+    assert!(again);
+}
+
+#[test]
+fn test_should_retry_over_the_budget_is_false() {
+    // Arrange
+    let tries = FORWARD_RETRIES + 1;
+
+    // Act
+    let again = should_retry(tries);
+
+    // Assert
+    assert!(!again);
+}
+
+#[test]
+fn test_raise_with_given_a_first_success_returns_ok_after_one_attempt() {
+    // Arrange
+    let calls = Cell::new(0_u32);
+    let pauses = Cell::new(0_u32);
+
+    // Act
+    let outcome = raise_with(
+        || {
+            calls.set(calls.get() + 1);
+            Ok(())
+        },
+        || pauses.set(pauses.get() + 1),
+    );
+
+    // Assert
+    assert_eq!(outcome, Ok(()));
+    assert_eq!((calls.get(), pauses.get()), (1, 0));
+}
+
+#[test]
+fn test_raise_with_given_a_late_success_returns_ok_after_the_retries() {
+    // Arrange: the first two attempts find no record, the third raises the window.
+    let outcomes = RefCell::new(vec![
+        Err(LinkError::NotReady("no record yet".to_owned())),
+        Err(LinkError::NotReady("no record yet".to_owned())),
+        Ok(()),
+    ]);
+    let pauses = Cell::new(0_u32);
+
+    // Act
+    let outcome = raise_with(
+        || outcomes.borrow_mut().remove(0),
+        || pauses.set(pauses.get() + 1),
+    );
+
+    // Assert
+    assert_eq!(outcome, Ok(()));
+    assert_eq!(pauses.get(), 2);
+}
+
+#[test]
+fn test_raise_with_given_no_record_ever_gives_up_on_the_error() {
+    // Arrange
+    let calls = Cell::new(0_u32);
+    let pauses = Cell::new(0_u32);
+
+    // Act
+    let outcome = raise_with(
+        || {
+            calls.set(calls.get() + 1);
+            Err(LinkError::NotReady("no window".to_owned()))
+        },
+        || pauses.set(pauses.get() + 1),
+    );
+
+    // Assert
+    assert_eq!(outcome, Err(LinkError::NotReady("no window".to_owned())));
+    assert_eq!(
+        (calls.get(), pauses.get()),
+        (FORWARD_RETRIES + 1, FORWARD_RETRIES)
+    );
+}
+
+#[test]
+fn test_forward_given_no_record_returns_not_ready() -> Result<(), Box<dyn std::error::Error>> {
+    // Arrange
+    let directory = tempfile::tempdir()?;
+    let dir = RuntimeDir::at(directory.path().join("runtime"))?;
+
+    // Act
+    let outcome = forward(&dir);
+
+    // Assert
+    assert_eq!(
+        outcome,
+        Err(LinkError::NotReady(
+            "no running window answers app.activate".to_owned()
+        ))
+    );
+    Ok(())
+}
+
+#[test]
+fn test_live_record_given_an_empty_directory_is_false() -> Result<(), Box<dyn std::error::Error>> {
+    // Arrange
+    let directory = tempfile::tempdir()?;
+    let dir = RuntimeDir::at(directory.path().join("runtime"))?;
+
+    // Act
+    let live = live_record(&dir);
+
+    // Assert
+    assert!(!live);
+    Ok(())
+}
+
+#[test]
+fn test_live_record_given_a_published_record_is_true() -> Result<(), Box<dyn std::error::Error>> {
+    // Arrange: a legacy instance holds its record and no fixed-name lock.
+    let directory = tempfile::tempdir()?;
+    let dir = RuntimeDir::at(directory.path().join("runtime"))?;
+    let published = Discovery::publish(&dir, record("rivercrossing", 42))?;
+
+    // Act
+    let live = live_record(&dir);
+
+    // Assert
+    assert!(live);
+    published.remove()?;
+    Ok(())
+}
+
+// ------------------------------------------------------------------- the log
+
+#[test]
+fn test_write_log_given_a_known_directory_appends_to_the_log() {
+    // Arrange
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let mut fallback = Vec::new();
+
+    // Act
+    write_log(Some(directory.path()), &mut fallback, "warning: boom");
+
+    // Assert
+    let written =
+        std::fs::read_to_string(directory.path().join("rivercrossing.log")).expect("the log");
+    assert_eq!(written, "warning: boom\n");
+    assert_eq!(fallback, Vec::<u8>::new());
+}
+
+#[test]
+fn test_write_log_given_a_second_line_appends_it() {
+    // Arrange
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let mut fallback = Vec::new();
+
+    // Act
+    write_log(Some(directory.path()), &mut fallback, "warning: one");
+    write_log(Some(directory.path()), &mut fallback, "error: two");
+
+    // Assert
+    let written =
+        std::fs::read_to_string(directory.path().join("rivercrossing.log")).expect("the log");
+    assert_eq!(written, "warning: one\nerror: two\n");
+}
+
+#[test]
+fn test_write_log_given_no_directory_writes_the_fallback() {
+    // Arrange
+    let mut fallback = Vec::new();
+
+    // Act
+    write_log(None, &mut fallback, "warning: boom");
+
+    // Assert
+    assert_eq!(fallback, b"warning: boom\n");
+}
+
+#[test]
+fn test_write_log_given_an_unwritable_directory_writes_the_fallback() {
+    // Arrange: the runtime directory the caller named does not exist.
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let missing = directory.path().join("missing");
+    let mut fallback = Vec::new();
+
+    // Act
+    write_log(Some(&missing), &mut fallback, "warning: boom");
+
+    // Assert
+    assert_eq!(fallback, b"warning: boom\n");
+    let written = missing.join("rivercrossing.log").exists();
+    assert!(!written);
+}
+
+#[test]
+fn test_log_writes_the_level_before_the_message() {
+    // Arrange
+    let directory = tempfile::tempdir().expect("a temporary directory");
+
+    // Act
+    log(
+        Some(directory.path()),
+        "error",
+        "cannot raise the running window",
+    );
+
+    // Assert
+    let written =
+        std::fs::read_to_string(directory.path().join("rivercrossing.log")).expect("the log");
+    assert_eq!(written, "error: cannot raise the running window\n");
+}
+
+// ------------------------------------------------------------- the focus signal
+
 #[test]
 fn test_focus_signal_take_before_activate_returns_false() {
     // Arrange
@@ -121,6 +410,7 @@ fn test_focus_signal_activate_without_context_reports_requested() {
 
     // Assert
     assert_eq!(answer, Activation::Requested);
+    assert!(signal.take(), "activate leaves the raise pending");
 }
 
 #[test]
@@ -143,55 +433,30 @@ fn test_focus_signal_activate_with_registered_context_requests_a_repaint() {
         *asked.lock().expect("the repaint log"),
         vec![Duration::ZERO]
     );
+    assert!(signal.take(), "activate leaves the raise pending");
 }
 
-#[test]
-fn test_raise_plan_minimized_window_unminimizes_then_focuses() {
-    // Arrange
-    let minimized = true;
-    let wayland = false;
-
-    // Act
-    let plan = Raise::plan(minimized, wayland);
-
-    // Assert
-    assert_eq!(plan, [Raise::Unminimize, Raise::Focus]);
-}
-
-#[test]
-fn test_raise_plan_minimized_wayland_window_unminimizes_then_requests_attention() {
-    // Arrange
-    let minimized = true;
-    let wayland = true;
-
-    // Act
-    let plan = Raise::plan(minimized, wayland);
-
-    // Assert
-    assert_eq!(plan, [Raise::Unminimize, Raise::Attention]);
-}
+// ----------------------------------------------------------------- the raise
 
 #[test]
 fn test_raise_plan_visible_window_focuses() {
     // Arrange
-    let minimized = false;
     let wayland = false;
 
     // Act
-    let plan = Raise::plan(minimized, wayland);
+    let plan = Raise::plan(wayland);
 
     // Assert
     assert_eq!(plan, [Raise::Focus]);
 }
 
 #[test]
-fn test_raise_plan_visible_wayland_window_requests_attention() {
+fn test_raise_plan_wayland_window_requests_attention() {
     // Arrange
-    let minimized = false;
     let wayland = true;
 
     // Act
-    let plan = Raise::plan(minimized, wayland);
+    let plan = Raise::plan(wayland);
 
     // Assert
     assert_eq!(plan, [Raise::Attention]);
@@ -235,6 +500,8 @@ fn test_raise_attention_command_requests_informational_attention() {
         ViewportCommand::RequestUserAttention(UserAttentionType::Informational)
     );
 }
+
+// ------------------------------------------------------------------ the server
 
 #[test]
 fn test_no_sink_submit_returns_none() {
@@ -283,6 +550,74 @@ fn test_no_frames_render_returns_not_ready() {
 }
 
 #[test]
+fn test_server_config_names_the_app_and_uses_the_runtime_dir() {
+    // Arrange
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    // `RuntimeDir::at` creates a new directory 0700; the tempdir itself is 0755 on macOS.
+    let dir = craft::ipc::RuntimeDir::at(directory.path().join("runtime"))
+        .expect("a private runtime directory");
+    let signal = Arc::new(FocusSignal::new());
+
+    // Act
+    let config = server_config(&dir, &signal);
+
+    // Assert
+    assert_eq!(config.app, "rivercrossing");
+    assert_eq!(config.app_version, env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        config.runtime.as_ref().map(craft::ipc::RuntimeDir::path),
+        Some(dir.path())
+    );
+    assert_eq!(config.tcp_port, None);
+}
+
+// -------------------------------------------------------------------- the gate
+
+#[test]
+fn test_gate_without_a_server_holds_its_lock() -> Result<(), Box<dyn std::error::Error>> {
+    // Arrange: a failed server start keeps the lock for the process lifetime.
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("rivercrossing.lock");
+    let gate = Gate {
+        _lock: acquire(&path)?,
+        server: None,
+    };
+
+    // Act
+    let second = acquire(&path);
+
+    // Assert
+    assert_eq!(
+        second.expect_err("the gate holds the lock").kind(),
+        ErrorKind::WouldBlock
+    );
+    drop(gate);
+    Ok(())
+}
+
+#[test]
+fn test_gate_shutdown_without_a_server_is_a_no_op() -> Result<(), Box<dyn std::error::Error>> {
+    // Arrange
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("rivercrossing.lock");
+    let gate = Gate {
+        _lock: acquire(&path)?,
+        server: None,
+    };
+
+    // Act
+    let stopped = gate.shutdown();
+
+    // Assert
+    assert_eq!(stopped, Ok(()));
+    let reopened = acquire(&path).expect("shutdown releases the lock");
+    assert!(reopened.metadata()?.is_file());
+    Ok(())
+}
+
+// ------------------------------------------------------------------ the lock
+
+#[test]
 fn test_acquire_second_open_returns_would_block() {
     // Arrange
     let directory = tempfile::tempdir().expect("a temporary directory");
@@ -320,27 +655,7 @@ fn test_acquire_after_release_succeeds() {
     );
 }
 
-#[test]
-fn test_server_config_names_the_app_and_uses_the_runtime_dir() {
-    // Arrange
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    // `RuntimeDir::at` creates a new directory 0700; the tempdir itself is 0755 on macOS.
-    let dir = craft::ipc::RuntimeDir::at(directory.path().join("runtime"))
-        .expect("a private runtime directory");
-    let signal = Arc::new(FocusSignal::new());
-
-    // Act
-    let config = server_config(&dir, &signal);
-
-    // Assert
-    assert_eq!(config.app, "rivercrossing");
-    assert_eq!(config.app_version, env!("CARGO_PKG_VERSION"));
-    assert_eq!(
-        config.runtime.as_ref().map(craft::ipc::RuntimeDir::path),
-        Some(dir.path())
-    );
-    assert_eq!(config.tcp_port, None);
-}
+// ---------------------------------------------------------------- the platform
 
 #[test]
 fn test_wayland_session_type_wayland_is_wayland() {

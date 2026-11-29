@@ -128,6 +128,8 @@ pub struct RiverCrossingApp {
     wayland: bool,
     /// Set by a focus signal: the next pass takes focus after the window is restored.
     raise_next: bool,
+    /// The raise passes left while the viewport still reports the window minimized.
+    raise_retries: u8,
     /// The state the views render.
     state: AppState,
     /// The one store thread, when the database opened.
@@ -161,6 +163,7 @@ impl fmt::Debug for RiverCrossingApp {
             .field("focus", &self.focus.is_some())
             .field("wayland", &self.wayland)
             .field("raise_next", &self.raise_next)
+            .field("raise_retries", &self.raise_retries)
             .field("state", &self.state)
             .field("worker", &self.worker.is_some())
             .field("sound_muted", &self.sound.is_muted())
@@ -249,6 +252,7 @@ impl RiverCrossingApp {
             focus: None,
             wayland: single_instance::on_wayland(),
             raise_next: false,
+            raise_retries: 0,
             state: AppState::new(settings, paths.settings),
             worker: None,
             sound,
@@ -1134,6 +1138,33 @@ impl RiverCrossingApp {
             ctx.request_repaint_after(deadline - now);
         }
     }
+
+    /// Take the raise this pass owes: restore the window, then focus it.
+    ///
+    /// A raise takes two passes, because restoring the window is asynchronous and `Focus` does
+    /// nothing while the window is still minimized. The signal pass restores the window; the next
+    /// pass focuses it (or asks for attention on Wayland, whose compositor ignores focus requests).
+    fn raise_window(&mut self, ctx: &Context) {
+        if std::mem::take(&mut self.raise_next) {
+            for step in Raise::plan(self.wayland) {
+                ctx.send_viewport_cmd(step.command());
+            }
+            // A viewport that still reports minimized drops the focus command. Keep the raise armed
+            // for a bounded number of further passes rather than clearing it for good.
+            if viewport_minimized(ctx) && self.raise_retries > 0 {
+                self.raise_retries -= 1;
+                self.raise_next = true;
+                ctx.request_repaint();
+            }
+        }
+        if self.focus.as_ref().is_some_and(|signal| signal.take()) {
+            self.raise_retries = RAISE_EXTRA_PASSES;
+            self.raise_next = true;
+            ctx.send_viewport_cmd(Raise::Unminimize.command());
+            // Restoring the window completes on the platform thread; ask for the pass that focuses.
+            ctx.request_repaint();
+        }
+    }
 }
 
 impl Drop for RiverCrossingApp {
@@ -1176,20 +1207,7 @@ impl ShellApp for RiverCrossingApp {
     }
 
     fn logic(&mut self, ctx: &Context) {
-        // A raise takes two passes: restoring the window is asynchronous, and `Focus` does nothing
-        // while the window is still minimized. The signal pass restores the window; the next pass
-        // focuses it (or asks for attention on Wayland, whose compositor ignores focus requests).
-        if std::mem::take(&mut self.raise_next) {
-            for step in Raise::plan(false, self.wayland) {
-                ctx.send_viewport_cmd(step.command());
-            }
-        }
-        if self.focus.as_ref().is_some_and(|signal| signal.take()) {
-            self.raise_next = true;
-            ctx.send_viewport_cmd(Raise::Unminimize.command());
-            // Restoring the window completes on the platform thread; ask for the pass that focuses.
-            ctx.request_repaint();
-        }
+        self.raise_window(ctx);
         self.menubar.drive(ctx, &mut self.state);
         self.answer_native_dialogs();
         self.drain_worker();
@@ -1268,7 +1286,13 @@ impl ShellApp for RiverCrossingApp {
 /// Return the eframe error when the window cannot open or the event loop stops with an error.
 pub fn run(quit_after: Option<Duration>, control: Option<ControlConfig>) -> eframe::Result {
     let signal = Arc::new(FocusSignal::new());
-    let gate = single_instance::gate(&signal);
+    // An automation or smoke launch is a distinct instance by construction: it never forwards to,
+    // or blocks, the operator's window.
+    let gate = if wants_gate(control.is_some(), quit_after.is_some()) {
+        single_instance::gate(&signal)
+    } else {
+        None
+    };
     let paths = AppPaths::defaults();
     let (settings, _) = rivercrossing_store::load_settings(&paths.settings);
     let placement = Arc::new(Mutex::new(window::seeded_store(
@@ -1302,6 +1326,10 @@ pub fn run(quit_after: Option<Duration>, control: Option<ControlConfig>) -> efra
     })
 }
 
+/// The raise passes allowed after the window still reports minimized, where the focus command is
+/// dropped: at most two extra passes past the restore.
+const RAISE_EXTRA_PASSES: u8 = 2;
+
 /// The pause between two polls of a running job's channel.
 const JOB_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -1315,6 +1343,19 @@ const BACKUP_WRITTEN: &str = "Backup written";
 
 /// What the status bar says after an Edit Ride save reaches the live engine and the database.
 const RIDE_UPDATED: &str = "Ride setup saved";
+
+/// Return whether the viewport reports the window minimized.
+fn viewport_minimized(ctx: &Context) -> bool {
+    ctx.input(|input| input.viewport().minimized == Some(true))
+}
+
+/// Return whether this launch claims the one-instance lock.
+///
+/// An automation or smoke launch is a distinct instance by construction: it never forwards to, or
+/// blocks, the operator's window.
+fn wants_gate(control: bool, quit_after: bool) -> bool {
+    !control && !quit_after
+}
 
 /// Whether this pass consumed a pointer click or a key press.
 fn activation_consumed(ctx: &Context) -> bool {

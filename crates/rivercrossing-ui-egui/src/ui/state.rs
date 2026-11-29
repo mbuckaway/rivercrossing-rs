@@ -25,7 +25,10 @@ use crate::ui::action::effect::{DispatchError, Effect};
 use crate::ui::action::enable::{GateState, RidePhase};
 use crate::ui::action::id::ActionId;
 use crate::ui::action::spec::{CheckKind, CommandId, NativeDialog, Target, spec};
-use crate::ui::dialogs::{self, stack::DialogStack};
+use crate::ui::dialogs::{
+    self,
+    stack::{DialogError, DialogStack},
+};
 use crate::ui::presenters::{
     audit, console, corrections, library, publish_wordpress, quit_resume, rider_issues, riders,
     selftest, settings_form, setup, teams,
@@ -51,6 +54,9 @@ const DEFAULT_MIN_LAP_S: i64 = 20 * 60;
 
 /// The refusal when no ride is open.
 const NO_RIDE: &str = "Open a ride first";
+
+/// The dialog that names why a feature cannot run.
+const UNAVAILABLE_DIALOG: &str = "feature_unavailable_dlg";
 
 /// The refusal when the editor has no selected rider.
 const SELECT_RIDER: &str = "Select a rider first";
@@ -679,8 +685,15 @@ impl AppState {
 
     /// Store why a feature cannot run and open the dialog that names the reason.
     pub(crate) fn open_unavailable(&mut self, reason: impl Into<String>) {
+        self.show_unavailable(UNAVAILABLE_DIALOG, reason);
+    }
+
+    /// Open dialog *id* over the reason, and note the refusal when the stack will not open it.
+    fn show_unavailable(&mut self, id: &'static str, reason: impl Into<String>) {
         self.unavailable_message = Some(reason.into());
-        let _ = self.dialogs.open("feature_unavailable_dlg", None);
+        if let Err(error) = self.dialogs.open(id, None) {
+            self.note(open_failure(error));
+        }
     }
 
     /// Take the export file that the success notice's Open action queued.
@@ -2947,12 +2960,14 @@ impl AppState {
     ///
     /// # Errors
     ///
-    /// Return the no-ride refusal, the CSV reader's refusal, or an unknown-scenario message.
+    /// Return the missing-path refusal for the preview, the no-ride refusal, the CSV reader's
+    /// refusal, or an unknown-scenario message.
     pub(crate) fn review_dialog(&mut self, id: &str, path: Option<&Path>) -> Result<(), String> {
         match id {
-            "csv_preview_dlg" => self.preview_csv(path.unwrap_or(Path::new(
-                "crates/rivercrossing-csvio/fixtures/dup_plate.csv",
-            ))),
+            "csv_preview_dlg" => {
+                let path = path.ok_or_else(|| "the csv preview needs a `path`".to_owned())?;
+                self.preview_csv(path)
+            }
             "resume_dlg" => {
                 let Some(ride) = self.ride.as_ref() else {
                     return Err(NO_RIDE.to_owned());
@@ -2997,6 +3012,16 @@ impl AppState {
             other => Err(format!("no review scenario for {other}")),
         }
     }
+}
+
+/// Return the status-bar note for a dialog that refused to open.
+fn open_failure(error: DialogError) -> String {
+    let reason = match error {
+        DialogError::UnknownDialog => "the dialog is not in the frozen contract",
+        DialogError::UnknownField => "the dialog has no such field",
+        DialogError::NotOpen => "no dialog is open",
+    };
+    format!("the notice could not open: {reason}")
 }
 
 /// Return every rider-editor row. The presenter's rows and the roster walk the same order, so the

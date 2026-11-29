@@ -3,7 +3,8 @@
 //! The pure automation actions: `ui.command`, `ui.inspect`, `ui.set`, `ui.review`, `ui.dialog.*`
 //! and the click selector's action lookup, over the §15 action registry and the dialog host.
 
-use std::path::Path;
+use std::ffi::OsStr;
+use std::path::{Component, Path};
 
 use serde_json::{Value, json};
 
@@ -75,13 +76,40 @@ pub(crate) fn set(state: &mut AppState, params: &Value) -> Result<Value, String>
 ///
 /// # Errors
 ///
-/// Returns a message when `dialog` or `path` is not a string, when the scenario needs a ride and
-/// none is open, when the CSV file cannot be read, or when `dialog` names no review scenario.
+/// Returns a message when `dialog` or `path` is not a string, when `path` leaves its directory,
+/// is not a `.csv` file, or is not a regular file, when the scenario needs a ride and none is
+/// open, when the CSV file cannot be read, or when `dialog` names no review scenario.
 pub(crate) fn review(state: &mut AppState, params: &Value) -> Result<Value, String> {
     let dialog = param_str(params, "dialog", "ui.review")?;
     let path = optional_str(params, "path", "ui.review")?.map(Path::new);
+    if let Some(path) = path {
+        check_review_path(path)?;
+    }
     state.review_dialog(dialog, path)?;
     Ok(json!({ "dialog": dialog }))
+}
+
+/// Reject a review path that leaves its directory, is not a `.csv` file, or is not a file.
+///
+/// The seam is debug-only, but its input still comes from a control-channel request, so it holds
+/// to the same path authority the screenshot writer does.
+fn check_review_path(path: &Path) -> Result<(), String> {
+    let shown = path.display();
+    if path
+        .components()
+        .any(|component| matches!(component, Component::ParentDir))
+    {
+        return Err(format!("the review path `{shown}` leaves its directory"));
+    }
+    if path.extension() != Some(OsStr::new("csv")) {
+        return Err(format!("the review path `{shown}` is not a .csv file"));
+    }
+    let metadata = std::fs::metadata(path)
+        .map_err(|error| format!("cannot read the review path `{shown}`: {error}"))?;
+    if !metadata.is_file() {
+        return Err(format!("the review path `{shown}` is not a file"));
+    }
+    Ok(())
 }
 
 /// Apply a `ui.dialog.*` method: a top-dialog field write, Enter (`confirm`) or Esc (`cancel`).
