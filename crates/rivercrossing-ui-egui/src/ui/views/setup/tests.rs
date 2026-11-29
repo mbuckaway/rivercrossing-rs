@@ -9,6 +9,7 @@ use std::rc::Rc;
 use craft::egui::{Key, Modifiers, Rect, Vec2};
 use craft::theme::Srgba;
 use craft::ui::fonts::{I18nScripts, UiFonts};
+use craft::ui::runtime::access::Role;
 use craft::ui::runtime::env::Env;
 use craft::ui::testing::Fixture;
 use craft::ui::testing::focus::AccessActionKind;
@@ -164,7 +165,7 @@ fn test_body_places_decks_jokers_and_jokers_counted_on_one_row() {
 }
 
 #[test]
-fn test_body_names_the_card_group_cards() {
+fn test_body_names_the_format_head_without_a_section() {
     // Arrange
     let state = setup_state();
 
@@ -172,9 +173,145 @@ fn test_body_names_the_card_group_cards() {
     let fixture = setup_fixture(&state);
     let shown = texts(&fixture);
 
-    // Assert: neither the mockup nor §15b has "Shoe".
-    assert!(shown.contains(&"Cards"), "the group is titled Cards");
-    assert!(!shown.contains(&"Shoe"), "the group is not titled Shoe");
+    // Assert: the mockup draws a quiet "Format" caption, never a "Cards" or "Ride" section.
+    assert!(shown.contains(&"Format"), "the format caption shows");
+    assert!(!shown.contains(&"Cards"), "the Cards section is gone");
+    assert!(!shown.contains(&"Ride"), "the Ride section is gone");
+}
+
+#[test]
+fn test_body_draws_no_section_heading() {
+    // Arrange
+    let state = setup_state();
+
+    // Act
+    let fixture = setup_fixture(&state);
+    let headings: Vec<&str> = fixture
+        .by_role(Role::HEADING)
+        .into_iter()
+        .filter_map(|target| fixture.tree().name_of(target.node))
+        .collect();
+
+    // Assert: the mockup's body is flat, so no ruled section heading is drawn.
+    assert!(
+        headings.is_empty(),
+        "the flat body draws no section heading: {headings:?}"
+    );
+}
+
+/// The ride-setup captions in the mockup's reading order (`design/mockups/index.html`, `#s-setup`).
+const MOCKUP_ORDER: [&str; 20] = [
+    "Ride name",
+    "Date",
+    "Start time",
+    "Venue",
+    "Organizer",
+    "Scorer",
+    "Lap length (km)",
+    "Duration (H:MM)",
+    "Min lap (M:SS)",
+    "Card cap",
+    "Format",
+    "Entry mode",
+    "Team size",
+    "Plate model",
+    "Decks",
+    "Jokers",
+    "Jokers counted",
+    "Short laps",
+    "Tie-break order",
+    "Organizer logo",
+];
+
+/// Return *labels* in the order the body draws them: down the body, then across each row.
+fn drawn_order(fixture: &Fixture, labels: &[&'static str]) -> Vec<&'static str> {
+    let mut keyed: Vec<(f32, f32, &'static str)> = labels
+        .iter()
+        .map(|label| {
+            let rect = fixture
+                .texts()
+                .iter()
+                .find(|run| run.text == *label)
+                .map_or_else(|| panic!("the caption {label} shows"), |run| run.rect);
+            (rect.min.y, rect.min.x, *label)
+        })
+        .collect();
+    keyed.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
+    keyed.into_iter().map(|(_, _, label)| label).collect()
+}
+
+#[test]
+fn test_body_fields_follow_the_mockups_order() {
+    // Arrange
+    let state = setup_state();
+
+    // Act
+    let fixture = setup_fixture(&state);
+    let order = drawn_order(&fixture, &MOCKUP_ORDER);
+
+    // Assert: the identity grid, the Format head, the format grid, then the three trailing rows.
+    assert_eq!(order, MOCKUP_ORDER.to_vec());
+}
+
+/// Each frozen `ride_setup_dlg` control and the text it renders.
+const FROZEN_CONTROLS: [(&str, &str); 26] = [
+    ("name_input", "Ride name"),
+    ("date_picker", "Date"),
+    ("start_time_picker", "Start time"),
+    ("venue_input", "Venue"),
+    ("lap_km_spin", "Lap length (km)"),
+    ("organizer_input", "Organizer"),
+    ("scorer_input", "Scorer"),
+    ("duration_input", "Duration (H:MM)"),
+    ("min_lap_input", "Min lap (M:SS)"),
+    ("cap_choice", "Card cap"),
+    ("solo_radio", "Solo"),
+    ("mixed_radio", "Mixed (teams)"),
+    ("team_size_spin", "Team size"),
+    ("pooled_radio", "Rider plates (pooled)"),
+    ("relay_radio", "Team relay"),
+    ("decks_spin", "Decks"),
+    ("jokers_spin", "Jokers"),
+    ("jokers_per_deck_radio", "Per deck"),
+    ("jokers_total_radio", "Total"),
+    ("hold_short_radio", "Hold short-lap cards for review"),
+    ("always_deal_radio", "Always deal cards"),
+    ("tiebreak_list", "Tie-break order"),
+    ("logo_preview_bmp", "LOGO"),
+    ("logo_status_lbl", "NO LOGO"),
+    ("logo_browse_btn", "Browse…"),
+    ("setup_infobar", "Ride name is required"),
+];
+
+/// Return the frozen controls whose rendered text is missing.
+fn missing_controls(fixture: &Fixture) -> Vec<&'static str> {
+    let shown: Vec<&str> = fixture
+        .texts()
+        .iter()
+        .map(|run| run.text.as_str())
+        .collect();
+    FROZEN_CONTROLS
+        .iter()
+        .filter(|(_, text)| !shown.contains(text))
+        .map(|(control, _)| *control)
+        .collect()
+}
+
+#[test]
+fn test_body_keeps_every_frozen_control() {
+    // Arrange: the infobar renders only when the presenter refused the last save.
+    let state = setup_state();
+    state.borrow_mut().setup_errors = Some(vec!["Ride name is required".to_owned()]);
+
+    // Act
+    let fixture = setup_fixture(&state);
+    let missing = missing_controls(&fixture);
+
+    // Assert: every frozen control of the window still renders.
+    assert!(
+        missing.is_empty(),
+        "the frozen controls still render: {missing:?}"
+    );
 }
 
 // --------------------------------------------------------------------- the logo

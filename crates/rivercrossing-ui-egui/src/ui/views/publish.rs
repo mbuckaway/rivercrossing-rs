@@ -5,9 +5,8 @@
 use craft::egui::Ui;
 use craft::theme::TypeRole;
 use craft::theme::variant::Tone;
-use craft::ui::contract::{Props as _, Show as _, ShowContainer as _};
+use craft::ui::contract::{Props as _, Show as _};
 use craft::ui::display::{Progress, Shade, Text};
-use craft::ui::sections::Section;
 
 use super::dialogs::{
     field_caption, notice, pair, select_value, stack_secret_field, stack_text_field,
@@ -24,26 +23,28 @@ mod tests;
 pub(crate) const HELP: &str = "The Application Password is kept in this machine's settings file for now. A blank parent page publishes at the top level.";
 
 /// Show the publish form.
+///
+/// The mockup's "Site" and "Page" heads are quiet captions over two-column grids
+/// (`design/mockups/index.html`, `#s-publish`), not ruled `Section`s: a fill-width section takes the
+/// layer's offered room and stretches the dialog to its cap.
 pub(crate) fn form_body(ui: &mut Ui, state: &mut AppState) {
     kind(ui, state);
-    let _ = Section::fixed("Site").show(ui, |ui, _| {
-        pair(ui, |left, right| {
-            stack_text_field(left, state, "wp_url_input", "URL");
-            stack_text_field(right, state, "wp_username_input", "Username");
-        });
-        pair(ui, |left, _| {
-            stack_secret_field(left, state, "wp_password_input", "Application password");
-        });
+    field_caption(ui, "Site");
+    pair(ui, |left, right| {
+        stack_text_field(left, state, "wp_url_input", "URL");
+        stack_text_field(right, state, "wp_username_input", "Username");
     });
-    let _ = Section::fixed("Page").show(ui, |ui, _| {
-        pair(ui, |left, right| {
-            stack_text_field(left, state, "wp_title_input", "Title");
-            stack_text_field(right, state, "wp_slug_input", "Slug");
-        });
-        pair(ui, |left, right| {
-            stack_text_field(left, state, "wp_parent_input", "Parent page");
-            status(right, state);
-        });
+    pair(ui, |left, _| {
+        stack_secret_field(left, state, "wp_password_input", "Application password");
+    });
+    field_caption(ui, "Page");
+    pair(ui, |left, right| {
+        stack_text_field(left, state, "wp_title_input", "Title");
+        stack_text_field(right, state, "wp_slug_input", "Slug");
+    });
+    pair(ui, |left, right| {
+        stack_text_field(left, state, "wp_parent_input", "Parent page");
+        status(right, state);
     });
     ui.push_id("publish_help", |ui| {
         let _ = Text::new(HELP)

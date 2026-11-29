@@ -8,6 +8,7 @@ use std::rc::Rc;
 use craft::egui::Vec2;
 use craft::ui::display::Badge;
 use craft::ui::fonts::{I18nScripts, UiFonts};
+use craft::ui::runtime::access::Role;
 use craft::ui::testing::Fixture;
 
 use super::body;
@@ -134,5 +135,25 @@ fn test_delete_body_caption_names_the_confirmation_the_contract_requires() {
     assert!(
         !texts.contains(&"Ride name"),
         "the field caption no longer reads Ride name"
+    );
+}
+
+#[test]
+fn test_delete_body_confirm_field_fills_the_body_width() {
+    // Arrange: the 440 pt narrow dialog, less its padding.
+    let state = Rc::new(RefCell::new(AppState::blank()));
+
+    // Act
+    let fixture = delete_fixture(&state);
+    let field = fixture
+        .by_role(Role::TEXT_INPUT)
+        .first()
+        .map(|target| target.rect)
+        .expect("the typed confirm field shows");
+
+    // Assert: the field spans the body, leaving no right band.
+    assert!(
+        field.width() > 380.0,
+        "the confirm field fills the body: {field:?}"
     );
 }

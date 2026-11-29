@@ -7,31 +7,56 @@ use craft::theme::variant::Tone;
 use craft::ui::contract::{Props as _, Show as _};
 use craft::ui::display::{Progress, Text};
 
-use super::dialogs::{notice, select_owned, stack_whole_field};
+use super::dialogs::{notice, pair, select_owned, stack_whole_field};
 use crate::ui::state::AppState;
 use crate::ui::state::exports::{count_label, count_value};
+
+#[cfg(test)]
+mod tests;
 
 /// The highest count a behaviour choice offers.
 const MAX_CHOICE: i64 = 9;
 
-/// Show the simulator form.
+/// Show the simulator form as the mockup's two-column grid of four rows
+/// (`design/mockups/index.html`, `#s-sim`).
 pub(crate) fn form_body(ui: &mut Ui, state: &mut AppState) {
-    for (field, label, low, high) in [
-        ("riders_spin", "Number of riders", 1.0, 2_000.0),
-        ("teams_spin", "Number of teams", 0.0, 200.0),
-        ("solo_spin", "Solo riders", 0.0, 2_000.0),
-        ("laps_spin", "Laps", 1.0, 20.0),
-        ("interval_spin", "Interval (minutes)", 1.0, 240.0),
-    ] {
-        stack_whole_field(ui, state, field, label, low, low..=high);
-    }
-    for (field, label) in [
-        ("short_lap_choice", "Short-lap riders"),
-        ("lapped_choice", "Lapped riders"),
-        ("team_stop_choice", "Team riders who stop"),
-    ] {
-        choices(ui, state, field, label);
-    }
+    pair(ui, |left, right| {
+        stack_whole_field(
+            left,
+            state,
+            "riders_spin",
+            "Number of riders",
+            1.0,
+            1.0..=2_000.0,
+        );
+        stack_whole_field(
+            right,
+            state,
+            "teams_spin",
+            "Number of teams",
+            0.0,
+            0.0..=200.0,
+        );
+    });
+    pair(ui, |left, right| {
+        stack_whole_field(left, state, "solo_spin", "Solo riders", 0.0, 0.0..=2_000.0);
+        stack_whole_field(right, state, "laps_spin", "Laps", 1.0, 1.0..=20.0);
+    });
+    pair(ui, |left, right| {
+        stack_whole_field(
+            left,
+            state,
+            "interval_spin",
+            "Interval (minutes)",
+            1.0,
+            1.0..=240.0,
+        );
+        choices(right, state, "short_lap_choice", "Short-lap riders");
+    });
+    pair(ui, |left, right| {
+        choices(left, state, "lapped_choice", "Lapped riders");
+        choices(right, state, "team_stop_choice", "Team riders who stop");
+    });
     if let Some(message) = state.sim_message.clone() {
         notice(ui, "sim_infobar", Tone::Bad, message);
     }

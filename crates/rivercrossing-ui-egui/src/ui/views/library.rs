@@ -8,7 +8,7 @@ use craft::ui::contract::Show as _;
 use craft::ui::display::Text;
 
 use super::dialogs::{
-    BadgeCell, COUNT, DATE, NAME, STATUS, TableData, TableRow, stack_text_field, table,
+    BadgeCell, COUNT, DATE, NAME, STATUS, TableData, TableRow, stack_text_field_filled, table,
 };
 use crate::ui::state::AppState;
 use crate::ui::table_fit::FitColumn;
@@ -81,7 +81,7 @@ pub(crate) fn delete_body(ui: &mut Ui, state: &mut AppState) {
     ui.push_id("message_lbl", |ui| {
         let _ = Text::new(message).show(ui);
     });
-    stack_text_field(
+    stack_text_field_filled(
         ui,
         state,
         "confirm_name_input",

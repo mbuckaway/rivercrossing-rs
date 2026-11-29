@@ -228,7 +228,22 @@ fn test_editor_search_has_the_mockups_placeholder() {
 // -------------------------------------------------------------------- the form
 
 #[test]
-fn test_form_puts_plate_beside_first_name() {
+fn test_form_puts_sex_beside_plate() {
+    // Arrange
+    let state = add_state();
+
+    // Act
+    let fixture = form_fixture(&state);
+    let plate = text_rect(&fixture, "Plate");
+    let sex = text_rect(&fixture, "Sex");
+
+    // Assert: the mockup's `.grid2` first row, split across the two columns.
+    assert!(same_row(plate, sex), "Sex shares Plate's row");
+    assert!(sex.min.x > plate.max.x, "Sex takes the right cell");
+}
+
+#[test]
+fn test_form_puts_last_name_beside_first_name() {
     // Arrange
     let state = add_state();
 
@@ -236,47 +251,36 @@ fn test_form_puts_plate_beside_first_name() {
     let fixture = form_fixture(&state);
     let plate = text_rect(&fixture, "Plate");
     let first = text_rect(&fixture, "First name");
+    let last = text_rect(&fixture, "Last name");
 
-    // Assert: the mockup's `.grid2` first row, split across the two columns.
-    assert!(same_row(plate, first), "Plate shares First name's row");
-    assert!(first.min.x > plate.max.x, "First name takes the right cell");
+    // Assert: the grid's second row, under the first.
+    assert!(same_row(first, last), "Last name shares First name's row");
+    assert!(last.min.x > first.max.x, "Last name takes the right cell");
+    assert!(
+        first.min.y >= plate.max.y,
+        "the second row sits under the first"
+    );
 }
 
 #[test]
-fn test_form_puts_last_name_beside_team_under_them() {
+fn test_form_puts_team_alone_on_its_row() {
     // Arrange
     let state = add_state();
 
     // Act
     let fixture = form_fixture(&state);
     let plate = text_rect(&fixture, "Plate");
+    let sex = text_rect(&fixture, "Sex");
+    let first = text_rect(&fixture, "First name");
     let last = text_rect(&fixture, "Last name");
     let team = text_rect(&fixture, "Team");
 
-    // Assert: the grid's second row, under the first.
-    assert!(same_row(last, team), "Last name shares Team's row");
-    assert!(
-        last.min.y >= plate.max.y,
-        "the second row sits under the first"
-    );
-}
-
-#[test]
-fn test_form_puts_sex_under_last_name() {
-    // Arrange
-    let state = add_state();
-
-    // Act
-    let fixture = form_fixture(&state);
-    let last = text_rect(&fixture, "Last name");
-    let sex = text_rect(&fixture, "Sex");
-
-    // Assert: the third row's left cell.
-    assert!(sex.min.y >= last.max.y, "Sex sits under Last name");
-    assert!(
-        (sex.min.x - last.min.x).abs() < 2.0,
-        "Sex keeps the left column: {sex:?} {last:?}"
-    );
+    // Assert: the third row holds Team alone, under the first two rows.
+    assert!(team.min.y >= first.max.y, "Team sits under the grid");
+    assert!(!same_row(team, plate), "no field shares Team's row");
+    assert!(!same_row(team, sex), "no field shares Team's row");
+    assert!(!same_row(team, first), "no field shares Team's row");
+    assert!(!same_row(team, last), "no field shares Team's row");
 }
 
 #[test]
@@ -293,7 +297,7 @@ fn test_form_select_fills_its_cell() {
         .expect("the Plate field");
     let sex = fixture
         .by_role(Role::COMBO_BOX)
-        .last()
+        .first()
         .map(|target| target.rect)
         .expect("the Sex select");
 

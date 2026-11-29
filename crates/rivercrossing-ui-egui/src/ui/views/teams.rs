@@ -16,7 +16,7 @@ use craft::ui::display::{Badge, Shade, Text};
 
 use super::dialogs::{
     COUNT, NAME, TableData, TableRow, field_caption, fit_columns, notice, small_button, split,
-    stack_flag, stack_text_field, stack_text_field_lines, table, value,
+    stack_flag, stack_text_field_filled, stack_text_field_lines_filled, table, value,
 };
 use crate::ui::state::AppState;
 
@@ -224,17 +224,18 @@ fn actions_row(ui: &mut Ui, state: &mut AppState) {
     });
 }
 
-/// Show the Add/Edit team form.
+/// Show the Add/Edit team form: every field fills the dialog body
+/// (`design/mockups/index.html`, `#s-add-team`).
 pub(crate) fn form_body(ui: &mut Ui, state: &mut AppState) {
-    stack_text_field(ui, state, "name_input", "Team name");
+    stack_text_field_filled(ui, state, "name_input", "Team name");
     if relay_ride(state) {
-        stack_text_field(ui, state, "relay_plate_input", "Relay plate");
+        stack_text_field_filled(ui, state, "relay_plate_input", "Relay plate");
         let _ = Text::new(RELAY_HELP)
             .role(TypeRole::Caption)
             .shade(Shade::Faint)
             .show(ui);
     }
-    stack_text_field_lines(ui, state, "notes_input", "Notes", NOTES_LINES);
+    stack_text_field_lines_filled(ui, state, "notes_input", "Notes", NOTES_LINES);
     logo_row(ui, state);
     if let Some(errors) = &state.team_editor.errors {
         notice(ui, "add_team_infobar", Tone::Bad, errors.clone());

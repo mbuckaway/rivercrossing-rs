@@ -10,7 +10,10 @@ use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Sizin
 use craft::ui::layout_components::{Row, Stack};
 use craft::ui::text::TextField;
 
-use super::dialogs::{field_caption, iso_date_field, notice, stack_text_field_filled, value};
+use super::dialogs::{
+    PLATE_FIELD_WIDTH, field_caption, iso_date_field_filled, notice, stack_narrow_field,
+    stack_text_field_filled, value,
+};
 use crate::ui::state::AppState;
 
 #[cfg(test)]
@@ -89,12 +92,12 @@ pub(crate) fn void_card(ui: &mut Ui, state: &mut AppState) {
 
 /// Show the plate prompt.
 pub(crate) fn crossing_number(ui: &mut Ui, state: &mut AppState) {
-    stack_text_field_filled(ui, state, "number_input", "Plate");
+    stack_narrow_field(ui, state, "number_input", "Plate", PLATE_FIELD_WIDTH);
 }
 
 /// Show the set-start form.
 pub(crate) fn set_start(ui: &mut Ui, state: &mut AppState) {
-    iso_date_field(ui, state, "start_date_picker", "Start date");
+    iso_date_field_filled(ui, state, "start_date_picker", "Start date");
     stack_text_field_filled(ui, state, "start_time_picker", "Start time (H:MM:SS)");
 }
 

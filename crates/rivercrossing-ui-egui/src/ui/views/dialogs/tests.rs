@@ -2,7 +2,7 @@
 
 //! Unit tests for the dialog host's button roles and close mapping.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use craft::egui::{Color32, Rect, Shape, Vec2};
@@ -19,9 +19,9 @@ use craft::ui::testing::focus::AccessActionKind;
 use super::{
     Activation, CONTROL_SIZING, SMALL_BUTTON_HEIGHT, SmallState, activation, button_label,
     button_role, decimal_value, dialog_title, field_caption, message_body, message_spans,
-    radio_group, select_value, small_button, small_look, split, tier, triple,
+    radio_group, select_value, show, small_button, small_look, split, tier, triple,
 };
-use crate::ui::dialogs::spec::{Button, DialogSpec, spec};
+use crate::ui::dialogs::spec::{Button, DIALOGS, DialogSpec, spec};
 use crate::ui::state::AppState;
 
 /// Return the frozen contract of *id*; the test fixtures name frozen dialogs only.
@@ -1031,4 +1031,41 @@ fn test_split_given_a_room_narrower_than_the_record_keeps_it_in_view() {
         record.max.x <= 150.5,
         "the record stays in the room: {record:?}"
     );
+}
+
+#[test]
+fn test_every_dialog_renders_its_mockup_tier() {
+    // Arrange: one host fixture per frozen dialog, opened over a blank state.
+    let room = Vec2::new(1600.0, 1200.0);
+    let mut wrong: Vec<String> = Vec::new();
+    for frozen in DIALOGS {
+        let state = Rc::new(RefCell::new(AppState::blank()));
+        state
+            .borrow_mut()
+            .dialogs
+            .open(frozen.id, None)
+            .expect("the frozen dialog opens");
+        let shown = Rc::clone(&state);
+        let mut fixture = Fixture::new(move |ui| show(ui, &mut shown.borrow_mut()));
+        fixture.room(room);
+        UiFonts::new(&I18nScripts).install(fixture.ctx());
+        fixture.idle(3);
+
+        // Act
+        let rect = fixture
+            .by_role(Role::DIALOG)
+            .first()
+            .map_or_else(|| panic!("{} renders", frozen.id), |target| target.rect);
+        let expected = tier(frozen.id);
+
+        // Assert: the rendered dialog matches the mockup's tier within four points.
+        if (rect.width() - expected).abs() > 4.0 {
+            wrong.push(format!(
+                "{} renders {:.1} not {expected:.0}",
+                frozen.id,
+                rect.width()
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "tiers out of range: {wrong:#?}");
 }

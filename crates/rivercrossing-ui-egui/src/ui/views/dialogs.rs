@@ -152,7 +152,12 @@ pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
                 .buttons(footer_buttons(state, spec))
                 .close_on_enter(true)
                 .opened(Bind::bound(&mut open))
-                .show(ui, |ui, _| body(ui, state, spec.id));
+                .show(ui, |ui, _| {
+                    // The overlay floor does not size a content-sized dialog, so the body
+                    // carries the tier: fixing the content width makes the frame take it.
+                    ui.set_width(body_min_width(ui, spec.id));
+                    body(ui, state, spec.id);
+                });
             shown.output
         })
         .inner;
@@ -249,6 +254,15 @@ pub(crate) fn tier(id: &str) -> f32 {
         return TIER_WIDE;
     }
     TIER_DEFAULT
+}
+
+/// Return the body width for dialog *id*: its tier less the frame's pad and border.
+///
+/// The overlay's `min_width` does not size a content-sized dialog, so the body carries the
+/// tier instead; the frame adds the regular pad on both sides plus a one-point border.
+pub(crate) fn body_min_width(ui: &Ui, id: &str) -> f32 {
+    let pad = Env::of(ui).tokens.space.pad.regular;
+    (tier(id) - 2.0 * pad - 2.0).max(0.0)
 }
 
 /// Return the footer buttons: the frozen labels, roles and enabled states.
@@ -743,47 +757,14 @@ pub(crate) fn stack_text_field_lines(
     label: &'static str,
     lines: usize,
 ) {
-    let stored = state.dialogs.field(id).unwrap_or_default().to_owned();
-    let mut value = stored.clone();
-    ui.push_id(id, |ui| {
-        field_caption(ui, label);
-        // A content-sized field collapses to its text, and an empty field has none; the minimum
-        // width keeps a form field readable without a fill that would overrun a two-column cell.
-        let _ = TextField::new(label, Bind::bound(&mut value))
-            .lines(lines)
-            .sizing(CONTROL_SIZING)
-            .show(ui);
-    });
-    if value != stored {
-        let _ = state.dialogs.set_field(id, value);
-    }
-}
-
-/// Show one full-row text field bound to a dialog's frozen field id.
-///
-/// A field that owns the whole row fills it: craft's fill-width leaf would overrun a two-column
-/// cell, so only a full-row field uses it.
-pub(crate) fn stack_text_field_wide(
-    ui: &mut Ui,
-    state: &mut AppState,
-    id: &'static str,
-    label: &'static str,
-) {
-    let stored = state.dialogs.field(id).unwrap_or_default().to_owned();
-    let mut value = stored.clone();
-    ui.push_id(id, |ui| {
-        field_caption(ui, label);
-        let _ = TextField::new(label, Bind::bound(&mut value))
-            .sizing(Sizing::FillWidth)
-            .show(ui);
-    });
-    if value != stored {
-        let _ = state.dialogs.set_field(id, value);
-    }
+    text_field_sized(ui, state, id, label, lines, CONTROL_SIZING);
 }
 
 /// The width a number field takes: the design's narrow numeric input, not the full column.
 const NUMBER_FIELD_WIDTH: f32 = 120.0;
+
+/// The plate field's width (`design/mockups/index.html`, `#s-crossing-number` `width:140px`).
+pub(crate) const PLATE_FIELD_WIDTH: f32 = 140.0;
 
 /// The sizing of a form control: content width. Craft's fill-width leaf measures against the form
 /// column rather than the row cell, which pushes a `pair`'s right-hand control off the row; content
@@ -800,13 +781,70 @@ pub(crate) fn stack_text_field_filled(
     id: &'static str,
     label: &'static str,
 ) {
+    text_field_sized(ui, state, id, label, 1, Sizing::FillWidth);
+}
+
+/// Show one full-row text field of *lines* rows that fills the dialog's form.
+pub(crate) fn stack_text_field_lines_filled(
+    ui: &mut Ui,
+    state: &mut AppState,
+    id: &'static str,
+    label: &'static str,
+    lines: usize,
+) {
+    text_field_sized(ui, state, id, label, lines, Sizing::FillWidth);
+}
+
+/// Show one text field of *lines* rows, sized by *sizing*, bound to a dialog's frozen field id.
+fn text_field_sized(
+    ui: &mut Ui,
+    state: &mut AppState,
+    id: &'static str,
+    label: &'static str,
+    lines: usize,
+    sizing: Sizing,
+) {
     let stored = state.dialogs.field(id).unwrap_or_default().to_owned();
     let mut value = stored.clone();
     ui.push_id(id, |ui| {
         field_caption(ui, label);
+        // A content-sized field collapses to its text, and an empty field has none; the minimum
+        // width keeps a form field readable without a fill that would overrun a two-column cell.
         let _ = TextField::new(label, Bind::bound(&mut value))
-            .sizing(Sizing::FillWidth)
+            .lines(lines)
+            .sizing(sizing)
             .show(ui);
+    });
+    if value != stored {
+        let _ = state.dialogs.set_field(id, value);
+    }
+}
+
+/// Show one narrow text field bound to a dialog's frozen field id, *width* points wide.
+///
+/// The design's plate input is a fixed narrow box rather than the body's whole width
+/// (`design/mockups/index.html`, `#s-crossing-number`).
+pub(crate) fn stack_narrow_field(
+    ui: &mut Ui,
+    state: &mut AppState,
+    id: &'static str,
+    label: &'static str,
+    width: f32,
+) {
+    let stored = state.dialogs.field(id).unwrap_or_default().to_owned();
+    let mut value = stored.clone();
+    ui.push_id(id, |ui| {
+        field_caption(ui, label);
+        let cell = craft::egui::vec2(width, ui.spacing().interact_size.y);
+        let _ = ui.allocate_ui_with_layout(
+            cell,
+            craft::egui::Layout::top_down(craft::egui::Align::Min),
+            |ui| {
+                let _ = TextField::new(label, Bind::bound(&mut value))
+                    .sizing(Sizing::FillWidth)
+                    .show(ui);
+            },
+        );
     });
     if value != stored {
         let _ = state.dialogs.set_field(id, value);
@@ -927,13 +965,34 @@ pub(crate) fn iso_date_field(
     id: &'static str,
     label: &'static str,
 ) {
+    iso_date_field_sized(ui, state, id, label, CONTROL_SIZING);
+}
+
+/// Show one ISO-date field that fills a single-column dialog's form.
+pub(crate) fn iso_date_field_filled(
+    ui: &mut Ui,
+    state: &mut AppState,
+    id: &'static str,
+    label: &'static str,
+) {
+    iso_date_field_sized(ui, state, id, label, Sizing::FillWidth);
+}
+
+/// Show one ISO-date text field, sized by *sizing*, bound to a dialog's frozen field id.
+fn iso_date_field_sized(
+    ui: &mut Ui,
+    state: &mut AppState,
+    id: &'static str,
+    label: &'static str,
+    sizing: Sizing,
+) {
     let stored = state.dialogs.field(id).unwrap_or_default().to_owned();
     let mut value = stored.clone();
     ui.push_id(id, |ui| {
         field_caption(ui, label);
         let _ = TextField::new(label, Bind::bound(&mut value))
             .placeholder(DATE_PLACEHOLDER)
-            .sizing(CONTROL_SIZING)
+            .sizing(sizing)
             .show(ui);
     });
     if value != stored {

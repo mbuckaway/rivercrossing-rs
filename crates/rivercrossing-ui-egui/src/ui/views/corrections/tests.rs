@@ -12,7 +12,7 @@ use craft::ui::testing::Fixture;
 use rivercrossing_cards::Card;
 use rivercrossing_ride::EntryId;
 
-use super::{detail, dnf, edit_crossing, set_start};
+use super::{crossing_number, detail, dnf, edit_crossing, set_start};
 use crate::ui::presenters::corrections::{CorrectionActions, CrossingDetailModel};
 use crate::ui::state::{AppState, CorrectionTarget, CrossingDetailState};
 
@@ -424,5 +424,63 @@ fn test_set_start_given_a_non_iso_date_is_rejected_by_the_presenter() {
     assert_eq!(
         rejected,
         Err("Date must be YYYY-MM-DD, got '13/06/2026'".to_owned())
+    );
+}
+
+/// Return the widths of the form's single-line text fields.
+fn text_widths(fixture: &Fixture) -> Vec<f32> {
+    fixture
+        .by_role(Role::TEXT_INPUT)
+        .into_iter()
+        .map(|target| target.rect.width())
+        .collect()
+}
+
+#[test]
+fn test_set_start_fields_fill_the_body_width() {
+    // Arrange
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    state
+        .borrow_mut()
+        .dialogs
+        .open("set_start_dlg", None)
+        .expect("the start dialog opens");
+
+    // Act
+    let fixture = body_fixture(&state, set_start);
+    let widths = text_widths(&fixture);
+    let narrow: Vec<f32> = widths
+        .iter()
+        .copied()
+        .filter(|width| *width < 400.0)
+        .collect();
+
+    // Assert: both fields fill the narrow body, leaving no right band.
+    assert_eq!(widths.len(), 2, "the dialog has two text fields");
+    assert!(narrow.is_empty(), "both fields fill the body: {widths:?}");
+}
+
+#[test]
+fn test_crossing_number_field_is_the_mockups_plate_width() {
+    // Arrange
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    state
+        .borrow_mut()
+        .dialogs
+        .open("crossing_number_dlg", None)
+        .expect("the plate dialog opens");
+
+    // Act
+    let fixture = body_fixture(&state, crossing_number);
+    let field = fixture
+        .by_role(Role::TEXT_INPUT)
+        .first()
+        .map(|target| target.rect)
+        .expect("the plate field shows");
+
+    // Assert: the mockup's narrow `width:140px` plate input, not the body width.
+    assert!(
+        (field.width() - 140.0).abs() <= 8.0,
+        "the plate field is the mockup's 140 pt: {field:?}"
     );
 }

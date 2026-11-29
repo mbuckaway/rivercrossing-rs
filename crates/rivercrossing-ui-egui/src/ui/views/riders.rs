@@ -246,19 +246,18 @@ fn actions_row(ui: &mut Ui, state: &mut AppState) {
     });
 }
 
-/// Show the Add/Edit rider form.
+/// Show the Add/Edit rider form: the mockup's `.grid2` pairs Plate with Sex and First name with Last
+/// name, then Team on its own row (`design/mockups/index.html`, `#s-add-rider`).
 pub(crate) fn form_body(ui: &mut Ui, state: &mut AppState) {
     pair(ui, |left, right| {
         stack_text_field(left, state, "plate_input", "Plate");
-        stack_text_field(right, state, "first_name_input", "First name");
+        stack_select(right, state, "sex_choice", "Sex", &SEX_CHOICES);
     });
     pair(ui, |left, right| {
-        stack_text_field(left, state, "last_name_input", "Last name");
-        team_choice(right, state);
+        stack_text_field(left, state, "first_name_input", "First name");
+        stack_text_field(right, state, "last_name_input", "Last name");
     });
-    pair(ui, |left, _| {
-        stack_select(left, state, "sex_choice", "Sex", &SEX_CHOICES);
-    });
+    team_choice(ui, state);
     notice(ui, "add_rider_plate_note", Tone::Info, PLATE_NOTICE);
     if let Some(errors) = &state.rider_editor.errors {
         notice(ui, "add_rider_infobar", Tone::Bad, errors.clone());

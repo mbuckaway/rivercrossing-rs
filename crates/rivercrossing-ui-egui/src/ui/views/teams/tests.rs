@@ -232,6 +232,38 @@ fn test_form_notes_field_is_two_lines() {
     assert_eq!(named, Some("Notes"));
 }
 
+/// Return the widths of the form's text fields, the notes area included.
+fn field_widths(fixture: &Fixture) -> Vec<f32> {
+    let single = fixture
+        .by_role(Role::TEXT_INPUT)
+        .into_iter()
+        .map(|target| target.rect.width());
+    let multi = fixture
+        .by_role(Role::MULTILINE_TEXT_INPUT)
+        .into_iter()
+        .map(|target| target.rect.width());
+    single.chain(multi).collect()
+}
+
+#[test]
+fn test_form_fields_fill_the_body_width() {
+    // Arrange: a relay ride, so Name, Relay plate and Notes all show.
+    let state = form_state(PlateModel::TeamRelay);
+
+    // Act
+    let fixture = form_fixture(&state);
+    let widths = field_widths(&fixture);
+    let narrow: Vec<f32> = widths
+        .iter()
+        .copied()
+        .filter(|width| *width < 600.0)
+        .collect();
+
+    // Assert: no field leaves a dead band on the right of the body.
+    assert_eq!(widths.len(), 3, "the form has three text fields");
+    assert!(narrow.is_empty(), "every field fills the body: {widths:?}");
+}
+
 #[test]
 fn test_form_shows_the_logo_card_row_with_browse() {
     // Arrange
