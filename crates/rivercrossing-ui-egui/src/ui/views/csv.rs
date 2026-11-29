@@ -6,15 +6,16 @@
 //! The dialog opens only with a previewed file in this release; the OS file picker that starts it
 //! arrives with PR D's `craft_dialogs`. Import stays disabled while a conflict remains.
 
-use craft::behavior::{ColumnKey, ColumnWidth};
+use craft::behavior::ColumnKey;
 use craft::egui::Ui;
 use craft::theme::variant::Tone;
-use craft::ui::contract::{ColumnSpec, Show as _};
+use craft::ui::contract::Show as _;
 use craft::ui::display::Text;
 
 use super::dialogs::{TableData, TableRow, notice, stack_flag, table};
 use crate::ui::presenters::riders::CsvConflict;
 use crate::ui::state::AppState;
+use crate::ui::table_fit::FitColumn;
 
 #[cfg(test)]
 mod tests;
@@ -56,6 +57,7 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
     let data = conflict_table(&conflicts);
     let _ = table(
         ui,
+        state,
         "conflicts_list",
         &data,
         VISIBLE_ROWS,
@@ -78,9 +80,9 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
 /// filling the dialog.
 fn conflict_table(conflicts: &[CsvConflict]) -> TableData {
     TableData {
-        columns: vec![
-            ColumnSpec::new(ROW, "Row", ColumnWidth::Fixed(ROW_WIDTH)).numeric(),
-            ColumnSpec::new(PROBLEM, "Problem", ColumnWidth::fill(1.0)),
+        fit: vec![
+            FitColumn::new(ROW, "Row", ROW_WIDTH, 0.0).numeric(),
+            FitColumn::new(PROBLEM, "Problem", 240.0, 1.0),
         ],
         rows: conflicts
             .iter()

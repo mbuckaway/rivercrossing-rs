@@ -2,9 +2,10 @@
 
 //! The app state that the views render and the §15 action gates read.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
+use craft::behavior::ColumnKey;
 use rivercrossing_cards::{Card, JokersMode};
 use rivercrossing_csvio::ImportPreview;
 use rivercrossing_ride::{
@@ -30,6 +31,7 @@ use crate::ui::presenters::{
     selftest, settings_form, setup, teams,
 };
 use crate::ui::sound::Cue;
+use crate::ui::table_fit::{Widths, clamped};
 use crate::ui::worker::StoreCommand;
 
 #[cfg(test)]
@@ -437,6 +439,8 @@ pub(crate) struct AppState {
     pub(crate) held_only: bool,
     /// The review notebook's selected tab.
     pub(crate) console_tab: ConsoleTab,
+    /// The widths the user dragged, per table id and column.
+    pub(crate) column_widths: HashMap<&'static str, Widths>,
     /// The cues that the console queued, until the app plays them.
     pub(crate) pending_cues: Vec<Cue>,
     /// The ride setup the operator submitted, until the app persists it.
@@ -556,6 +560,7 @@ impl AppState {
             search: String::new(),
             held_only: false,
             console_tab: ConsoleTab::Riders,
+            column_widths: HashMap::new(),
             pending_cues: Vec::new(),
             pending_create: None,
             setup_edit: None,
@@ -585,6 +590,18 @@ impl AppState {
             announce_backup: false,
             close_requested: false,
         }
+    }
+
+    /// Store the width the user dragged for *key* of *table*, floor at *min*.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the resize carries the table id, the column key, the width and its floor"
+    )]
+    pub(crate) fn resized(&mut self, table: &'static str, key: ColumnKey, width: f32, min: f32) {
+        self.column_widths
+            .entry(table)
+            .or_default()
+            .insert(key, clamped(width, min));
     }
 
     /// Return the ride state that the §15 action gates read.

@@ -5,7 +5,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use craft::behavior::ColumnWidth;
 use craft::egui::{Rect, Vec2};
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::testing::Fixture;
@@ -70,16 +69,11 @@ fn test_conflict_table_given_conflicts_shows_row_and_problem_columns() {
     let data = conflict_table(&conflicts);
 
     // Assert
-    let headers: Vec<&str> = data
-        .columns
-        .iter()
-        .map(|column| column.header.as_str())
-        .collect();
+    let headers: Vec<&str> = data.fit.iter().map(|column| column.header).collect();
     assert_eq!(headers, ["Row", "Problem"]);
-    assert_eq!(
-        data.columns.first().map(|column| column.width),
-        Some(ColumnWidth::Fixed(super::ROW_WIDTH))
-    );
+    let row = data.fit.first().expect("the row column");
+    assert_eq!(row.default, super::ROW_WIDTH);
+    assert!(row.numeric, "the row number is numeric");
 }
 
 #[test]
@@ -91,10 +85,9 @@ fn test_conflict_table_given_a_problem_fills_the_remaining_width() {
     let data = conflict_table(&conflicts);
 
     // Assert
-    assert_eq!(
-        data.columns.get(1).map(|column| column.width),
-        Some(ColumnWidth::fill(1.0))
-    );
+    let problem = data.fit.get(1).expect("the problem column");
+    assert_eq!(problem.default, 240.0);
+    assert_eq!(problem.weight, 1.0);
 }
 
 #[test]

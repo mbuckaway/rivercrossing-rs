@@ -15,7 +15,7 @@ use craft::ui::contract::{Props as _, Show as _};
 use craft::ui::display::{Badge, Shade, Text};
 
 use super::dialogs::{
-    COUNT, NAME, TableData, TableRow, columns, field_caption, notice, small_button, split,
+    COUNT, NAME, TableData, TableRow, field_caption, fit_columns, notice, small_button, split,
     stack_flag, stack_text_field, stack_text_field_lines, table, value,
 };
 use crate::ui::state::AppState;
@@ -64,6 +64,7 @@ pub(crate) fn editor_body(ui: &mut Ui, state: &mut AppState) {
     split(ui, RECORD_PANE, LIST_MIN_HEIGHT, |list, record| {
         if let Some(key) = table(
             list,
+            state,
             "teams_list",
             &rows,
             VISIBLE_ROWS,
@@ -97,7 +98,7 @@ fn team_rows(state: &AppState) -> TableData {
         })
         .collect();
     TableData {
-        columns: columns(&[(NAME, "Team"), (COUNT, "Riders")]),
+        fit: fit_columns(&[(NAME, "Team", 160.0, 1.0), (COUNT, "Riders", 80.0, 0.0)]),
         rows,
     }
 }
@@ -167,10 +168,18 @@ fn record_panel(ui: &mut Ui, state: &mut AppState) {
         })
         .collect();
     let data = TableData {
-        columns: columns(&[(NAME, "Members")]),
+        fit: fit_columns(&[(NAME, "Members", 120.0, 1.0)]),
         rows,
     };
-    let _ = table(ui, "members_list", &data, MEMBER_ROWS, "No members", None);
+    let _ = table(
+        ui,
+        state,
+        "members_list",
+        &data,
+        MEMBER_ROWS,
+        "No members",
+        None,
+    );
 }
 
 /// Show the filter and the Add, Edit and Remove buttons, all on one row above the list (§15b).

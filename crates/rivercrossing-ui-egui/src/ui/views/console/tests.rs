@@ -18,7 +18,8 @@ use rivercrossing_roster::roster::Roster;
 use rstest::rstest;
 
 use super::{
-    MIXED_RIDES_ONLY, NEEDS_RIDE, NO_AUDIT_ROWS, NOT_AVAILABLE_NOW, header, rail_entry, rail_hint,
+    FEED_TABLE, MIXED_RIDES_ONLY, NEEDS_RIDE, NO_AUDIT_ROWS, NOT_AVAILABLE_NOW, feed_columns,
+    header, rail_entry, rail_hint,
 };
 use crate::ui::action::enable::{GateState, RidePhase};
 use crate::ui::action::id::{
@@ -398,4 +399,73 @@ fn test_status_bar_given_the_open_action_queues_the_file() {
     // Assert
     let queued = state.borrow().open_export.clone();
     assert_eq!(queued, Some(path));
+}
+
+// ------------------------------------------------------------- the feed columns
+
+#[rstest]
+#[case::both_off(false, false, vec!["time", "plate", "name", "team", "card", "lap"])]
+#[case::lap_time_on(true, false, vec!["time", "plate", "name", "team", "card", "lap", "lap_time"])]
+#[case::total_on(false, true, vec!["time", "plate", "name", "team", "card", "lap", "total"])]
+#[case::both_on(
+    true,
+    true,
+    vec!["time", "plate", "name", "team", "card", "lap", "lap_time", "total"]
+)]
+fn test_feed_columns_given_the_time_settings_show_the_expected_keys(
+    #[case] show_lap_time: bool,
+    #[case] show_total: bool,
+    #[case] expected: Vec<&'static str>,
+) {
+    // Act
+    let columns = feed_columns(show_lap_time, show_total);
+    let keys: Vec<&str> = columns
+        .iter()
+        .filter_map(|column| column.key.as_str())
+        .collect();
+
+    // Assert
+    assert_eq!(keys, expected);
+}
+
+#[test]
+fn test_feed_columns_given_both_settings_keep_the_design_widths_weights_and_numbers() {
+    // Act
+    let columns = feed_columns(true, true);
+    let defaults: Vec<f32> = columns.iter().map(|column| column.default).collect();
+    let weights: Vec<f32> = columns.iter().map(|column| column.weight).collect();
+    let numeric: Vec<bool> = columns.iter().map(|column| column.numeric).collect();
+
+    // Assert
+    assert_eq!(
+        defaults,
+        vec![80.0, 50.0, 150.0, 130.0, 60.0, 50.0, 80.0, 80.0]
+    );
+    assert_eq!(weights, vec![0.0, 0.0, 2.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(
+        numeric,
+        vec![true, true, false, false, false, true, true, true]
+    );
+}
+
+#[test]
+fn test_feed_resize_event_stores_a_clamped_width() {
+    // Arrange
+    let mut state = AppState::blank();
+    let key = feed_columns(false, false)
+        .into_iter()
+        .next()
+        .expect("the time column")
+        .key;
+
+    // Act
+    state.resized(FEED_TABLE, key.clone(), 20.0, 44.0);
+
+    // Assert
+    let stored = state
+        .column_widths
+        .get(FEED_TABLE)
+        .and_then(|widths| widths.get(&key))
+        .copied();
+    assert_eq!(stored, Some(44.0));
 }

@@ -7,7 +7,7 @@ use craft::ui::contract::{Bind, Show as _};
 use craft::ui::text::TextField;
 
 use super::dialogs::{
-    ACTION, ENTRY, REASON, TIME, TableData, TableRow, columns, select_value, table,
+    ACTION, ENTRY, REASON, TIME, TableData, TableRow, fit_columns, select_value, table,
 };
 use crate::ui::presenters::audit;
 use crate::ui::state::AppState;
@@ -32,11 +32,11 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
         }
     });
     let data = TableData {
-        columns: columns(&[
-            (TIME, "When"),
-            (ACTION, "Action"),
-            (ENTRY, "Entry"),
-            (REASON, "Reason"),
+        fit: fit_columns(&[
+            (TIME, "When", 90.0, 0.0),
+            (ACTION, "Action", 180.0, 0.0),
+            (ENTRY, "Entry", 120.0, 0.0),
+            (REASON, "Reason", 330.0, 1.0),
         ]),
         rows: state
             .filtered_audit()
@@ -53,5 +53,13 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
             })
             .collect(),
     };
-    let _ = table(ui, "audit_list", &data, VISIBLE_ROWS, "No audit rows", None);
+    let _ = table(
+        ui,
+        state,
+        "audit_list",
+        &data,
+        VISIBLE_ROWS,
+        "No audit rows",
+        None,
+    );
 }

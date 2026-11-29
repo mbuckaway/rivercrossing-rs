@@ -7,8 +7,11 @@ use craft::ui::buttons::Link;
 use craft::ui::contract::Show as _;
 use craft::ui::display::Text;
 
-use super::dialogs::{NAME, SHORTCUT, TableData, TableRow, columns, field_caption, table, value};
+use super::dialogs::{
+    NAME, SHORTCUT, TableData, TableRow, field_caption, fit_columns, table, value,
+};
 use crate::ui::action::spec::{ACTIONS, command_text};
+use crate::ui::state::AppState;
 
 #[cfg(test)]
 mod tests;
@@ -56,10 +59,11 @@ fn url_row(ui: &mut Ui) {
 }
 
 /// Show the shortcut table, generated from the registry.
-pub(crate) fn shortcuts(ui: &mut Ui) {
+pub(crate) fn shortcuts(ui: &mut Ui, state: &mut AppState) {
     let data = shortcut_table();
     let _ = table(
         ui,
+        state,
         "shortcuts_list",
         &data,
         VISIBLE_ROWS,
@@ -85,7 +89,10 @@ fn shortcut_table() -> TableData {
         .collect();
     rows.extend(non_menu_shortcuts());
     TableData {
-        columns: columns(&[(NAME, "Command"), (SHORTCUT, "Shortcut")]),
+        fit: fit_columns(&[
+            (NAME, "Command", 200.0, 1.0),
+            (SHORTCUT, "Shortcut", 120.0, 0.0),
+        ]),
         rows,
     }
 }

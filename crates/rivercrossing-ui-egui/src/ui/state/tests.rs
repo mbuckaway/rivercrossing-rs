@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
+use craft::behavior::ColumnKey;
 use pretty_assertions::assert_eq;
 use rivercrossing_ride::{
     EntryId, EntryMode, PlateModel, RideConfig, RideConfigParams, RideEngine, SystemClock, TieBreak,
@@ -4839,4 +4840,65 @@ fn test_review_dialog_given_an_unknown_dialog_refuses() {
     // Assert
     assert_eq!(result, Err("no review scenario for no_such_dlg".to_owned()));
     assert_eq!(state.dialogs.top(), None);
+}
+
+// ---------------------------------------------------------- column widths
+
+#[test]
+fn test_resized_given_a_width_below_the_min_stores_the_min() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    state.resized("crossings_list", ColumnKey::new("time"), 40.0, 80.0);
+
+    // Assert
+    let stored = state
+        .column_widths
+        .get("crossings_list")
+        .and_then(|widths| widths.get(&ColumnKey::new("time")))
+        .copied();
+    assert_eq!(stored, Some(80.0));
+}
+
+#[test]
+fn test_resized_given_a_second_width_replaces_the_first() {
+    // Arrange
+    let mut state = empty_state();
+    state.resized("audit_list", ColumnKey::new("when"), 90.0, 50.0);
+
+    // Act
+    state.resized("audit_list", ColumnKey::new("when"), 120.0, 50.0);
+
+    // Assert
+    let stored = state
+        .column_widths
+        .get("audit_list")
+        .and_then(|widths| widths.get(&ColumnKey::new("when")))
+        .copied();
+    assert_eq!(stored, Some(120.0));
+}
+
+#[test]
+fn test_resized_keeps_each_tables_widths_apart() {
+    // Arrange
+    let mut state = empty_state();
+    state.resized("audit_list", ColumnKey::new("action"), 180.0, 50.0);
+
+    // Act
+    state.resized("issues_list", ColumnKey::new("issue"), 136.0, 50.0);
+
+    // Assert
+    let audit = state
+        .column_widths
+        .get("audit_list")
+        .and_then(|widths| widths.get(&ColumnKey::new("action")))
+        .copied();
+    let issues = state
+        .column_widths
+        .get("issues_list")
+        .and_then(|widths| widths.get(&ColumnKey::new("issue")))
+        .copied();
+    assert_eq!(audit, Some(180.0));
+    assert_eq!(issues, Some(136.0));
 }

@@ -12,8 +12,8 @@ use craft::ui::display::{Shade, Text};
 use craft::ui::tabs::{Tab, TabStrip, TabStripOutput};
 
 use super::dialogs::{
-    BEST5, DRAW, HAND, KIND, LAP, NAME, PLACE, PLATE, TOTAL, TableData, TableRow, columns, notice,
-    table,
+    BEST5, DRAW, HAND, KIND, LAP, NAME, PLACE, PLATE, TOTAL, TableData, TableRow, fit_columns,
+    notice, table,
 };
 use crate::ui::presenters::results::StandingsRowModel;
 use crate::ui::state::AppState;
@@ -57,23 +57,33 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
         .as_ref()
         .is_some_and(|ride| ride.config.entry_mode == rivercrossing_ride::EntryMode::Solo);
     if solo_only {
-        standings_list(ui, "standings_list", &solo_standings(&model.solo));
+        standings_list(ui, state, "standings_list", &solo_standings(&model.solo));
     } else {
         notebook(ui, state);
         match state.results.tab {
             ResultsTab::Teams => {
-                standings_list(ui, "teams_standings_list", &team_standings(&model.teams));
+                standings_list(
+                    ui,
+                    state,
+                    "teams_standings_list",
+                    &team_standings(&model.teams),
+                );
             }
             ResultsTab::Solo => {
-                standings_list(ui, "solo_standings_list", &solo_standings(&model.solo));
+                standings_list(
+                    ui,
+                    state,
+                    "solo_standings_list",
+                    &solo_standings(&model.solo),
+                );
             }
         }
     }
 }
 
 /// Show one standings table under its frozen id.
-fn standings_list(ui: &mut Ui, id: &'static str, data: &TableData) {
-    let _ = table(ui, id, data, VISIBLE_ROWS, NO_STANDINGS, None);
+fn standings_list(ui: &mut Ui, state: &mut AppState, id: &'static str, data: &TableData) {
+    let _ = table(ui, state, id, data, VISIBLE_ROWS, NO_STANDINGS, None);
 }
 
 /// Show the Teams/Solo notebook under its frozen id.
@@ -162,15 +172,15 @@ const TABS: Tabs = Tabs;
 /// Return the Teams pane's rows as a table, keeping the window's existing columns.
 fn team_standings(rows: &[StandingsRowModel]) -> TableData {
     TableData {
-        columns: columns(&[
-            (PLACE, "Place"),
-            (PLATE, "Plate"),
-            (NAME, "Entry"),
-            (KIND, "Type"),
-            (LAP, "Laps"),
-            (HAND, "Hand"),
-            (BEST5, "Best 5"),
-            (TOTAL, "Total"),
+        fit: fit_columns(&[
+            (PLACE, "Place", 60.0, 0.0),
+            (PLATE, "Plate", 50.0, 0.0),
+            (NAME, "Entry", 160.0, 1.0),
+            (KIND, "Type", 60.0, 0.0),
+            (LAP, "Laps", 50.0, 0.0),
+            (HAND, "Hand", 210.0, 0.0),
+            (BEST5, "Best 5", 160.0, 0.0),
+            (TOTAL, "Total", 80.0, 0.0),
         ]),
         rows: rows.iter().map(team_row).collect(),
     }
@@ -198,15 +208,15 @@ fn team_row(row: &StandingsRowModel) -> TableRow {
 /// and with the tie-break Draw beside the hand.
 fn solo_standings(rows: &[StandingsRowModel]) -> TableData {
     TableData {
-        columns: columns(&[
-            (PLACE, "Place"),
-            (PLATE, "Plate"),
-            (NAME, "Entry"),
-            (LAP, "Laps"),
-            (HAND, "Hand"),
-            (BEST5, "Best 5"),
-            (DRAW, "Draw"),
-            (TOTAL, "Total"),
+        fit: fit_columns(&[
+            (PLACE, "Place", 60.0, 0.0),
+            (PLATE, "Plate", 50.0, 0.0),
+            (NAME, "Entry", 160.0, 1.0),
+            (LAP, "Laps", 50.0, 0.0),
+            (HAND, "Hand", 210.0, 0.0),
+            (BEST5, "Best 5", 160.0, 0.0),
+            (DRAW, "Draw", 60.0, 0.0),
+            (TOTAL, "Total", 80.0, 0.0),
         ]),
         rows: rows
             .iter()

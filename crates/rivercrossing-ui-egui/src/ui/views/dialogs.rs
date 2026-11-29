@@ -12,7 +12,7 @@
 use std::borrow::Cow;
 
 use craft::behavior::ColumnKey;
-use craft::behavior::{ColumnWidth, DisplayOrder, ItemSource, NavShape, Selection};
+use craft::behavior::{DisplayOrder, ItemSource, NavShape, Selection};
 use craft::egui::{
     Align, Align2, Color32, FontId, Layout, Rect, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder,
     WidgetInfo, pos2, vec2,
@@ -23,8 +23,7 @@ use craft::theme::variant::{Emphasis, Tone};
 use craft::theme::{Rgba, Srgba};
 use craft::ui::choice::{Checkbox, Radio, RadioGroup};
 use craft::ui::contract::{
-    Bind, ColumnSpec, Entry, LeastWidth, Props as _, Show as _, ShowCollection as _,
-    ShowContainer as _, Sizing,
+    Bind, Entry, LeastWidth, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
 };
 use craft::ui::dialog::Dialog;
 use craft::ui::display::{Badge, Shade, Text};
@@ -46,6 +45,7 @@ use super::{
 use crate::ui::dialogs::spec::{self, Button, DialogSpec};
 use crate::ui::dialogs::stack::{self, Key};
 use crate::ui::state::{AppState, NativeTask};
+use crate::ui::table_fit::{FitColumn, fitted_specs, store_resizes};
 
 #[cfg(test)]
 mod tests;
@@ -279,7 +279,7 @@ fn report_body(ui: &mut Ui, state: &mut AppState, id: &str) {
         "ride_library_dlg" => library::body(ui, state),
         "audit_dlg" => audit::body(ui, state),
         "results_dlg" => results::body(ui, state),
-        "shortcuts_dlg" => system::shortcuts(ui),
+        "shortcuts_dlg" => system::shortcuts(ui, state),
         "selftest_dlg" => selftest::body(ui, state),
         "crossing_detail_dlg" => corrections::detail(ui, state),
         other => notice_body(ui, state, other),
@@ -1184,8 +1184,8 @@ pub(crate) struct BadgeCell {
 
 /// A dialog table's columns and rows.
 pub(crate) struct TableData {
-    /// The table's columns.
-    pub(crate) columns: Vec<ColumnSpec>,
+    /// The table's columns: their design widths and weights.
+    pub(crate) fit: Vec<FitColumn>,
     /// The table's rows.
     pub(crate) rows: Vec<TableRow>,
 }
@@ -1251,6 +1251,7 @@ impl ItemSource<usize> for Lines<'_> {}
 /// Show one dialog table; return the row picked this pass, when it differs from *selected*.
 pub(crate) fn table(
     ui: &mut Ui,
+    state: &mut AppState,
     name: &'static str,
     data: &TableData,
     visible: u16,
@@ -1258,8 +1259,13 @@ pub(crate) fn table(
     selected: Option<usize>,
 ) -> Option<usize> {
     let mut selection = selected.map_or_else(Selection::default, Selection::single);
+    let stored = state.column_widths.get(name).cloned().unwrap_or_default();
     ui.push_id(name, |ui| {
-        let _ = Table::<usize>::new(name, data.columns.clone())
+        // The room measured at the table's own call site: a docked or scoped parent reports a wider
+        // room than the table gets.
+        let room = ui.available_width();
+        let (specs, mins) = fitted_specs(ui, room, &data.fit, &stored);
+        let response = Table::<usize>::new(name, specs)
             .striped(true)
             .max_rows(visible)
             .empty(empty)
@@ -1278,6 +1284,7 @@ pub(crate) fn table(
                 }
                 row
             });
+        store_resizes(state, name, &response.events, &mins);
     });
     if selection.lead == selected {
         None
@@ -1291,10 +1298,12 @@ fn badge_of(cell: &BadgeCell) -> Badge {
     Badge::new(cell.text.clone()).variant(Variant::look(Emphasis::Soft, cell.tone))
 }
 
-/// Return the columns of a table whose cells hold plain content widths.
-pub(crate) fn columns(specs: &[(ColumnKey, &'static str)]) -> Vec<ColumnSpec> {
+/// Return the fit columns of a table from its (key, header, default width, slack weight) tuples.
+pub(crate) fn fit_columns(specs: &[(ColumnKey, &'static str, f32, f32)]) -> Vec<FitColumn> {
     specs
         .iter()
-        .map(|(key, header)| ColumnSpec::new(key.clone(), *header, ColumnWidth::Content))
+        .map(|(key, header, default, weight)| {
+            FitColumn::new(key.clone(), header, *default, *weight)
+        })
         .collect()
 }

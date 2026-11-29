@@ -27,6 +27,7 @@ pub(crate) mod single_instance;
 )]
 pub(crate) mod sound;
 pub(crate) mod state;
+pub(crate) mod table_fit;
 #[expect(
     clippy::excessive_nesting,
     clippy::too_many_arguments,

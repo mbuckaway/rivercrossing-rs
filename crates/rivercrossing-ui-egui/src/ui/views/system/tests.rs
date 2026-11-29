@@ -2,12 +2,16 @@
 
 //! Unit tests for the About box's stat rows and the registry-generated shortcut table.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use craft::egui::{Rect, Vec2};
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::testing::Fixture;
 
 use super::{AUTHOR, COPYRIGHT, GORBA_URL, LICENSE, VERSION, about, shortcut_table, shortcuts};
 use crate::ui::action::spec::ACTIONS;
+use crate::ui::state::AppState;
 use crate::ui::views::dialogs::{SHORTCUT, TableData};
 
 /// Return the rect of the first painted run whose text is exactly *text*.
@@ -92,7 +96,9 @@ fn test_shortcut_table_given_the_crossing_commands_lists_their_keys() {
 #[test]
 fn test_shortcuts_given_the_registry_shows_every_command_in_the_dialog() {
     // Arrange
-    let mut fixture = Fixture::new(shortcuts);
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    let shown = Rc::clone(&state);
+    let mut fixture = Fixture::new(move |ui| shortcuts(ui, &mut shown.borrow_mut()));
     fixture.room(Vec2::new(600.0, 500.0));
     UiFonts::new(&I18nScripts).install(fixture.ctx());
     fixture.idle(2);
@@ -124,11 +130,7 @@ fn test_shortcut_table_given_the_registry_keeps_its_two_columns() {
     let table = shortcut_table();
 
     // Assert
-    let headers: Vec<&str> = table
-        .columns
-        .iter()
-        .map(|column| column.header.as_str())
-        .collect();
+    let headers: Vec<&str> = table.fit.iter().map(|column| column.header).collect();
     assert_eq!(headers, ["Command", "Shortcut"]);
 }
 

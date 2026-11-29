@@ -13,7 +13,7 @@ use craft::ui::buttons::Button;
 use craft::ui::contract::{Props as _, Show as _};
 use craft::ui::display::Text;
 
-use super::dialogs::{ISSUE, NAME, PLATE, TableData, TableRow, columns, notice, table};
+use super::dialogs::{ISSUE, NAME, PLATE, TableData, TableRow, fit_columns, notice, table};
 use crate::ui::state::AppState;
 
 /// The issue rows' visible height before the table scrolls.
@@ -34,6 +34,7 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
     let selected = state.rider_issues.selected;
     if let Some(key) = table(
         ui,
+        state,
         "issues_list",
         &rows,
         VISIBLE_ROWS,
@@ -103,7 +104,11 @@ fn issue_rows(state: &AppState) -> TableData {
         })
         .collect();
     TableData {
-        columns: columns(&[(PLATE, "Plate"), (NAME, "Name"), (ISSUE, "Issue")]),
+        fit: fit_columns(&[
+            (PLATE, "Plate", 120.0, 0.0),
+            (NAME, "Name", 120.0, 0.0),
+            (ISSUE, "Issue", 120.0, 1.0),
+        ]),
         rows,
     }
 }

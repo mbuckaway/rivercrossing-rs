@@ -14,7 +14,7 @@
 use std::borrow::Cow;
 
 use craft::behavior::{
-    Axis, ColumnKey, ColumnWidth, DisplayOrder, IconId, ItemSource, Selection, SelectionChange,
+    Axis, ColumnKey, DisplayOrder, IconId, ItemSource, Selection, SelectionChange,
 };
 use craft::egui::{Align, Color32, Id, Layout, Sense, Ui, UiBuilder, vec2};
 use craft::theme::variant::{Emphasis, Tone};
@@ -23,8 +23,7 @@ use craft::ui::bars::{Bar, BarKind};
 use craft::ui::buttons::Button;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{
-    Bind, CollectionEvent, ColumnSpec, Props as _, Show as _, ShowCollection as _,
-    ShowContainer as _, Sizing,
+    Bind, CollectionEvent, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
 };
 use craft::ui::display::{Badge, Divider, Progress, Shade, Text};
 use craft::ui::docking::Splitter;
@@ -50,6 +49,7 @@ use crate::ui::presenters::data_source::{
     self, Counters, FeedRow, ReviewRow, StopLight, format_duration,
 };
 use crate::ui::state::{AppState, ConsoleTab};
+use crate::ui::table_fit::{FitColumn, fitted_specs, store_resizes};
 use crate::ui::window::APP_NAME;
 
 #[cfg(test)]
@@ -121,6 +121,13 @@ const LAP_TIME: ColumnKey = ColumnKey::new("lap_time");
 const TOTAL: ColumnKey = ColumnKey::new("total");
 /// The review-issue column.
 const ISSUE: ColumnKey = ColumnKey::new("issue");
+
+/// The crossings feed's stored widths, keyed by this table id.
+const FEED_TABLE: &str = "crossings_list";
+/// The review roster's stored widths.
+const RIDERS_TABLE: &str = "console_riders_list";
+/// The flagged-crossings table's stored widths.
+const FLAGGED_TABLE: &str = "flagged_list";
 
 /// Show the whole console on the docked shell.
 pub(crate) fn show(ui: &mut Ui, state: &mut AppState, menu_bar: bool) {
@@ -873,7 +880,16 @@ fn feed_panel(ui: &mut Ui, state: &mut AppState, room: f32) {
             });
         });
         let mut selection = Selection::<usize>::default();
-        let _ = Table::<usize>::new("Crossings", columns.clone())
+        let stored = state
+            .column_widths
+            .get(FEED_TABLE)
+            .cloned()
+            .unwrap_or_default();
+        // The width at the table's own call site: the docks nest twice, so an outer measurement is
+        // wider than the feed gets.
+        let width = ui.available_width();
+        let (specs, mins) = fitted_specs(ui, width, &columns, &stored);
+        let response = Table::<usize>::new("Crossings", specs)
             .striped(true)
             .max_rows(FEED_ROWS)
             .empty(NO_CROSSINGS)
@@ -898,6 +914,7 @@ fn feed_panel(ui: &mut Ui, state: &mut AppState, room: f32) {
                 }
                 row
             });
+        store_resizes(state, FEED_TABLE, &response.events, &mins);
         open_crossing(state, &visible, selection.lead);
     });
 }
@@ -927,23 +944,23 @@ fn feed_time(rows: &[FeedRow], key: usize) -> String {
 }
 
 /// Return the feed's columns, with the two optional time columns when their settings are on.
-fn feed_columns(show_lap_time: bool, show_total: bool) -> Vec<ColumnSpec> {
+fn feed_columns(show_lap_time: bool, show_total: bool) -> Vec<FitColumn> {
     // The design's feed: `Time · Plate · Name · Team · Card · Lap`, with the two time columns
-    // behind the View settings (`design/mockups/index.html`, the console).
+    // behind the View settings (`design/mockups/index.html`, the console). Name and team take the
+    // slack, so a long generated name is not clipped to `FIRST…`.
     let mut columns = vec![
-        ColumnSpec::new(TIME, "Time", ColumnWidth::Content).numeric(),
-        ColumnSpec::new(PLATE, "Plate", ColumnWidth::Content).numeric(),
-        // Name and team take the slack, so a long generated name is not clipped to `FIRST…`.
-        ColumnSpec::new(NAME, "Name", ColumnWidth::fill(2.0)),
-        ColumnSpec::new(TEAM, "Team", ColumnWidth::fill(1.0)),
-        ColumnSpec::new(CARD, "Card", ColumnWidth::Content),
-        ColumnSpec::new(LAP, "Lap", ColumnWidth::Content).numeric(),
+        FitColumn::new(TIME, "Time", 80.0, 0.0).numeric(),
+        FitColumn::new(PLATE, "Plate", 50.0, 0.0).numeric(),
+        FitColumn::new(NAME, "Name", 150.0, 2.0),
+        FitColumn::new(TEAM, "Team", 130.0, 1.0),
+        FitColumn::new(CARD, "Card", 60.0, 0.0),
+        FitColumn::new(LAP, "Lap", 50.0, 0.0).numeric(),
     ];
     if show_lap_time {
-        columns.push(ColumnSpec::new(LAP_TIME, "Lap time", ColumnWidth::Content).numeric());
+        columns.push(FitColumn::new(LAP_TIME, "Lap time", 80.0, 0.0).numeric());
     }
     if show_total {
-        columns.push(ColumnSpec::new(TOTAL, "Total", ColumnWidth::Content).numeric());
+        columns.push(FitColumn::new(TOTAL, "Total", 80.0, 0.0).numeric());
     }
     columns
 }
@@ -1019,8 +1036,15 @@ fn tab_title(key: u8) -> &'static str {
 fn riders_tab(ui: &mut Ui, state: &mut AppState) {
     let rows = rider_rows(state);
     let mut selection = Selection::<usize>::default();
-    ui.push_id("console_riders_list", |ui| {
-        let _ = Table::<usize>::new("Riders", rider_columns())
+    ui.push_id(RIDERS_TABLE, |ui| {
+        let stored = state
+            .column_widths
+            .get(RIDERS_TABLE)
+            .cloned()
+            .unwrap_or_default();
+        let width = ui.available_width();
+        let (specs, mins) = fitted_specs(ui, width, &rider_columns(), &stored);
+        let response = Table::<usize>::new("Riders", specs)
             .striped(true)
             .max_rows(REVIEW_ROWS)
             .empty("No riders")
@@ -1036,6 +1060,7 @@ fn riders_tab(ui: &mut Ui, state: &mut AppState) {
                 }
                 row
             });
+        store_resizes(state, RIDERS_TABLE, &response.events, &mins);
     });
     if let Some(key) = selection.lead
         && let Some(rider) = rows.get(key)
@@ -1085,13 +1110,13 @@ fn rider_rows(state: &AppState) -> Vec<RiderRow> {
 }
 
 /// Return the roster table's columns.
-fn rider_columns() -> Vec<ColumnSpec> {
+fn rider_columns() -> Vec<FitColumn> {
     // The design's review table is `Plate · Name`; a third content column ran past the dock and
     // cut the team name (D22).
     vec![
-        ColumnSpec::new(PLATE, "Plate", ColumnWidth::Content).numeric(),
-        ColumnSpec::new(NAME, "Name", ColumnWidth::Content),
-        ColumnSpec::new(LAP, "Laps", ColumnWidth::Content).numeric(),
+        FitColumn::new(PLATE, "Plate", 80.0, 0.0).numeric(),
+        FitColumn::new(NAME, "Name", 160.0, 1.0),
+        FitColumn::new(LAP, "Laps", 80.0, 0.0).numeric(),
     ]
 }
 
@@ -1126,8 +1151,15 @@ fn review_tab(ui: &mut Ui, state: &mut AppState) {
             open_plate = Some(plate);
         }
     });
-    ui.push_id("flagged_list", |ui| {
-        let _ = Table::<usize>::new("Needs review", flagged_columns())
+    ui.push_id(FLAGGED_TABLE, |ui| {
+        let stored = state
+            .column_widths
+            .get(FLAGGED_TABLE)
+            .cloned()
+            .unwrap_or_default();
+        let width = ui.available_width();
+        let (specs, mins) = fitted_specs(ui, width, &flagged_columns(), &stored);
+        let response = Table::<usize>::new("Needs review", specs)
             .striped(true)
             .max_rows(REVIEW_ROWS)
             .empty("No crossings need review")
@@ -1146,6 +1178,7 @@ fn review_tab(ui: &mut Ui, state: &mut AppState) {
                 }
                 row
             });
+        store_resizes(state, FLAGGED_TABLE, &response.events, &mins);
     });
     if let Some(key) = selection.lead
         && let Some(review) = rows.get(key)
@@ -1166,14 +1199,14 @@ fn flagged_rows(state: &AppState) -> Vec<ReviewRow> {
 }
 
 /// Return the flagged table's columns.
-fn flagged_columns() -> Vec<ColumnSpec> {
+fn flagged_columns() -> Vec<FitColumn> {
     vec![
-        ColumnSpec::new(NAME, "Rider", ColumnWidth::Content),
-        ColumnSpec::new(ISSUE, "Issue", ColumnWidth::Content),
-        ColumnSpec::new(CARD, "Card", ColumnWidth::Content),
-        ColumnSpec::new(PLATE, "Plate", ColumnWidth::Content),
-        ColumnSpec::new(LAP, "Lap", ColumnWidth::Content),
-        ColumnSpec::new(LAP_TIME, "Lap time", ColumnWidth::Content),
+        FitColumn::new(NAME, "Rider", 256.0, 1.0),
+        FitColumn::new(ISSUE, "Issue", 136.0, 0.0),
+        FitColumn::new(CARD, "Card", 76.0, 0.0),
+        FitColumn::new(PLATE, "Plate", 64.0, 0.0),
+        FitColumn::new(LAP, "Lap", 52.0, 0.0),
+        FitColumn::new(LAP_TIME, "Lap time", 48.0, 0.0),
     ]
 }
 

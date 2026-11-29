@@ -15,7 +15,7 @@ use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::text::TextField;
 
 use super::dialogs::{
-    NAME, PLATE, SEX, TEAM, TableData, TableRow, columns, field_caption, notice, pair,
+    NAME, PLATE, SEX, TEAM, TableData, TableRow, field_caption, fit_columns, notice, pair,
     select_owned, split, stack_select, stack_text_field, table, value,
 };
 use crate::ui::state::{AppState, RiderEditorRow, RiderSelection};
@@ -62,6 +62,7 @@ pub(crate) fn editor_body(ui: &mut Ui, state: &mut AppState) {
     split(ui, RECORD_PANE, LIST_MIN_HEIGHT, |list, record| {
         let picked = table(
             list,
+            state,
             "riders_list",
             &rows,
             VISIBLE_ROWS,
@@ -106,11 +107,11 @@ fn roster_rows(state: &AppState, visible: &[usize]) -> TableData {
         });
     }
     TableData {
-        columns: columns(&[
-            (PLATE, "Plate"),
-            (NAME, "Name"),
-            (TEAM, "Team"),
-            (SEX, "Sex"),
+        fit: fit_columns(&[
+            (PLATE, "Plate", 80.0, 0.0),
+            (NAME, "Name", 160.0, 1.0),
+            (TEAM, "Team", 80.0, 0.0),
+            (SEX, "Sex", 80.0, 0.0),
         ]),
         rows,
     }
