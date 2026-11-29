@@ -17,10 +17,11 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     /// Record one completed lap for *plate*.
     ///
     /// A refusal comes back as an `accepted: false` result, never an error:
-    /// the ride is not RUNNING, the ride is stopped, or the plate resolves to
-    /// no entry. A success records the lap, deals one card, and flags a lap
-    /// shorter than the ride's minimum. The short-lap policy alone decides
-    /// whether that card is held for review or credited to the hand.
+    /// the ride is not RUNNING, the ride is stopped, the plate resolves to
+    /// no entry, or the instant precedes the entry's last crossing. A
+    /// success records the lap, deals one card, and flags a lap shorter than
+    /// the ride's minimum. The short-lap policy alone decides whether that
+    /// card is held for review or credited to the hand.
     #[must_use]
     pub fn record_crossing(&mut self, plate: &str, at: Option<Timestamp>) -> CrossingResult {
         let entry = match self.admit_crossing(plate) {
@@ -43,7 +44,8 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     /// # Errors
     ///
     /// Return [`RideError::IllegalState`] when the ride has no start
-    /// instant or the shoe refuses the deal.
+    /// instant, the instant precedes the entry's last crossing, or the
+    /// shoe refuses the deal.
     #[expect(
         clippy::too_many_arguments,
         reason = "the replay seam takes the entry, the typed plate and the crossing instant"
@@ -97,6 +99,14 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
             .get(&entry_id)
             .and_then(|laps| laps.last())
             .map_or(start, |crossing| crossing.crossed_at);
+        if crossed_at < previous {
+            let reason = RideError::LapTimeNotPositive {
+                entry_label: entry.plate.clone(),
+                crossed_at: format_timestamp(crossed_at),
+                previous: format_timestamp(previous),
+            };
+            return CrossingResult::refused(plate, reason.to_string());
+        }
         let seq = self.next_lap_number(&entry_id);
         let card = match self.deal_card() {
             Ok(card) => card,

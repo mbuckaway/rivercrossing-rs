@@ -185,11 +185,13 @@ impl Shoe {
     ///
     /// The rebuild reshuffles the same stored seed with the new settings, so
     /// the edited configuration deals the cards a fresh shoe of that shape
-    /// would deal. The ride config bounds both counts before this call.
+    /// would deal. The same bounds as [`Self::new`] apply here.
     ///
     /// # Errors
     ///
-    /// Return [`CardsError::ShoeClosed`] when the shoe is closed.
+    /// Return [`CardsError::ShoeClosed`] when the shoe is closed, and
+    /// [`CardsError::InvalidConfig`] when `decks` is zero or `jokers_per_deck`
+    /// is above 10. A refused call changes nothing.
     #[expect(
         clippy::too_many_arguments,
         reason = "the four arguments are the documented shoe configuration"
@@ -202,6 +204,12 @@ impl Shoe {
     ) -> Result<(), CardsError> {
         if self.closed {
             return Err(CardsError::ShoeClosed);
+        }
+        if decks == 0 || jokers_per_deck > MAX_JOKERS_PER_DECK {
+            return Err(CardsError::InvalidConfig {
+                decks,
+                jokers_per_deck,
+            });
         }
         self.decks = decks;
         self.jokers_per_deck = jokers_per_deck;
@@ -279,11 +287,14 @@ impl Shoe {
     }
 
     /// Return the number of jokers in the current cycle.
+    ///
+    /// The count is widened to `u32`, so the largest per-deck configuration
+    /// (255 decks of 10 jokers) reports 2550 instead of saturating.
     #[must_use]
-    pub fn jokers_in_cycle(&self) -> u8 {
+    pub fn jokers_in_cycle(&self) -> u32 {
         match self.mode {
-            JokersMode::PerDeck => self.decks.saturating_mul(self.jokers_per_deck),
-            JokersMode::Total => self.joker_budget,
+            JokersMode::PerDeck => u32::from(self.decks) * u32::from(self.jokers_per_deck),
+            JokersMode::Total => u32::from(self.joker_budget),
         }
     }
 

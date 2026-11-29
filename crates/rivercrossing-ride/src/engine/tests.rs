@@ -1635,6 +1635,47 @@ fn test_record_crossing_times_lap_two_from_the_previous_crossing() {
 }
 
 #[test]
+fn test_record_crossing_back_dated_before_the_last_crossing_is_refused() {
+    // Arrange
+    let mut fixture = running_fixture();
+    let _ = record_at(&mut fixture, "12", at(10, 30, 0));
+    let dealt_before = fixture.engine.shoe.dealt();
+    let expected_reason = RideError::LapTimeNotPositive {
+        entry_label: "12".to_owned(),
+        crossed_at: "2026-09-20T10:20:00".to_owned(),
+        previous: "2026-09-20T10:30:00".to_owned(),
+    }
+    .to_string();
+
+    // Act
+    let result = fixture.engine.record_crossing("12", Some(at(10, 20, 0)));
+
+    // Assert
+    assert_eq!(result, refused("12", &expected_reason));
+    assert_eq!(fixture.engine.shoe.dealt(), dealt_before);
+    assert_eq!(fixture.engine.crossings().len(), 1);
+}
+
+#[test]
+fn test_record_crossing_before_the_gun_derives_a_negative_lap_and_is_refused() {
+    // Arrange
+    let mut fixture = running_fixture();
+    let expected_reason = RideError::LapTimeNotPositive {
+        entry_label: "12".to_owned(),
+        crossed_at: "2026-09-20T09:59:00".to_owned(),
+        previous: "2026-09-20T10:00:00".to_owned(),
+    }
+    .to_string();
+
+    // Act
+    let result = fixture.engine.record_crossing("12", Some(at(9, 59, 0)));
+
+    // Assert
+    assert_eq!(result, refused("12", &expected_reason));
+    assert_eq!(fixture.engine.crossings(), Vec::new());
+}
+
+#[test]
 fn test_record_crossing_uses_the_clock_when_the_instant_is_omitted() {
     // Arrange
     let mut fixture = running_fixture();
@@ -2290,7 +2331,7 @@ fn test_credited_cards_for_an_unknown_entry_are_empty() {
 // --------------------------------------------------------- laps index
 
 #[test]
-fn test_laps_index_sorts_per_entry_by_crossing_instant() {
+fn test_laps_index_refuses_a_back_dated_crossing_and_keeps_the_derived_times() {
     // Arrange
     let mut fixture = running_fixture();
     let entry = key(&fixture.roster, "12");
@@ -2301,8 +2342,8 @@ fn test_laps_index_sorts_per_entry_by_crossing_instant() {
 
     // Assert
     assert_eq!(late.lap_time, 600.0);
-    assert_eq!(early.lap_time, -300.0);
-    assert_eq!(fixture.engine.lap_times(&entry), vec![300.0, 300.0]);
+    assert_eq!(early.accepted, false);
+    assert_eq!(fixture.engine.lap_times(&entry), vec![600.0]);
 }
 
 #[test]
@@ -2344,32 +2385,27 @@ fn test_laps_index_identifies_each_entry_separately() {
 }
 
 #[test]
-fn test_laps_index_matches_a_sorted_replay() {
+fn test_record_crossing_back_dated_is_refused_and_the_index_stays_sorted() {
     // Arrange
-    let mut out_of_order = running_fixture();
-    let mut in_order = running_fixture();
-    let out_of_order_key = key(&out_of_order.roster, "12");
-    let in_order_key = key(&in_order.roster, "12");
+    let mut fixture = running_fixture();
+    let entry = key(&fixture.roster, "12");
 
     // Act
-    let _ = out_of_order
-        .engine
-        .record_crossing("12", Some(at(10, 5, 0)));
-    let _ = out_of_order
-        .engine
-        .record_crossing("12", Some(at(10, 3, 0)));
-    let _ = in_order.engine.record_crossing("12", Some(at(10, 3, 0)));
-    let _ = in_order.engine.record_crossing("12", Some(at(10, 5, 0)));
+    let _ = fixture.engine.record_crossing("12", Some(at(10, 5, 0)));
+    let refused = fixture.engine.record_crossing("12", Some(at(10, 3, 0)));
+    let _ = fixture.engine.record_crossing("12", Some(at(10, 10, 0)));
 
     // Assert
+    assert_eq!(refused.accepted, false);
     assert_eq!(
-        out_of_order.engine.lap_times(&out_of_order_key),
-        in_order.engine.lap_times(&in_order_key)
+        fixture
+            .engine
+            .laps
+            .get(&entry)
+            .map(|laps| laps.iter().map(|lap| lap.crossed_at).collect::<Vec<_>>()),
+        Some(vec![at(10, 5, 0), at(10, 10, 0)])
     );
-    assert_eq!(
-        out_of_order.engine.lap_times(&out_of_order_key),
-        vec![180.0, 120.0]
-    );
+    assert_eq!(fixture.engine.lap_times(&entry), vec![300.0, 300.0]);
 }
 
 // ------------------------------------------------------- update config
@@ -4809,6 +4845,55 @@ fn test_edit_crossing_of_a_later_lap_at_its_predecessor_is_refused() {
 }
 
 #[test]
+fn test_edit_crossing_of_a_crossing_at_or_after_its_successor_is_refused() {
+    // Arrange
+    let mut fixture = running_fixture();
+    let entry = key(&fixture.roster, "12");
+    let _ = record_at(&mut fixture, "12", at(10, 30, 0));
+    let _ = record_at(&mut fixture, "12", at(10, 40, 0));
+    let _ = record_at(&mut fixture, "12", at(10, 50, 0));
+
+    // Act
+    let result = fixture
+        .engine
+        .edit_crossing(&entry, 2, at(10, 55, 0), "mis-keyed time");
+
+    // Assert
+    assert_eq!(
+        result,
+        Err(RideError::LapTimeNotPositive {
+            entry_label: "12".to_owned(),
+            crossed_at: "2026-09-20T10:50:00".to_owned(),
+            previous: "2026-09-20T10:55:00".to_owned(),
+        })
+    );
+}
+
+#[test]
+fn test_edit_crossing_at_its_successor_instant_is_refused() {
+    // Arrange
+    let mut fixture = running_fixture();
+    let entry = key(&fixture.roster, "12");
+    let _ = record_at(&mut fixture, "12", at(10, 30, 0));
+    let _ = record_at(&mut fixture, "12", at(10, 40, 0));
+
+    // Act
+    let result = fixture
+        .engine
+        .edit_crossing(&entry, 1, at(10, 40, 0), "mis-keyed time");
+
+    // Assert
+    assert_eq!(
+        result,
+        Err(RideError::LapTimeNotPositive {
+            entry_label: "12".to_owned(),
+            crossed_at: "2026-09-20T10:40:00".to_owned(),
+            previous: "2026-09-20T10:40:00".to_owned(),
+        })
+    );
+}
+
+#[test]
 fn test_edit_crossing_without_a_start_instant_is_refused() {
     // Arrange
     let mut fixture = running_fixture();
@@ -5440,15 +5525,15 @@ fn test_reassign_crossing_keeps_a_held_card_held() {
     // Arrange
     let mut fixture = running_entries(vec![solo_entry("12"), solo_entry("34")]);
     let destination = key(&fixture.roster, "34");
-    let _ = record_at(&mut fixture, "12", at(10, 30, 0));
     let _ = record_at(&mut fixture, "12", at(10, 0, 30));
+    let _ = record_at(&mut fixture, "12", at(10, 30, 0));
     let _ = record_at(&mut fixture, "34", at(10, 34, 0));
     let held_before = fixture.engine.held_crossings()[0].clone();
 
     // Act
     fixture
         .engine
-        .reassign_crossing(2, "34", "mis-keyed plate")
+        .reassign_crossing(1, "34", "mis-keyed plate")
         .expect("the ordinal names a crossing");
 
     // Assert
@@ -5498,8 +5583,8 @@ fn test_reassign_crossing_keeps_a_void_held_card_voided() {
     // Arrange
     let mut fixture = running_entries(vec![solo_entry("12"), solo_entry("34")]);
     let destination = key(&fixture.roster, "34");
-    let first = record_at(&mut fixture, "12", at(10, 30, 0));
     let _ = record_at(&mut fixture, "12", at(10, 0, 30));
+    let kept = record_at(&mut fixture, "12", at(10, 30, 0));
     let held = fixture.engine.held_crossings()[0].clone();
     fixture
         .engine
@@ -5509,7 +5594,7 @@ fn test_reassign_crossing_keeps_a_void_held_card_voided() {
     // Act
     fixture
         .engine
-        .reassign_crossing(2, "34", "mis-keyed plate")
+        .reassign_crossing(1, "34", "mis-keyed plate")
         .expect("the ordinal names a crossing");
 
     // Assert
@@ -5517,7 +5602,7 @@ fn test_reassign_crossing_keeps_a_void_held_card_voided() {
     assert_eq!(fixture.engine.credited_cards(&destination), vec![]);
     assert_eq!(
         fixture.engine.credited_cards(&key(&fixture.roster, "12")),
-        vec![first.card.expect("the first lap deals a card")]
+        vec![kept.card.expect("the source keeps its credited card")]
     );
 }
 
@@ -7380,6 +7465,27 @@ fn test_apply_stop_event_sets_the_stop_guard() {
 }
 
 #[test]
+fn test_apply_stop_event_replays_the_payload_instant_and_reason() {
+    // Arrange
+    let mut fixture = running_fixture();
+    let event = Event {
+        action: EventAction::Stop,
+        payload: json!({
+            "stopped_at": "2026-09-20T10:07:30",
+            "reason": "0:07:30",
+        }),
+    };
+
+    // Act
+    let result = fixture.engine.apply(&event);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(fixture.engine.stopped(), true);
+    assert_eq!(fixture.engine.events().last(), Some(&event));
+}
+
+#[test]
 fn test_apply_finish_event_records_the_payload_instant() {
     // Arrange
     let mut fixture = running_fixture();
@@ -9006,6 +9112,54 @@ fn test_finish_given_two_equal_hands_appends_the_tiebreak_draw_event() {
 }
 
 #[test]
+fn test_finish_with_fifty_three_tied_entries_records_the_draw_overflow() {
+    // Arrange
+    let mut fixture = started_with(always_deal_config(), FakeRoster::new(tied_field(53)));
+
+    // Act
+    fixture.engine.finish(&[]).expect("the ride is running");
+
+    // Assert
+    let event = fixture
+        .engine
+        .events()
+        .iter()
+        .find(|event| event.action == EventAction::TiebreakDraw)
+        .expect("the ride draws for the tied field");
+    let draws = event
+        .payload
+        .get("draws")
+        .and_then(serde_json::Value::as_array)
+        .expect("the draw payload lists its cards");
+    let overflow = event
+        .payload
+        .get("overflow")
+        .and_then(serde_json::Value::as_array)
+        .expect("the draw payload lists the entries past the deck");
+    assert_eq!((draws.len(), overflow.len()), (53, 1));
+    assert_eq!(
+        overflow.first().and_then(serde_json::Value::as_str),
+        Some("key-53")
+    );
+    let snapshot = fixture.engine.snapshot();
+    assert_eq!(
+        snapshot
+            .iter()
+            .filter(|entry| entry.tiebreak_card.is_some())
+            .count(),
+        53
+    );
+    assert_eq!(
+        snapshot
+            .last()
+            .and_then(|entry| entry.tiebreak_card.clone()),
+        high_card_draw((SEED ^ TIEBREAK_XOR) ^ 1, 1)
+            .first()
+            .cloned()
+    );
+}
+
+#[test]
 fn test_finish_returns_the_finish_event_before_the_draw_event() {
     // Arrange
     let mut fixture = running_fixture();
@@ -9171,7 +9325,7 @@ fn test_finish_given_fifty_two_tied_entries_draws_the_whole_deck() {
 }
 
 #[test]
-fn test_finish_given_fifty_three_tied_entries_leaves_the_extra_undrawn() {
+fn test_finish_given_fifty_three_tied_entries_draws_the_extra_from_a_second_deck() {
     // Arrange
     let mut fixture = started_with(fixture_config(), FakeRoster::new(tied_field(53)));
 
@@ -9179,6 +9333,9 @@ fn test_finish_given_fifty_three_tied_entries_leaves_the_extra_undrawn() {
     fixture.engine.finish(&[]).expect("the ride is running");
 
     // Assert
+    let expected_extra = high_card_draw((SEED ^ TIEBREAK_XOR) ^ 1, 1)
+        .first()
+        .cloned();
     assert_eq!(
         fixture
             .engine
@@ -9186,7 +9343,7 @@ fn test_finish_given_fifty_three_tied_entries_leaves_the_extra_undrawn() {
             .iter()
             .filter(|entry| entry.tiebreak_card.is_some())
             .count(),
-        52
+        53
     );
     assert_eq!(
         fixture
@@ -9195,7 +9352,7 @@ fn test_finish_given_fifty_three_tied_entries_leaves_the_extra_undrawn() {
             .iter()
             .find(|entry| entry.plate == "53")
             .map(|entry| entry.tiebreak_card.clone()),
-        Some(None)
+        Some(expected_extra)
     );
 }
 

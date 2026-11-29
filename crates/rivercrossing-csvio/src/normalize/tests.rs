@@ -7,7 +7,7 @@ use rivercrossing_roster::enums::EntryType;
 use rstest::rstest;
 
 use super::{
-    SexCell, canonical_person_name, classify_sex, collapse_whitespace, derive_kind,
+    KindError, SexCell, canonical_person_name, classify_sex, collapse_whitespace, derive_kind,
     display_team_name, join_notes, normalize_team_name,
 };
 
@@ -84,16 +84,33 @@ fn test_normalize_classify_sex_applies_the_alias_and_opt_in(
 #[case::solo_upper("SOLO", "", Ok(EntryType::Solo))]
 #[case::team_with_name("team", "Full Send", Ok(EntryType::Team))]
 #[case::team_padded(" Team ", "Full Send", Ok(EntryType::Team))]
-#[case::team_without_name("team", "", Err("missing name".to_owned()))]
-#[case::team_with_blank_name("team", "   ", Err("missing name".to_owned()))]
-#[case::unknown("triple", "", Err("unknown entry type \"triple\"".to_owned()))]
-#[case::unknown_keeps_spelling("  Triple  ", "", Err("unknown entry type \"Triple\"".to_owned()))]
+#[case::team_without_name("team", "", Err(KindError::MissingTeamName))]
+#[case::team_with_blank_name("team", "   ", Err(KindError::MissingTeamName))]
+#[case::unknown("triple", "", Err(KindError::UnknownType("triple".to_owned())))]
+#[case::unknown_keeps_spelling(
+    "  Triple  ",
+    "",
+    Err(KindError::UnknownType("Triple".to_owned()))
+)]
 fn test_normalize_derive_kind_applies_the_type_rules(
     #[case] type_cell: &str,
     #[case] team_name: &str,
-    #[case] expected: Result<EntryType, String>,
+    #[case] expected: Result<EntryType, KindError>,
 ) {
     assert_eq!(derive_kind(type_cell, team_name), expected);
+}
+
+#[rstest]
+#[case::missing_name(KindError::MissingTeamName, "missing name")]
+#[case::unknown_type(
+    KindError::UnknownType("triple".to_owned()),
+    "unknown entry type \"triple\""
+)]
+fn test_normalize_kind_error_message_spells_the_refusal(
+    #[case] error: KindError,
+    #[case] expected: &str,
+) {
+    assert_eq!(error.message(), expected);
 }
 
 #[test]

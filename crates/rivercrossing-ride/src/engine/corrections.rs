@@ -478,7 +478,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     /// [`RideError::IllegalState`] when the ride is not RUNNING or
     /// REOPENED, [`RideError::NoCrossing`] when the entry has no such
     /// lap, and [`RideError::LapTimeNotPositive`] when `crossed_at` is at
-    /// or before the crossing's predecessor.
+    /// or before the crossing's predecessor, or at or after its successor.
     #[expect(
         clippy::too_many_arguments,
         reason = "the correction takes the entry, the lap, the new instant and the audit reason"
@@ -496,6 +496,9 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
         let previous = self.preceding_instant(&crossing)?;
         let label = self.entry_label(&crossing.entry_id);
         require_lap_after(&label, crossed_at, previous)?;
+        if let Some(next) = self.succeeding_instant(&crossing) {
+            require_lap_after(&label, next, crossed_at)?;
+        }
         let replacement = Crossing {
             crossed_at,
             ..crossing.clone()
@@ -775,7 +778,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
         })
     }
 
-    /// Void one credited card; its crossing and lap stay recorded.
+    /// Void one credited card from the hand of the entry that *plate* names.
     ///
     /// A held card is refused, because the short-lap review surface owns
     /// it. A card voided here retires at its crossing's deal slot, so a
@@ -786,21 +789,21 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     /// Return [`RideError::EmptyReason`] when *reason* is blank,
     /// [`RideError::IllegalState`] when the ride is not RUNNING or
     /// REOPENED, when the card is held, or when the card is not credited
-    /// to the entry, and [`RideError::UnknownPlate`] when the typed
-    /// `entry_id` resolves to no entry.
+    /// to the entry, and [`RideError::UnknownPlate`] when *plate* resolves
+    /// to no entry.
     #[expect(
         clippy::too_many_arguments,
         reason = "the correction takes the entry, the card and the audit reason"
     )]
     pub fn void_card(
         &mut self,
-        entry_id: &str,
+        plate: &str,
         card: &Card,
         reason: &str,
     ) -> Result<Event, RideError> {
         require_reason(reason)?;
         self.require_live_state("cannot void card")?;
-        let entry = self.require_entry(entry_id)?;
+        let entry = self.require_entry(plate)?;
         self.void_card_into(&entry, card, reason)
     }
 
@@ -915,6 +918,17 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
             return Ok(previous.crossed_at);
         }
         self.require_actual_start()
+    }
+
+    /// Return the instant of the crossing that follows *crossing*.
+    ///
+    /// The entry's index is time-sorted, so the successor is the next element.
+    /// Return `None` when *crossing* is the entry's last.
+    fn succeeding_instant(&self, crossing: &Crossing) -> Option<Timestamp> {
+        let laps = self.laps.get(&crossing.entry_id)?;
+        let position = laps.iter().position(|known| known == crossing)?;
+        let next = position.checked_add(1)?;
+        laps.get(next).map(|crossing| crossing.crossed_at)
     }
 
     /// Return the entry's latest crossing instant.

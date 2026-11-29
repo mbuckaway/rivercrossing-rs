@@ -2,7 +2,7 @@
 
 //! Tests for the atomic CSV import commit.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use pretty_assertions::assert_eq;
 use rivercrossing_roster::enums::{EntryMode, EntryType, PlateModel};
@@ -13,7 +13,9 @@ use rstest::rstest;
 
 use super::commit;
 use crate::error::CsvIoError;
-use crate::model::{ImportOptions, ImportPreview, ImportReport, ProblemCode};
+use crate::model::{
+    ImportOptions, ImportPreview, ImportReport, ParsedEntry, ParsedRider, ProblemCode,
+};
 use crate::preview::preview_bytes;
 
 /// The source path that every inline test previews under.
@@ -972,4 +974,104 @@ fn test_commit_given_an_entry_absent_from_the_file_keeps_it(#[case] model: Plate
             .map(|entry| entry.display_name.as_str()),
         Some("Zed Zulu")
     );
+}
+
+// ========================================================== riderless solo
+
+/// Build a preview holding *entries* against *roster* with no findings.
+fn preview_with_entries(roster: &Roster, entries: Vec<ParsedEntry>) -> ImportPreview {
+    ImportPreview {
+        source_path: PathBuf::from(SOURCE),
+        riders: entries.iter().map(|entry| entry.riders.len()).sum(),
+        teams: entries
+            .iter()
+            .filter(|entry| entry.kind == EntryType::Team)
+            .count(),
+        entries,
+        conflicts: Vec::new(),
+        warnings: Vec::new(),
+        fingerprint: crate::preview::fingerprint(roster),
+    }
+}
+
+/// Build a parsed solo entry with one rider on *plate*.
+fn parsed_solo(plate: &str, first: &str, last: &str) -> ParsedEntry {
+    ParsedEntry {
+        plate: plate.to_owned(),
+        display_name: format!("{first} {last}"),
+        kind: EntryType::Solo,
+        riders: vec![ParsedRider {
+            first_name: first.to_owned(),
+            last_name: last.to_owned(),
+            plate: Some(plate.to_owned()),
+            sex: None,
+        }],
+        notes: String::new(),
+    }
+}
+
+#[test]
+fn test_commit_given_a_parsed_solo_without_a_rider_refuses_it() {
+    // Arrange
+    let mut roster = roster_of(PlateModel::TeamRelay, Vec::new());
+    let parsed = ParsedEntry {
+        plate: "9".to_owned(),
+        display_name: "Nobody".to_owned(),
+        kind: EntryType::Solo,
+        riders: Vec::new(),
+        notes: String::new(),
+    };
+    let preview = preview_with_entries(&roster, vec![parsed]);
+
+    // Act
+    let error = commit(&mut roster, &preview).expect_err("a riderless solo cannot commit");
+
+    // Assert
+    assert_eq!(error.to_string(), "solo entry '9' has no rider");
+    assert_eq!(roster.entries().len(), 0);
+}
+
+#[test]
+fn test_commit_given_a_parsed_riderless_solo_over_an_existing_solo_refuses_it() {
+    // Arrange
+    let mut roster = roster_of(
+        PlateModel::TeamRelay,
+        vec![entry_solo("key-9", "9", ("Zed", "Zulu"), None)],
+    );
+    let parsed = ParsedEntry {
+        plate: "9".to_owned(),
+        display_name: "Nobody".to_owned(),
+        kind: EntryType::Solo,
+        riders: Vec::new(),
+        notes: String::new(),
+    };
+    let preview = preview_with_entries(&roster, vec![parsed]);
+
+    // Act
+    let error = commit(&mut roster, &preview).expect_err("a riderless solo cannot commit");
+
+    // Assert
+    assert_eq!(error.to_string(), "solo entry '9' has no rider");
+}
+
+#[test]
+fn test_commit_given_a_roster_solo_without_a_rider_refuses_it() {
+    // Arrange
+    let mut roster = roster_of(
+        PlateModel::RiderPooled,
+        vec![Entry::restored(
+            "key-9",
+            "9",
+            "Nobody",
+            EntryType::Solo,
+            Vec::new(),
+        )],
+    );
+    let preview = preview_with_entries(&roster, vec![parsed_solo("9", "Ada", "Lovelace")]);
+
+    // Act
+    let error = commit(&mut roster, &preview).expect_err("a riderless solo cannot commit");
+
+    // Assert
+    assert_eq!(error.to_string(), "solo entry '9' has no rider");
 }

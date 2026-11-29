@@ -79,7 +79,8 @@ pub enum ProblemCode {
 /// One preview problem: where it sits and what it means.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportProblem {
-    /// The one-based file row, or zero for a whole-file problem.
+    /// The one-based file line where the record starts, or 1 for a whole-file
+    /// problem.
     pub row: usize,
     /// The kind of problem.
     pub code: ProblemCode,

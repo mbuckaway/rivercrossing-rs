@@ -116,6 +116,55 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     /// Return [`RideError::IllegalState`] when the ride is not RUNNING, is
     /// already stopped, or has no start instant.
     pub fn stop(&mut self) -> Result<Event, RideError> {
+        self.require_stoppable()?;
+        let stopped_at = self.clock.now();
+        let reason = self.stop_reason(stopped_at)?;
+        self.stop_at(stopped_at, &reason)
+    }
+
+    /// Return the stop reason measured from the gun to *`stopped_at`*.
+    ///
+    /// # Errors
+    ///
+    /// Return [`RideError::IllegalState`] when the ride has never started.
+    pub(super) fn stop_reason(&self, stopped_at: Timestamp) -> Result<String, RideError> {
+        let start = self.require_actual_start()?;
+        Ok(format_elapsed((stopped_at - start).as_seconds_f64()))
+    }
+
+    /// Lock plate entry at *`stopped_at`* and append the stop event with *reason*.
+    ///
+    /// The replay seam re-applies a persisted stop through this method alone,
+    /// so a reloaded ride keeps its recorded instant and its recorded reason.
+    ///
+    /// # Errors
+    ///
+    /// Return [`RideError::IllegalState`] when the ride is not RUNNING or is
+    /// already stopped.
+    pub(super) fn stop_at(
+        &mut self,
+        stopped_at: Timestamp,
+        reason: &str,
+    ) -> Result<Event, RideError> {
+        self.require_stoppable()?;
+        self.stopped = true;
+        self.stopped_at = Some(stopped_at);
+        Ok(self.append(Event {
+            action: EventAction::Stop,
+            payload: json!({
+                "stopped_at": format_timestamp(stopped_at),
+                "reason": reason,
+            }),
+        }))
+    }
+
+    /// Refuse a stop unless the ride is RUNNING and not already stopped.
+    ///
+    /// # Errors
+    ///
+    /// Return [`RideError::IllegalState`] when the ride is not RUNNING or is
+    /// already stopped.
+    fn require_stoppable(&self) -> Result<(), RideError> {
         if self.state != RideStatus::Running {
             return Err(illegal(format!(
                 "cannot stop a {} ride",
@@ -125,17 +174,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
         if self.stopped {
             return Err(illegal("ride is already stopped"));
         }
-        let stopped_at = self.clock.now();
-        let start = self.require_actual_start()?;
-        self.stopped = true;
-        self.stopped_at = Some(stopped_at);
-        Ok(self.append(Event {
-            action: EventAction::Stop,
-            payload: json!({
-                "stopped_at": format_timestamp(stopped_at),
-                "reason": format_elapsed((stopped_at - start).as_seconds_f64()),
-            }),
-        }))
+        Ok(())
     }
 
     /// Close a RUNNING or REOPENED ride and close the shoe.

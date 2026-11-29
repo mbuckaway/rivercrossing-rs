@@ -82,15 +82,36 @@ pub(crate) fn classify_sex(raw: &str, map_unknown_to_male: bool) -> SexCell {
     }
 }
 
+/// Why a row's entry-kind cell names no kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum KindError {
+    /// A team cell names a team, but the row names no team.
+    MissingTeamName,
+    /// The type cell names no known kind, kept as the file spells it.
+    UnknownType(String),
+}
+
+impl KindError {
+    /// Return the operator-facing sentence for this refusal.
+    #[must_use]
+    pub(crate) fn message(&self) -> String {
+        match self {
+            Self::MissingTeamName => MISSING_TEAM_NAME.to_owned(),
+            Self::UnknownType(cell) => format!("unknown entry type {cell:?}"),
+        }
+    }
+}
+
 /// Derive the entry kind from the type cell and the team-name cell.
 ///
 /// A blank cell names a team when the row names one, else a solo entry.
 ///
 /// # Errors
 ///
-/// Return `missing name` when the cell names a team but the row names no team,
-/// and `unknown entry type "<value>"` when the cell names no known kind.
-pub(crate) fn derive_kind(type_cell: &str, team_name: &str) -> Result<EntryType, String> {
+/// Return [`KindError::MissingTeamName`] when the cell names a team but the
+/// row names no team, and [`KindError::UnknownType`] when the cell names no
+/// known kind.
+pub(crate) fn derive_kind(type_cell: &str, team_name: &str) -> Result<EntryType, KindError> {
     let cell = type_cell.trim();
     if cell.is_empty() {
         return Ok(if team_name.trim().is_empty() {
@@ -102,8 +123,8 @@ pub(crate) fn derive_kind(type_cell: &str, team_name: &str) -> Result<EntryType,
     match cell.to_lowercase().as_str() {
         "solo" => Ok(EntryType::Solo),
         "team" if !team_name.trim().is_empty() => Ok(EntryType::Team),
-        "team" => Err(MISSING_TEAM_NAME.to_owned()),
-        _ => Err(format!("unknown entry type {cell:?}")),
+        "team" => Err(KindError::MissingTeamName),
+        _ => Err(KindError::UnknownType(cell.to_owned())),
     }
 }
 

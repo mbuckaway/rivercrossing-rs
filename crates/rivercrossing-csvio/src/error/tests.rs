@@ -94,6 +94,15 @@ fn test_error_missing_standings_display_names_the_plate() {
 }
 
 #[test]
+fn test_error_riderless_solo_display_names_the_plate() {
+    let error = CsvIoError::RiderlessSolo {
+        plate: "9".to_owned(),
+    };
+
+    assert_eq!(error.to_string(), "solo entry '9' has no rider");
+}
+
+#[test]
 fn test_error_roster_display_forwards_the_roster_sentence() {
     let error = CsvIoError::from(RosterError::DuplicatePlate {
         plate: "7".to_owned(),

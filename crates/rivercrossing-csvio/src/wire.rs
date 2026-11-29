@@ -20,6 +20,18 @@ const FIELD_TOO_LARGE: &str = "malformed CSV data: field too large";
 /// The characters that a spreadsheet reads as the start of a formula.
 const FORMULA_LEADERS: [char; 6] = ['=', '+', '-', '@', '\t', '\r'];
 
+/// One CSV record and the one-based file line where it starts.
+///
+/// A quoted cell may hold a newline, so the line is the record's own start
+/// line and not its record index.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WireRecord {
+    /// The one-based file line where the record starts.
+    pub(crate) line: usize,
+    /// The record's fields, in column order.
+    pub(crate) fields: Vec<String>,
+}
+
 /// Read every record of a CSV payload.
 ///
 /// A leading `UTF-8` byte-order mark is removed first. A blank line carries no
@@ -31,7 +43,7 @@ const FORMULA_LEADERS: [char; 6] = ['=', '+', '-', '@', '\t', '\r'];
 /// Return [`CsvIoError::NotUtf8`] when the payload is not valid `UTF-8`, and
 /// [`CsvIoError::Malformed`] when a field holds more than [`MAX_FIELD_BYTES`]
 /// bytes or the reader reports a failure.
-pub(crate) fn read_records(bytes: &[u8]) -> Result<Vec<Vec<String>>, CsvIoError> {
+pub(crate) fn read_records(bytes: &[u8]) -> Result<Vec<WireRecord>, CsvIoError> {
     let payload = bytes.strip_prefix(UTF8_BOM).unwrap_or(bytes);
     std::str::from_utf8(payload).map_err(|_| CsvIoError::NotUtf8)?;
     let mut reader = csv::ReaderBuilder::new()
@@ -39,12 +51,49 @@ pub(crate) fn read_records(bytes: &[u8]) -> Result<Vec<Vec<String>>, CsvIoError>
         .flexible(true)
         .from_reader(payload);
     let mut records = Vec::new();
-    for record in reader.records() {
+    for (index, record) in reader.records().enumerate() {
         let record = record.map_err(|error| malformed(&error))?;
         ensure_fields_fit(&record)?;
-        records.push(record.iter().map(str::to_owned).collect());
+        records.push(WireRecord {
+            line: record_line(payload, &record, index),
+            fields: record.iter().map(str::to_owned).collect(),
+        });
     }
     Ok(records)
+}
+
+/// Return the one-based file line where *record* starts.
+///
+/// The byte offset that the reader reports points at, or just before, the
+/// record's first byte, including any blank lines it skips. A quoted cell may
+/// hold a newline, so the line counts the payload's line breaks up to and
+/// including that offset. A reader that reports no position falls back to the
+/// record's one-based index.
+fn record_line(payload: &[u8], record: &csv::StringRecord, index: usize) -> usize {
+    record
+        .position()
+        .and_then(|position| usize::try_from(position.byte()).ok())
+        .and_then(|byte| payload.get(..=byte))
+        .map_or_else(
+            || index.saturating_add(1),
+            |prefix| count_line_breaks(prefix).saturating_add(1),
+        )
+}
+
+/// Return the number of line breaks in *bytes*.
+///
+/// A `\n` counts once, including the `\n` of a CRLF pair. A lone `\r` counts
+/// once too, because a prefix can end between the two bytes of a CRLF pair.
+fn count_line_breaks(bytes: &[u8]) -> usize {
+    let mut breaks = 0;
+    for (index, byte) in bytes.iter().enumerate() {
+        match byte {
+            b'\n' => breaks += 1,
+            b'\r' if bytes.get(index.saturating_add(1)) != Some(&b'\n') => breaks += 1,
+            _ => {}
+        }
+    }
+    breaks
 }
 
 /// Write records as CRLF-terminated CSV bytes.

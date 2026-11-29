@@ -5,7 +5,7 @@
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
-use super::{MAX_FIELD_BYTES, neutralise_formula, read_records, write_records};
+use super::{MAX_FIELD_BYTES, WireRecord, neutralise_formula, read_records, write_records};
 use crate::error::CsvIoError;
 
 #[test]
@@ -14,7 +14,10 @@ fn test_read_records_quoted_comma_keeps_one_field() {
 
     assert_eq!(
         records,
-        vec![vec!["a".to_owned(), "b,c".to_owned(), "d".to_owned()]]
+        vec![WireRecord {
+            line: 1,
+            fields: vec!["a".to_owned(), "b,c".to_owned(), "d".to_owned()],
+        }]
     );
 }
 
@@ -25,8 +28,14 @@ fn test_read_records_crlf_input_splits_records() {
     assert_eq!(
         records,
         vec![
-            vec!["a".to_owned(), "b".to_owned()],
-            vec!["c".to_owned(), "d".to_owned()]
+            WireRecord {
+                line: 1,
+                fields: vec!["a".to_owned(), "b".to_owned()],
+            },
+            WireRecord {
+                line: 2,
+                fields: vec!["c".to_owned(), "d".to_owned()],
+            },
         ]
     );
 }
@@ -35,7 +44,13 @@ fn test_read_records_crlf_input_splits_records() {
 fn test_read_records_strips_one_leading_utf8_bom() {
     let records = read_records(b"\xEF\xBB\xBFa,b\n").expect("the payload parses");
 
-    assert_eq!(records, vec![vec!["a".to_owned(), "b".to_owned()]]);
+    assert_eq!(
+        records,
+        vec![WireRecord {
+            line: 1,
+            fields: vec!["a".to_owned(), "b".to_owned()],
+        }]
+    );
 }
 
 /// The Python `csv` module closes an unclosed quote at end of input, and so
@@ -44,7 +59,13 @@ fn test_read_records_strips_one_leading_utf8_bom() {
 fn test_read_records_unclosed_quote_closes_at_end_of_input() {
     let records = read_records(b"a,\"b").expect("the reader closes the quote at end of input");
 
-    assert_eq!(records, vec![vec!["a".to_owned(), "b".to_owned()]]);
+    assert_eq!(
+        records,
+        vec![WireRecord {
+            line: 1,
+            fields: vec!["a".to_owned(), "b".to_owned()],
+        }]
+    );
 }
 
 #[test]
@@ -53,7 +74,16 @@ fn test_read_records_ragged_rows_are_accepted() {
 
     assert_eq!(
         records,
-        vec![vec!["a".to_owned(), "b".to_owned()], vec!["c".to_owned()]]
+        vec![
+            WireRecord {
+                line: 1,
+                fields: vec!["a".to_owned(), "b".to_owned()],
+            },
+            WireRecord {
+                line: 2,
+                fields: vec!["c".to_owned()],
+            },
+        ]
     );
 }
 
@@ -63,7 +93,13 @@ fn test_read_records_field_at_the_limit_is_accepted() {
 
     let records = read_records(field.as_bytes()).expect("a field at the limit is accepted");
 
-    assert_eq!(records, vec![vec![field]]);
+    assert_eq!(
+        records,
+        vec![WireRecord {
+            line: 1,
+            fields: vec![field],
+        }]
+    );
 }
 
 #[test]
@@ -86,7 +122,7 @@ fn test_read_records_invalid_utf8_returns_not_utf8() {
 }
 
 /// A blank line carries no record, which matches the import's skip of a
-/// name-less row.
+/// name-less row. The second record still reports its own file line.
 #[test]
 fn test_read_records_blank_line_is_dropped() {
     let records = read_records(b"a,b\n\nc,d\n").expect("the payload parses");
@@ -94,8 +130,35 @@ fn test_read_records_blank_line_is_dropped() {
     assert_eq!(
         records,
         vec![
-            vec!["a".to_owned(), "b".to_owned()],
-            vec!["c".to_owned(), "d".to_owned()]
+            WireRecord {
+                line: 1,
+                fields: vec!["a".to_owned(), "b".to_owned()],
+            },
+            WireRecord {
+                line: 3,
+                fields: vec!["c".to_owned(), "d".to_owned()],
+            },
+        ]
+    );
+}
+
+/// A quoted cell may hold a newline, so the record after it starts on a later
+/// file line than its record index.
+#[test]
+fn test_read_records_quoted_newline_reports_the_next_records_own_line() {
+    let records = read_records(b"a,\"b\nc\"\nd,e\n").expect("the payload parses");
+
+    assert_eq!(
+        records,
+        vec![
+            WireRecord {
+                line: 1,
+                fields: vec!["a".to_owned(), "b\nc".to_owned()],
+            },
+            WireRecord {
+                line: 3,
+                fields: vec!["d".to_owned(), "e".to_owned()],
+            },
         ]
     );
 }
@@ -104,7 +167,7 @@ fn test_read_records_blank_line_is_dropped() {
 fn test_read_records_empty_input_returns_no_records() {
     let records = read_records(b"").expect("an empty payload parses");
 
-    assert_eq!(records, Vec::<Vec<String>>::new());
+    assert_eq!(records, Vec::<WireRecord>::new());
 }
 
 #[rstest]

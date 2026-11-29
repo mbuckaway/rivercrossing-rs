@@ -4,8 +4,8 @@
 
 use pretty_assertions::assert_eq;
 use rivercrossing_ride::{
-    EntryMode, EventAction, PlateModel, RideConfig, RideConfigParams, RideEngine, RideStatus,
-    SystemClock, Timestamp,
+    Clock, EntryMode, EventAction, PlateModel, RideConfig, RideConfigParams, RideEngine,
+    RideStatus, SystemClock, Timestamp,
 };
 use rivercrossing_roster::roster::Roster;
 use rivercrossing_roster::types::Rider;
@@ -157,11 +157,15 @@ fn shifted(start: Timestamp, seconds: i64) -> Result<Timestamp, String> {
 
 #[test]
 fn test_plate_entered_given_a_known_plate_records_and_buzzes() -> Result<(), String> {
-    // Arrange: a back-dated lap keeps the typed lap above the one-second
+    // Arrange: back-dating the gun keeps the typed lap above the one-second
     // minimum, so this entry records rather than flags.
-    let (mut engine, _roster) = started_engine(1, false)?;
-    let start = engine.actual_start().ok_or("the ride never started")?;
-    let _ = engine.record_crossing(PLATE, Some(shifted(start, -200)?));
+    let roster = solo_roster()?;
+    let config = fixture_config(1, false)?;
+    let mut engine = draft_engine(&config, &roster)?;
+    let start = shifted(SystemClock.now(), -100)?;
+    engine
+        .start(Some(start))
+        .map_err(|error| error.to_string())?;
 
     // Act
     let outcome = plate_entered(&mut engine, PLATE);
@@ -176,7 +180,7 @@ fn test_plate_entered_given_a_known_plate_records_and_buzzes() -> Result<(), Str
             cleared: true,
         }
     );
-    assert_eq!(engine.crossings().len(), 2);
+    assert_eq!(engine.crossings().len(), 1);
     Ok(())
 }
 
