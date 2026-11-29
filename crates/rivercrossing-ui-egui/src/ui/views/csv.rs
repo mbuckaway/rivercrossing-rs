@@ -98,6 +98,10 @@ fn conflict_table(conflicts: &[CsvConflict]) -> TableData {
 }
 
 /// Show one import option and preview the chosen file again when it changes.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn option(ui: &mut Ui, state: &mut AppState, id: &'static str, label: &'static str) {
     if let Some(on) = stack_flag(ui, state, id, label) {
         state.set_csv_option(id, on);

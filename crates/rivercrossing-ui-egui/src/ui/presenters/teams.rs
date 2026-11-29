@@ -157,21 +157,36 @@ pub(crate) fn pick_card(roster: &mut Roster, entry: &EntryId, seed: u64) -> Resu
 
 // ------------------------------------------------------------------ rows
 
-/// Return every team row, in creation order.
+/// One teams-editor row and the entry it names.
+///
+/// The identity travels with the rendered cells, so a caller pairs each row with the entry it came
+/// from by construction, even when the single-member filter skips a team.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TeamRowEntry {
+    /// The team's entry id.
+    pub(crate) entry: EntryId,
+    /// The rendered Name, Plate and Members cells.
+    pub(crate) row: TeamRow,
+}
+
+/// Return every team row, in creation order, each tagged with its entry.
 ///
 /// `single_member_only` hides every team that has more than one rider; a solo
 /// entry is never a row.
 #[must_use]
-pub(crate) fn rows(roster: &Roster, single_member_only: bool) -> Vec<TeamRow> {
+pub(crate) fn rows(roster: &Roster, single_member_only: bool) -> Vec<TeamRowEntry> {
     roster
         .entries()
         .iter()
         .filter(|entry| entry.kind == EntryType::Team)
         .filter(|entry| !single_member_only || entry.team_size() == 1)
-        .map(|entry| TeamRow {
-            name: entry.display_name.clone(),
-            plate: entry.plate.clone(),
-            members: entry.team_size(),
+        .map(|entry| TeamRowEntry {
+            entry: entry.id(),
+            row: TeamRow {
+                name: entry.display_name.clone(),
+                plate: entry.plate.clone(),
+                members: entry.team_size(),
+            },
         })
         .collect()
 }

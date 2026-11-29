@@ -29,19 +29,6 @@ pub(crate) mod single_instance;
 pub(crate) mod sound;
 pub(crate) mod state;
 pub(crate) mod table_fit;
-#[expect(
-    clippy::excessive_nesting,
-    clippy::too_many_arguments,
-    clippy::too_many_lines,
-    reason = "the view layer nests one closure per layout container and passes one frozen id per widget; the presenters hold the decisions"
-)]
 pub(crate) mod views;
 pub mod window;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the store commands and reply fields the later screens drive; today the unit tests exercise them"
-    )
-)]
 pub(crate) mod worker;

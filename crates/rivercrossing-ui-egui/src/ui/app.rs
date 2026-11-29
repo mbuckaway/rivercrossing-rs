@@ -604,6 +604,7 @@ impl RiverCrossingApp {
             self.state.note(message);
         }
         self.event("export-chosen", json!({ "kind": kind.as_str() }));
+        self.detail("export-queued", json!({ "kind": kind.as_str() }));
     }
 
     /// Run a confirmed task, including the publish outcomes the app itself owns.
@@ -646,6 +647,13 @@ impl RiverCrossingApp {
         }
     }
 
+    /// Append one operator trace record to the launch log, when verbose logging is on.
+    fn detail(&mut self, name: &str, fields: serde_json::Value) {
+        if let Some(log) = self.log.as_mut() {
+            log.detail(name, fields);
+        }
+    }
+
     /// Drain the store thread's replies into the state.
     fn drain_worker(&mut self) {
         let replies = self
@@ -658,8 +666,30 @@ impl RiverCrossingApp {
         }
     }
 
+    /// Drain the state's dispatched action ids and dialog transitions into the verbose trace.
+    ///
+    /// The log writes each line only when verbose logging is on, so this is cheap when it is off.
+    /// The setting is re-read here, so the Settings checkbox takes effect on the next pass.
+    fn drain_traces(&mut self) {
+        if let Some(log) = self.log.as_mut() {
+            log.set_verbose(self.state.settings.verbose_logging);
+        }
+        for id in self.state.take_dispatched_actions() {
+            self.detail("action", json!({ "id": id }));
+        }
+        for transition in self.state.take_dialog_transitions() {
+            let name = if transition.opened {
+                "dialog-open"
+            } else {
+                "dialog-close"
+            };
+            self.detail(name, json!({ "dialog": transition.id }));
+        }
+    }
+
     /// Apply one store reply to the state.
     fn apply_reply(&mut self, reply: Result<StoreReply, String>) {
+        self.detail("store-reply", json!({ "kind": reply_kind(&reply) }));
         match reply {
             Ok(reply @ StoreReply::Ride { .. }) => self.apply_ride_reply(reply),
             Ok(StoreReply::RideCreated(id)) => {
@@ -705,7 +735,6 @@ impl RiverCrossingApp {
                 );
                 self.state.note(message);
             }
-            Ok(_other) => {}
             Err(message) => self.apply_store_error(&message),
         }
     }
@@ -989,6 +1018,7 @@ impl RiverCrossingApp {
             return;
         }
         self.event("publish-started", json!({}));
+        self.detail("publish-start", json!({}));
         self.publish_job = Some(PublishJob { reports, cancel });
     }
 
@@ -1008,6 +1038,7 @@ impl RiverCrossingApp {
                     "publish",
                     json!({ "link": page.link, "created": page.created }),
                 );
+                self.detail("publish-done", json!({ "created": page.created }));
                 self.state.publish_form = None;
                 self.state.raise_native(
                     NativeDialog::Confirm,
@@ -1016,10 +1047,12 @@ impl RiverCrossingApp {
             }
             Ok(PublishOutcome::Cancelled) => {
                 self.event("publish", json!({ "cancelled": true }));
+                self.detail("publish-cancelled", json!({}));
                 self.state.note("Publish cancelled");
             }
             Err(message) => {
                 self.event("publish", json!({ "error": message }));
+                self.detail("publish-failed", json!({ "message": message }));
                 self.state.note(message);
                 self.state
                     .raise_native(NativeDialog::Confirm, NativeTask::RetryPublish);
@@ -1064,6 +1097,7 @@ impl RiverCrossingApp {
             return;
         }
         self.event("simulation-started", json!({}));
+        self.detail("sim-start", json!({}));
         self.sim_job = Some(SimJob { reports, cancel });
     }
 
@@ -1084,6 +1118,7 @@ impl RiverCrossingApp {
         if let Some((ride, outcome, pre_events)) = finished {
             self.sim_job = None;
             self.event("simulation", json!({ "recorded": outcome.recorded }));
+            self.detail("sim-done", json!({ "recorded": outcome.recorded }));
             self.state.finish_simulation(*ride, outcome, pre_events);
         }
     }
@@ -1252,6 +1287,7 @@ impl ShellApp for RiverCrossingApp {
             ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
         }
         self.quit_deadline(ctx);
+        self.drain_traces();
     }
 
     fn tick(&mut self, now: Instant) -> Option<Instant> {
@@ -1351,6 +1387,24 @@ const RIDE_UPDATED: &str = "Ride setup saved";
 /// Return whether the viewport reports the window minimized.
 fn viewport_minimized(ctx: &Context) -> bool {
     ctx.input(|input| input.viewport().minimized == Some(true))
+}
+
+/// Return the verbose-trace kind of one store reply, or `"error"` for a failure.
+fn reply_kind(reply: &Result<StoreReply, String>) -> &'static str {
+    match reply {
+        Err(_) => "error",
+        Ok(StoreReply::Rides(_)) => "rides",
+        Ok(StoreReply::RideCreated(_)) => "ride-created",
+        Ok(StoreReply::RideUpdated { .. }) => "ride-updated",
+        Ok(StoreReply::Ride { .. }) => "ride",
+        Ok(StoreReply::AuditRows(_)) => "audit-rows",
+        Ok(StoreReply::RideDeleted { .. }) => "ride-deleted",
+        Ok(StoreReply::RideDuplicated(_)) => "ride-duplicated",
+        Ok(StoreReply::PreviousSession(_)) => "previous-session",
+        Ok(StoreReply::Backup(_)) => "backup",
+        Ok(StoreReply::Exported { .. }) => "exported",
+        Ok(StoreReply::ExportFailed { .. }) => "export-failed",
+    }
 }
 
 /// Return whether this launch claims the one-instance lock.

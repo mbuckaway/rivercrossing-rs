@@ -45,11 +45,6 @@ pub(crate) enum StoreCommand {
         /// The ride to load.
         id: i64,
     },
-    /// Read one ride's roster.
-    RosterFor {
-        /// The ride whose roster to read.
-        id: i64,
-    },
     /// Replace one ride's persisted roster.
     SaveRoster {
         /// The ride whose roster to replace.
@@ -99,8 +94,6 @@ pub(crate) enum StoreCommand {
     },
     /// Clear the open session's running ride.
     ClearActiveRide,
-    /// Stamp the open session closed.
-    CloseSession,
     /// Write a manual backup and return its path.
     BackupNow,
 }
@@ -132,14 +125,6 @@ pub(crate) enum StoreReply {
         /// The number of rows in the ride's audit trail.
         audit_row_count: usize,
     },
-    /// One ride's roster.
-    Roster(Box<Roster>),
-    /// The roster snapshot was written.
-    RosterSaved,
-    /// The ride event was written.
-    Appended,
-    /// The roster event was written.
-    RosterEventAppended,
     /// One ride's audit trail, newest first.
     AuditRows(Vec<AuditRow>),
     /// The ride was deleted.
@@ -151,10 +136,6 @@ pub(crate) enum StoreReply {
     RideDuplicated(i64),
     /// The previous session's resume record.
     PreviousSession(PreviousSession),
-    /// The open session's running ride, or `None` when it has none.
-    ActiveRide(Option<i64>),
-    /// The open session was stamped closed.
-    SessionClosed,
     /// The backup file's path.
     Backup(PathBuf),
     /// One export finished.
@@ -175,65 +156,64 @@ pub(crate) enum StoreReply {
 
 /// Apply one command to the store.
 ///
+/// Return `Some` reply for every command whose caller reads an answer, and `None` for the writes
+/// that only acknowledge (a successful save or append has nothing to report).
+///
 /// # Errors
 ///
 /// Return the store's own failure: a missing ride, an unreadable row, or a
 /// SQLite, I/O or JSON failure of the write.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one match maps each store command to its store call"
-)]
-pub(crate) fn apply(store: &mut Store, command: StoreCommand) -> Result<StoreReply, StoreError> {
+pub(crate) fn apply(
+    store: &mut Store,
+    command: StoreCommand,
+) -> Result<Option<StoreReply>, StoreError> {
     match command {
-        StoreCommand::Rides => Ok(StoreReply::Rides(store.rides()?)),
-        StoreCommand::CreateRide { config, seed } => {
-            Ok(StoreReply::RideCreated(store.create_ride(&config, seed)?))
-        }
+        StoreCommand::Rides => Ok(Some(StoreReply::Rides(store.rides()?))),
+        StoreCommand::CreateRide { config, seed } => Ok(Some(StoreReply::RideCreated(
+            store.create_ride(&config, seed)?,
+        ))),
         StoreCommand::UpdateRide { id, config } => {
             store.update_ride_config(id, &config)?;
-            Ok(StoreReply::RideUpdated { id, config })
+            Ok(Some(StoreReply::RideUpdated { id, config }))
         }
-        StoreCommand::LoadRide { id } => load_reply(store, id),
-        StoreCommand::RosterFor { id } => Ok(StoreReply::Roster(Box::new(store.roster_for(id)?))),
+        StoreCommand::LoadRide { id } => Ok(Some(load_reply(store, id)?)),
         StoreCommand::SaveRoster { id, roster } => {
             store.save_roster(id, &roster)?;
-            Ok(StoreReply::RosterSaved)
+            Ok(None)
         }
         StoreCommand::Append { id, event } => {
             store.append(id, &event)?;
-            Ok(StoreReply::Appended)
+            Ok(None)
         }
         StoreCommand::AppendRosterEvent { id, event } => {
             store.append_roster_event(id, &event)?;
-            Ok(StoreReply::RosterEventAppended)
+            Ok(None)
         }
-        StoreCommand::AuditRows { id } => Ok(StoreReply::AuditRows(store.audit_rows(id)?)),
+        StoreCommand::AuditRows { id } => Ok(Some(StoreReply::AuditRows(store.audit_rows(id)?))),
         StoreCommand::DeleteRide {
             id,
             typed_name,
             allow_running,
         } => {
             store.delete_ride(id, &typed_name, allow_running)?;
-            Ok(StoreReply::RideDeleted { id })
+            Ok(Some(StoreReply::RideDeleted { id }))
         }
-        StoreCommand::DuplicateRide { id } => {
-            Ok(StoreReply::RideDuplicated(store.duplicate_ride(id, None)?))
+        StoreCommand::DuplicateRide { id } => Ok(Some(StoreReply::RideDuplicated(
+            store.duplicate_ride(id, None)?,
+        ))),
+        StoreCommand::PreviousSession => {
+            Ok(Some(StoreReply::PreviousSession(store.previous_session()?)))
         }
-        StoreCommand::PreviousSession => Ok(StoreReply::PreviousSession(store.previous_session()?)),
         StoreCommand::SetActiveRide { id } => {
             store.set_active_ride(id)?;
-            Ok(StoreReply::ActiveRide(Some(id)))
+            Ok(None)
         }
         StoreCommand::ClearActiveRide => {
             store.clear_active_ride()?;
-            Ok(StoreReply::ActiveRide(None))
+            Ok(None)
         }
-        StoreCommand::CloseSession => {
-            store.close_session()?;
-            Ok(StoreReply::SessionClosed)
-        }
-        StoreCommand::BackupNow => Ok(StoreReply::Backup(store.backup_now()?)),
-        StoreCommand::Export(job) => Ok(run_export(&job)),
+        StoreCommand::BackupNow => Ok(Some(StoreReply::Backup(store.backup_now()?))),
+        StoreCommand::Export(job) => Ok(Some(run_export(&job))),
     }
 }
 
@@ -333,13 +313,6 @@ impl StoreWorker {
         self.replies.try_iter().collect()
     }
 
-    /// Return the next reply, waiting for the store thread to answer.
-    ///
-    /// The app drains without waiting; a test that drives one command end to end uses this.
-    pub(crate) fn recv(&self) -> Option<Reply> {
-        self.replies.recv().ok()
-    }
-
     /// Stop the store thread and stamp the session closed.
     ///
     /// # Errors
@@ -362,15 +335,20 @@ impl StoreWorker {
 
 /// Own the store on its one thread until the command channel closes.
 ///
-/// Every command is answered on *outgoing*; a failure crosses the channel as
-/// its display text, so the UI can post the status notice.
+/// A command that answers sends its reply on *outgoing*; an acknowledgement-only write sends
+/// nothing. A failure crosses the channel as its display text, so the UI can post the status
+/// notice.
 fn run(
     mut store: Store,
     incoming: &Receiver<StoreCommand>,
     outgoing: &Sender<Reply>,
 ) -> Result<(), StoreError> {
     while let Ok(command) = incoming.recv() {
-        let answer = apply(&mut store, command).map_err(|error| error.to_string());
+        let answer = match apply(&mut store, command) {
+            Ok(Some(reply)) => Ok(reply),
+            Ok(None) => continue,
+            Err(error) => Err(error.to_string()),
+        };
         let _ = outgoing.send(answer);
     }
     store.close_session()

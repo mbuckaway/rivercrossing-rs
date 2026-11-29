@@ -18,6 +18,12 @@ serde_json = { workspace = true }
 [lints]
 workspace = true
 
+[lib]
+# The binary's testable seams: the debug-only control-flag parser and its usage text. No doctests.
+name = "rivercrossing"
+path = "src/lib.rs"
+doctest = false
+
 [[bin]]
 # macOS names the application menu after the executable, so the product's capital-R spelling is the
 # binary name; the package stays `rivercrossing`.

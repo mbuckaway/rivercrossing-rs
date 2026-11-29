@@ -12,7 +12,7 @@ use crate::ui::action::effect::DispatchError;
 use crate::ui::action::id::ActionId;
 use crate::ui::action::spec;
 use crate::ui::dialogs::spec::{self as dialog_spec, Button};
-use crate::ui::dialogs::stack::{DialogError, DialogEvent};
+use crate::ui::dialogs::stack::{DialogError, DialogEvent, Key};
 use crate::ui::ids;
 use crate::ui::presenters::console;
 use crate::ui::state::AppState;
@@ -181,8 +181,8 @@ fn confirm(state: &mut AppState) -> Result<Value, String> {
             "opener": null,
         }));
     }
-    match state.dialogs.confirm() {
-        Ok(DialogEvent::Confirmed { button, opener, .. }) => Ok(json!({
+    match state.dialogs.key(Key::Enter) {
+        Ok(Some(DialogEvent::Confirmed { button, opener, .. })) => Ok(json!({
             "event": "confirmed",
             "button": button.as_str(),
             "opener": opener,

@@ -21,6 +21,10 @@ use crate::ui::table_fit::FitColumn;
 const VISIBLE_ROWS: u16 = 6;
 
 /// Show the rider-issues body.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one screen's widget order reads top to bottom in a single function"
+)]
 pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
     let actions = state
         .rider_issues

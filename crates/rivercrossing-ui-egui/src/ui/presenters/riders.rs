@@ -234,23 +234,46 @@ pub(crate) fn commit_live_move(
 
 // ------------------------------------------------------------------ rows
 
-/// Return every `(entry, rider)` row, in the roster's own order.
+/// One rider-editor row and the roster record it names.
+///
+/// The identity travels with the rendered cells, so a caller pairs each row with the entry and
+/// rider index it came from by construction, never by counting in lockstep with the roster.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RiderRowEntry {
+    /// The entry that owns the rider.
+    pub(crate) entry: EntryId,
+    /// The rider's index on the entry.
+    pub(crate) rider_index: usize,
+    /// The rendered Plate, Name and Team cells.
+    pub(crate) row: RiderRow,
+}
+
+/// Return every `(entry, rider)` row, in the roster's own order, each tagged with its identity.
 #[must_use]
-pub(crate) fn rows(roster: &Roster) -> Vec<RiderRow> {
+pub(crate) fn rows(roster: &Roster) -> Vec<RiderRowEntry> {
     let relay = roster.plate_model() == PlateModel::TeamRelay;
     roster
         .entries()
         .iter()
         .flat_map(|entry| {
-            entry.riders.iter().map(move |rider| RiderRow {
-                plate: if relay {
-                    entry.plate.clone()
-                } else {
-                    rider.plate.clone().unwrap_or_default()
-                },
-                name: rider.full_name(),
-                team: team_cell(entry),
-            })
+            let id = entry.id();
+            entry
+                .riders
+                .iter()
+                .enumerate()
+                .map(move |(rider_index, rider)| RiderRowEntry {
+                    entry: id.clone(),
+                    rider_index,
+                    row: RiderRow {
+                        plate: if relay {
+                            entry.plate.clone()
+                        } else {
+                            rider.plate.clone().unwrap_or_default()
+                        },
+                        name: rider.full_name(),
+                        team: team_cell(entry),
+                    },
+                })
         })
         .collect()
 }

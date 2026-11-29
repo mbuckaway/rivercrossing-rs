@@ -88,6 +88,10 @@ fn appearance(ui: &mut Ui, form: &mut settings_form::FormValues) {
 }
 
 /// Show one stored appearance axis as a labelled select, its caption beside the control.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn axis(
     ui: &mut Ui,
     id: &'static str,
@@ -140,6 +144,10 @@ fn console_group(ui: &mut Ui, form: &mut settings_form::FormValues) {
 }
 
 /// Show one check box under its frozen id.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn check(ui: &mut Ui, id: &'static str, label: &'static str, value: &mut bool) {
     ui.push_id(id, |ui| {
         let _ = Checkbox::new(Bind::bound(value)).label(label).show(ui);

@@ -63,6 +63,10 @@ pub(crate) fn form_body(ui: &mut Ui, state: &mut AppState) {
 }
 
 /// Show one count choice bound to a dialog field.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn choices(ui: &mut Ui, state: &mut AppState, id: &'static str, label: &'static str) {
     let stored = state.dialogs.field(id).unwrap_or("0").to_owned();
     let selected = count_label(count_value(&stored));

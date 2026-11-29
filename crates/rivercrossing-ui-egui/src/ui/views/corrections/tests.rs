@@ -57,7 +57,7 @@ fn detail_state() -> Rc<RefCell<AppState>> {
 fn detail_fixture(state: &Rc<RefCell<AppState>>) -> Fixture {
     let shown = Rc::clone(state);
     let mut fixture = Fixture::new(move |ui| {
-        detail(ui, &mut shown.borrow_mut());
+        detail(ui, &shown.borrow());
     });
     fixture.room(Vec2::new(760.0, 600.0));
     UiFonts::new(&I18nScripts).install(fixture.ctx());
@@ -159,6 +159,10 @@ fn test_detail_given_eight_values_aligns_the_left_column() {
 }
 
 /// Assert that each of *captions* sits one pane's width right of *origin*.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn assert_second_column(fixture: &Fixture, origin: f32, pane: f32, captions: &[&str]) {
     for caption in captions {
         let left = text_rect(fixture, caption).min.x;
@@ -207,6 +211,10 @@ fn test_detail_given_the_held_status_puts_the_notice_under_the_grid() {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one screen's widget order reads top to bottom in a single function"
+)]
 fn test_detail_given_the_dialog_keeps_the_grid_inside_its_body() {
     // Arrange: a room wide enough that stretchy columns once pulled the dialog to its 80 % cap.
     let state = detail_state();

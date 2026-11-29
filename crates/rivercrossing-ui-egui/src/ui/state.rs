@@ -27,7 +27,7 @@ use crate::ui::action::id::ActionId;
 use crate::ui::action::spec::{CheckKind, CommandId, NativeDialog, Target, spec};
 use crate::ui::dialogs::{
     self,
-    stack::{DialogError, DialogStack},
+    stack::{DialogError, DialogStack, DialogTransition},
 };
 use crate::ui::layout::DEFAULT_SASH;
 use crate::ui::presenters::{
@@ -509,6 +509,8 @@ pub(crate) struct AppState {
     pub(crate) announce_backup: bool,
     /// Whether the app may close (the operator confirmed).
     pub(crate) close_requested: bool,
+    /// The action ids dispatched since the app last drained them, for the verbose trace.
+    pub(crate) dispatched_actions: Vec<&'static str>,
 }
 
 /// The review notebook's two tabs.
@@ -607,6 +609,7 @@ impl AppState {
             last_backup_hour: None,
             announce_backup: false,
             close_requested: false,
+            dispatched_actions: Vec::new(),
         }
     }
 
@@ -723,9 +726,20 @@ impl AppState {
     /// [`DispatchError::Disabled`] when the §15 gate refuses the action in this ride state, and
     /// [`DispatchError::NotImplemented`] when a window target is not built in this release.
     pub(crate) fn act(&mut self, id: ActionId) -> Result<Effect, DispatchError> {
+        self.dispatched_actions.push(id.as_str());
         let effect = dispatch(id, &self.gate())?;
         self.apply(effect)?;
         Ok(effect)
+    }
+
+    /// Return the action ids dispatched since the last drain, for the verbose trace.
+    pub(crate) fn take_dispatched_actions(&mut self) -> Vec<&'static str> {
+        std::mem::take(&mut self.dispatched_actions)
+    }
+
+    /// Return the dialog transitions since the last drain, for the verbose trace.
+    pub(crate) fn take_dialog_transitions(&mut self) -> Vec<DialogTransition> {
+        self.dialogs.take_transitions()
     }
 
     /// Return whether the action's target exists in this release: a dialog this build renders, or
@@ -3019,51 +3033,29 @@ fn open_failure(error: DialogError) -> String {
     format!("the notice could not open: {reason}")
 }
 
-/// Return every rider-editor row. The presenter's rows and the roster walk the same order, so the
-/// rendered cells pair with the entry and rider index that the actions write.
+/// Return every rider-editor row. Each presenter row carries its own entry and rider index, so
+/// the rendered cells pair with the record that the actions write without counting in lockstep.
 fn editor_rows(roster: &Roster) -> Vec<RiderEditorRow> {
-    let rendered = riders::rows(roster);
-    let mut rows = Vec::with_capacity(rendered.len());
-    let mut offset = 0;
-    for entry in roster.entries() {
-        let id = entry.id();
-        for rider_index in 0..entry.riders.len() {
-            let Some(row) = rendered.get(offset) else {
-                break;
-            };
-            rows.push(RiderEditorRow {
-                row: row.clone(),
-                entry: id.clone(),
-                rider_index,
-            });
-            offset += 1;
-        }
-    }
-    rows
+    riders::rows(roster)
+        .into_iter()
+        .map(|entry_row| RiderEditorRow {
+            row: entry_row.row,
+            entry: entry_row.entry,
+            rider_index: entry_row.rider_index,
+        })
+        .collect()
 }
 
-/// Return every team-editor row, honouring the single-member filter.
+/// Return every team-editor row, honouring the single-member filter. Each presenter row carries
+/// the entry it names, so a skipped team never shifts a later row onto the wrong entry.
 fn team_rows(roster: &Roster, single_member_only: bool) -> Vec<TeamEditorRow> {
-    let rendered = teams::rows(roster, single_member_only);
-    let mut rows = Vec::with_capacity(rendered.len());
-    let mut offset = 0;
-    for entry in roster
-        .entries()
-        .iter()
-        .filter(|entry| entry.kind == EntryType::Team)
-    {
-        let included = !single_member_only || entry.team_size() == 1;
-        if included {
-            if let Some(row) = rendered.get(offset) {
-                rows.push(TeamEditorRow {
-                    row: row.clone(),
-                    entry: entry.id(),
-                });
-            }
-            offset += 1;
-        }
-    }
-    rows
+    teams::rows(roster, single_member_only)
+        .into_iter()
+        .map(|entry_row| TeamEditorRow {
+            row: entry_row.row,
+            entry: entry_row.entry,
+        })
+        .collect()
 }
 
 /// Return the ride-wide ordinal (one-based) of the crossing at *entry* and lap *seq*.

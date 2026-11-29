@@ -166,23 +166,30 @@ fn headless_app(quit_after: Option<Duration>) -> (Rc<RefCell<RiverCrossingApp>>,
     (Rc::new(RefCell::new(app)), directory)
 }
 
-/// Run one logic pass, then apply the worker's replies until the ride is loaded.
+/// Run one logic pass, then poll the worker's replies until the ride is loaded.
 ///
-/// The worker answers the launch's `PreviousSession`, then its `Rides`, then the startup `Backup`,
-/// then the create's `RideCreated`, then the load's `Ride`: five replies. `logic` drains whichever
-/// are already queued, so the loop reads the rest; a shorter budget loses the load reply whenever
-/// the worker has not answered by the time `logic` runs.
+/// The worker answers the launch's lifecycle commands, then the create's `RideCreated`, then the
+/// load's `Ride`. `logic` drains whichever replies have arrived and sends the follow-up command; a
+/// bounded poll waits for the rest, so a worker that never answers fails the test instead of
+/// hanging it.
 fn drain_until_ride(app: &Rc<RefCell<RiverCrossingApp>>, ctx: &Context) {
+    let deadline = Instant::now() + Duration::from_secs(5);
     app.borrow_mut().logic(ctx);
-    for _ in 0..5 {
-        let reply = app.borrow().worker.as_ref().and_then(StoreWorker::recv);
-        let Some(reply) = reply else {
-            return;
-        };
-        app.borrow_mut().apply_reply(reply);
+    while Instant::now() < deadline {
+        let replies = app
+            .borrow()
+            .worker
+            .as_ref()
+            .map(StoreWorker::drain)
+            .unwrap_or_default();
+        for reply in replies {
+            app.borrow_mut().apply_reply(reply);
+        }
+        app.borrow_mut().logic(ctx);
         if app.borrow().state.ride.is_some() {
             return;
         }
+        std::thread::park_timeout(Duration::from_millis(2));
     }
 }
 
@@ -3622,5 +3629,77 @@ fn test_the_user_guide_write_failure_posts_a_notice() -> Result<(), Box<dyn std:
         notice.starts_with(&expected_prefix),
         "unexpected notice: {notice}"
     );
+    Ok(())
+}
+
+/// Return the `event` names written to every launch log under *directory*.
+fn launch_log_events(directory: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let mut paths = Vec::new();
+    for entry in std::fs::read_dir(directory)? {
+        let entry = entry?;
+        let name = entry.file_name().into_string().unwrap_or_default();
+        if name.starts_with("rivercrossing-") && name.ends_with(".ndjson") {
+            paths.push(entry.path());
+        }
+    }
+    paths.sort();
+    let mut events = Vec::new();
+    for path in paths {
+        let text = std::fs::read_to_string(path)?;
+        for line in text.lines() {
+            let value: serde_json::Value = serde_json::from_str(line)?;
+            if let Some(event) = value.get("event").and_then(serde_json::Value::as_str) {
+                events.push(event.to_owned());
+            }
+        }
+    }
+    Ok(events)
+}
+
+#[test]
+fn test_verbose_logging_off_writes_no_detail_line() -> Result<(), Box<dyn std::error::Error>> {
+    // Arrange: settings with verbose logging off, written before the app opens its log.
+    let directory = tempfile::tempdir()?;
+    let paths = paths_in(&directory);
+    rivercrossing_store::save_settings(
+        &rivercrossing_store::AppSettings {
+            verbose_logging: false,
+            ..rivercrossing_store::AppSettings::default()
+        },
+        &paths.settings,
+    )?;
+    let app = Rc::new(RefCell::new(RiverCrossingApp::headless(None, None, paths)));
+    let ctx = Context::default();
+
+    // Act: dispatch one action, then drain the trace.
+    let _ = app.borrow_mut().state.act(MI_SHORTCUTS);
+    app.borrow_mut().logic(&ctx);
+
+    // Assert: the lifecycle `startup` record is present, but no verbose trace record is.
+    let events = launch_log_events(directory.path())?;
+    assert!(events.iter().any(|event| event == "startup"));
+    assert!(!events.iter().any(|event| event == "action"));
+    assert!(!events.iter().any(|event| event == "dialog-open"));
+    Ok(())
+}
+
+#[test]
+fn test_verbose_logging_on_writes_a_detail_line() -> Result<(), Box<dyn std::error::Error>> {
+    // Arrange: the default settings log verbose on.
+    let directory = tempfile::tempdir()?;
+    let app = Rc::new(RefCell::new(RiverCrossingApp::headless(
+        None,
+        None,
+        paths_in(&directory),
+    )));
+    let ctx = Context::default();
+
+    // Act: dispatch one action, then drain the trace.
+    let _ = app.borrow_mut().state.act(MI_SHORTCUTS);
+    app.borrow_mut().logic(&ctx);
+
+    // Assert
+    let events = launch_log_events(directory.path())?;
+    assert!(events.iter().any(|event| event == "action"));
     Ok(())
 }

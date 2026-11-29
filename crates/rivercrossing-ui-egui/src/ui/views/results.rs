@@ -80,6 +80,10 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
 }
 
 /// Show one standings table under its frozen id.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn standings_list(ui: &mut Ui, state: &mut AppState, id: &'static str, data: &TableData) {
     let _ = table(ui, state, id, data, VISIBLE_ROWS, NO_STANDINGS, None);
 }
