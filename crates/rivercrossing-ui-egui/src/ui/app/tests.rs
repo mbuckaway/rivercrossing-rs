@@ -8,10 +8,11 @@ use std::time::{Duration, Instant};
 
 use craft::dialogs::{Answer, FileDialog, Request};
 use craft::egui::{
-    Context, Event, Key as EguiKey, Modifiers, RawInput, Theme, ThemePreference, Vec2,
-    ViewportCommand, ViewportId,
+    Context, Event, Key as EguiKey, Modifiers, RawInput, Theme, ThemePreference, UserAttentionType,
+    Vec2, ViewportCommand, ViewportId,
 };
 use craft::host::target::Os;
+use craft::ipc::server::Activate;
 use craft::theme::{ContrastChoice, ModeChoice, Size, TextSize};
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::runtime::access::Role;
@@ -44,6 +45,7 @@ use crate::ui::presenters::console::{
     PLATE_LABEL, RECORD_LABEL, RIDE_STARTED, START_RIDE_LABEL, STOP_RIDE_LABEL,
 };
 use crate::ui::presenters::settings_form;
+use crate::ui::single_instance::FocusSignal;
 use crate::ui::state::{
     AppState, ConsoleTab, ExportPresence, FILE_PICKER_UNAVAILABLE, LoadedRide, NativeTask,
     PendingNative,
@@ -292,6 +294,99 @@ fn app_logic_minimizes_the_window_once() {
             .is_some_and(|commands| commands.contains(&ViewportCommand::Minimized(true))),
         "the minimize request is sent once"
     );
+}
+
+#[test]
+fn test_app_logic_focus_signal_unminimizes_on_the_signal_pass() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+    let focus = Arc::new(FocusSignal::new());
+    app.borrow_mut().focus = Some(Arc::clone(&focus));
+    app.borrow_mut().wayland = false;
+    let _ = focus.activate(None, None, None);
+    let ctx = Context::default();
+
+    // Act
+    let output = ctx.run_logic(&RawInput::default(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Assert
+    let commands = output
+        .viewport_commands
+        .get(&ViewportId::ROOT)
+        .expect("the raise restored the window");
+    assert!(commands.contains(&ViewportCommand::Minimized(false)));
+    assert!(
+        !commands.contains(&ViewportCommand::Focus),
+        "focus waits for the pass after the restore"
+    );
+}
+
+#[test]
+fn test_app_logic_focus_signal_focuses_on_the_later_pass() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+    let focus = Arc::new(FocusSignal::new());
+    app.borrow_mut().focus = Some(Arc::clone(&focus));
+    app.borrow_mut().wayland = false;
+    let _ = focus.activate(None, None, None);
+    let ctx = Context::default();
+    let _first = ctx.run_logic(&RawInput::default(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Act
+    let output = ctx.run_logic(&RawInput::default(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Assert
+    let commands = output
+        .viewport_commands
+        .get(&ViewportId::ROOT)
+        .expect("the raise focused the window");
+    assert!(commands.contains(&ViewportCommand::Focus));
+    assert!(!commands.contains(&ViewportCommand::Minimized(false)));
+}
+
+#[test]
+fn test_app_logic_focus_signal_on_wayland_requests_attention_on_the_later_pass() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+    let focus = Arc::new(FocusSignal::new());
+    app.borrow_mut().focus = Some(Arc::clone(&focus));
+    app.borrow_mut().wayland = true;
+    let _ = focus.activate(None, None, None);
+    let ctx = Context::default();
+    let _first = ctx.run_logic(&RawInput::default(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Act
+    let output = ctx.run_logic(&RawInput::default(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Assert
+    let commands = output
+        .viewport_commands
+        .get(&ViewportId::ROOT)
+        .expect("the raise asked for attention");
+    assert!(commands.contains(&ViewportCommand::RequestUserAttention(
+        UserAttentionType::Informational
+    )));
+    assert!(!commands.contains(&ViewportCommand::Focus));
+}
+
+#[test]
+fn test_app_logic_without_a_focus_signal_sends_no_raise() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+    let ctx = Context::default();
+
+    // Act
+    let output = ctx.run_logic(&RawInput::default(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Assert
+    let raised = output
+        .viewport_commands
+        .get(&ViewportId::ROOT)
+        .is_some_and(|commands| {
+            commands.contains(&ViewportCommand::Focus)
+                || commands.contains(&ViewportCommand::Minimized(false))
+        });
+    assert!(!raised);
 }
 
 #[test]

@@ -39,6 +39,7 @@ use super::native::{self, NativeDialogs};
 use super::native_menu::NativeBar;
 use super::presenters::{publish_wordpress, simulator};
 use super::publish_job::{self, PublishOutcome, WordPressWriter};
+use super::single_instance::{self, FocusSignal, Raise};
 use super::sound::{SilentBackend, SoundPlayer};
 use super::state::exports::ExportKind;
 use super::state::{
@@ -110,11 +111,23 @@ struct SimJob {
 }
 
 /// The `RiverCrossing` app driven by the craft shell.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is one independent launch or close flag; an enum for each would hide the state"
+)]
 pub struct RiverCrossingApp {
     /// The instant the app asks the root window to close; `None` keeps the window open.
     quit_after: Option<Instant>,
     /// The live automation channel, present in a debug build launched with `--control`.
     control: Option<Control>,
+    /// The one-instance claim; `None` in a headless host and in a test.
+    gate: Option<single_instance::Gate>,
+    /// The wake path a second launch uses; `None` in a headless host and in a test.
+    focus: Option<Arc<FocusSignal>>,
+    /// Whether this session's compositor is Wayland.
+    wayland: bool,
+    /// Set by a focus signal: the next pass takes focus after the window is restored.
+    raise_next: bool,
     /// The state the views render.
     state: AppState,
     /// The one store thread, when the database opened.
@@ -144,6 +157,10 @@ impl fmt::Debug for RiverCrossingApp {
         f.debug_struct("RiverCrossingApp")
             .field("quit_after", &self.quit_after)
             .field("control", &self.control.is_some())
+            .field("gate", &self.gate.is_some())
+            .field("focus", &self.focus.is_some())
+            .field("wayland", &self.wayland)
+            .field("raise_next", &self.raise_next)
             .field("state", &self.state)
             .field("worker", &self.worker.is_some())
             .field("sound_muted", &self.sound.is_muted())
@@ -228,6 +245,10 @@ impl RiverCrossingApp {
         let mut app = Self {
             quit_after: quit_after.and_then(|after| Instant::now().checked_add(after)),
             control,
+            gate: None,
+            focus: None,
+            wayland: single_instance::on_wayland(),
+            raise_next: false,
             state: AppState::new(settings, paths.settings),
             worker: None,
             sound,
@@ -1117,6 +1138,13 @@ impl Drop for RiverCrossingApp {
         {
             report(&format!("the database did not close cleanly: {error}"));
         }
+        if let Some(gate) = self.gate.take()
+            && let Err(error) = gate.shutdown()
+        {
+            report(&format!(
+                "the single-instance server did not stop cleanly: {error}"
+            ));
+        }
     }
 }
 
@@ -1143,6 +1171,20 @@ impl ShellApp for RiverCrossingApp {
     }
 
     fn logic(&mut self, ctx: &Context) {
+        // A raise takes two passes: restoring the window is asynchronous, and `Focus` does nothing
+        // while the window is still minimized. The signal pass restores the window; the next pass
+        // focuses it (or asks for attention on Wayland, whose compositor ignores focus requests).
+        if std::mem::take(&mut self.raise_next) {
+            for step in Raise::plan(false, self.wayland) {
+                ctx.send_viewport_cmd(step.command());
+            }
+        }
+        if self.focus.as_ref().is_some_and(|signal| signal.take()) {
+            self.raise_next = true;
+            ctx.send_viewport_cmd(Raise::Unminimize.command());
+            // Restoring the window completes on the platform thread; ask for the pass that focuses.
+            ctx.request_repaint();
+        }
         self.menubar.drive(ctx, &mut self.state);
         self.answer_native_dialogs();
         self.drain_worker();
@@ -1220,6 +1262,8 @@ impl ShellApp for RiverCrossingApp {
 ///
 /// Return the eframe error when the window cannot open or the event loop stops with an error.
 pub fn run(quit_after: Option<Duration>, control: Option<ControlConfig>) -> eframe::Result {
+    let signal = Arc::new(FocusSignal::new());
+    let gate = single_instance::gate(&signal);
     let paths = AppPaths::defaults();
     let (settings, _) = rivercrossing_store::load_settings(&paths.settings);
     let placement = Arc::new(Mutex::new(window::seeded_store(
@@ -1228,6 +1272,9 @@ pub fn run(quit_after: Option<Duration>, control: Option<ControlConfig>) -> efra
     )));
     run_shell(window::spec_with_store(placement), move |ctx| {
         ctx.enable_accesskit();
+        // Register before the app exists, so a second launch that arrives while the window opens
+        // still leaves a pending raise for the first logic pass.
+        signal.register(ctx.clone());
         // AppKit's window tab bar is off before the first frame: it is a title-row strip the app
         // never uses, and it contributes View ▸ Hide Tab Bar and Show All Tabs.
         #[cfg(target_os = "macos")]
@@ -1237,6 +1284,8 @@ pub fn run(quit_after: Option<Duration>, control: Option<ControlConfig>) -> efra
             Control::start(config, ctx).unwrap_or_else(|error| start_failure(&error))
         });
         let mut app = RiverCrossingApp::new_with_context(ctx, quit_after, control);
+        app.focus = Some(Arc::clone(&signal));
+        app.gate = gate;
         if automation {
             // The control host cannot press an OS dialog; its confirmations render in-app.
             app.set_native_unavailable();

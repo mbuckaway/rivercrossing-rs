@@ -17,6 +17,7 @@ pub(crate) mod native;
 pub(crate) mod native_menu;
 pub(crate) mod presenters;
 pub(crate) mod publish_job;
+pub(crate) mod single_instance;
 #[cfg_attr(
     test,
     expect(

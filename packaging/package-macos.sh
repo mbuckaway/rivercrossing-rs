@@ -175,6 +175,8 @@ write_info_plist() {
   <string>APPL</string>
   <key>LSMinimumSystemVersion</key>
   <string>11.0</string>
+  <key>LSMultipleInstancesProhibited</key>
+  <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>
