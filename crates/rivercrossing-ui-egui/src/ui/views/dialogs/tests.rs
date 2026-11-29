@@ -940,15 +940,15 @@ fn test_small_button_given_the_danger_variant_paints_the_bad_fill() {
 fn test_small_button_given_the_browse_label_keeps_the_button_role() {
     // Arrange
     let (fixture, _clicked) = small_fixture(Variant::SECONDARY, true);
+    let target = fixture.by_label("Browse…").expect("the small button shows");
 
     // Act
-    let named = fixture
-        .by_role(Role::BUTTON)
-        .into_iter()
-        .find(|target| fixture.tree().name_of(target.node) == Some("Browse…"));
+    let name = fixture.tree().name_of(target.node);
+    let role = fixture.tree().role_of(target.node);
 
     // Assert: the frozen `{role:"Button", label:"Browse…"}` selector still resolves.
-    assert!(named.is_some(), "the small button reports the Button role");
+    assert_eq!(name, Some("Browse…"));
+    assert_eq!(role, Some(Role::BUTTON));
 }
 
 #[test]

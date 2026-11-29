@@ -95,9 +95,9 @@ fn test_write_user_guide_given_a_file_path_refuses() -> Result<(), String> {
     let expected_prefix = format!("cannot create {}", blocked.display());
 
     // Act
-    let Err(message) = write_user_guide(&blocked) else {
-        return Err("the guide was written into a file path".to_owned());
-    };
+    let message = write_user_guide(&blocked)
+        .err()
+        .ok_or_else(|| "the guide was written into a file path".to_owned())?;
 
     // Assert
     assert!(
@@ -116,9 +116,9 @@ fn test_write_user_guide_given_the_page_name_taken_by_a_directory_refuses() -> R
     let expected_prefix = format!("cannot write {}", page.display());
 
     // Act
-    let Err(message) = write_user_guide(directory.path()) else {
-        return Err("the guide was written over a directory".to_owned());
-    };
+    let message = write_user_guide(directory.path())
+        .err()
+        .ok_or_else(|| "the guide was written over a directory".to_owned())?;
 
     // Assert
     assert!(

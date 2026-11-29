@@ -11,7 +11,7 @@ NIGHTLY="nightly-2026-11-05"
 OUT="target/gate"
 
 step() { printf '\n== %s ==\n' "$1"; }
-fail() { printf 'GATE FAILED: %s (exit %s)\n' "$1" "$2"; exit 1; }
+fail() { printf 'GATE FAILED: %s (exit %s)\n' "$1" "$2" >&2; exit 1; }
 
 mkdir -p "$OUT"
 

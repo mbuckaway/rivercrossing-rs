@@ -53,6 +53,36 @@ const PLATE: &str = "101";
 /// The seed every fixture ride stores.
 const SEED: u64 = 7;
 
+// ------------------------------------------------------------- helpers
+
+/// Set each dialog field of *fields*, failing on the first the host refuses.
+fn set_fields(state: &mut AppState, fields: &[(&str, &str)]) -> Result<(), String> {
+    for (field, value) in fields {
+        state
+            .dialogs
+            .set_field(field, *value)
+            .map_err(|_| format!("the dialog refuses `{field}`"))?;
+    }
+    Ok(())
+}
+
+/// Return the first field of *fields* whose stored value differs from its expectation, or `None`.
+fn first_field_mismatch(state: &AppState, fields: &[(&str, &str)]) -> Option<String> {
+    fields.iter().find_map(|(field, want)| {
+        let got = state.dialogs.field(field);
+        (got != Some(*want)).then(|| format!("{field}: {got:?}"))
+    })
+}
+
+/// Return the ride update *command* queues, or the reason it queues another command.
+fn queued_ride_update(command: &StoreCommand) -> Result<(i64, RideConfig), String> {
+    if let StoreCommand::UpdateRide { id, config } = command {
+        Ok((*id, config.clone()))
+    } else {
+        Err(format!("expected UpdateRide, got {command:?}"))
+    }
+}
+
 // ------------------------------------------------------------- fixtures
 
 /// Return the fixture ride config; its setup clears the start minimum.
@@ -682,9 +712,7 @@ fn test_the_edit_setup_is_preloaded_with_the_live_config() -> Result<(), String>
         ("decks_spin", "6"),
         ("jokers_spin", "2"),
     ];
-    for (field, want) in seeded {
-        assert_eq!(state.dialogs.field(field), Some(want), "{field}");
-    }
+    assert_eq!(first_field_mismatch(&state, &seeded), None);
     assert_eq!(state.setup_tiebreak, ["total_time", "laps", "high_card"]);
     assert_eq!(state.setup_logo, "/tmp/live-logo.png");
     Ok(())
@@ -735,10 +763,8 @@ fn test_submit_edit_setup_queues_an_update_not_a_create() -> Result<(), String> 
         .pending_store
         .first()
         .ok_or("the update was not queued")?;
-    let StoreCommand::UpdateRide { id, config } = queued else {
-        return Err(format!("expected UpdateRide, got {queued:?}"));
-    };
-    assert_eq!(*id, 1);
+    let (id, config) = queued_ride_update(queued)?;
+    assert_eq!(id, 1);
     assert_eq!(config.name, LIVE_RIDE_NAME);
     assert_eq!(
         state.dialogs.top().map(|dialog| dialog.id),
@@ -784,9 +810,7 @@ fn test_submit_edit_setup_saves_the_live_radio_choices() -> Result<(), String> {
         .pending_store
         .first()
         .ok_or("the update was not queued")?;
-    let StoreCommand::UpdateRide { config, .. } = queued else {
-        return Err(format!("expected UpdateRide, got {queued:?}"));
-    };
+    let (_id, config) = queued_ride_update(queued)?;
     assert_eq!(config.entry_mode, EntryMode::Mixed);
     assert_eq!(config.plate_model, PlateModel::RiderPooled);
     assert_eq!(config.jokers_mode, rivercrossing_cards::JokersMode::PerDeck);
@@ -3521,16 +3545,14 @@ fn test_submit_edit_crossing_in_add_mode_records_the_crossing() -> Result<(), St
     // Arrange
     let mut state = running_with_crossing()?;
     state.open_add_crossing();
-    for (field, value) in [
-        ("plate_input", "101"),
-        ("time_picker", "10:30:00"),
-        ("reason_input", "missed at the line"),
-    ] {
-        state
-            .dialogs
-            .set_field(field, value)
-            .map_err(|_| "the field".to_owned())?;
-    }
+    set_fields(
+        &mut state,
+        &[
+            ("plate_input", "101"),
+            ("time_picker", "10:30:00"),
+            ("reason_input", "missed at the line"),
+        ],
+    )?;
 
     // Act
     let result = state.submit_edit_crossing();
@@ -3636,12 +3658,10 @@ fn test_submit_manual_deal_deals_a_card() -> Result<(), String> {
     // Arrange
     let mut state = running_with_crossing()?;
     state.open_manual_deal();
-    for (field, value) in [("plate_input", "101"), ("reason_input", "bonus")] {
-        state
-            .dialogs
-            .set_field(field, value)
-            .map_err(|_| "the field".to_owned())?;
-    }
+    set_fields(
+        &mut state,
+        &[("plate_input", "101"), ("reason_input", "bonus")],
+    )?;
 
     // Act
     let result = state.submit_manual_deal();
@@ -3657,12 +3677,10 @@ fn test_submit_dnf_marks_the_rider() -> Result<(), String> {
     // Arrange
     let mut state = running_with_crossing()?;
     state.open_dnf();
-    for (field, value) in [("plate_input", "101"), ("reason_input", "injury")] {
-        state
-            .dialogs
-            .set_field(field, value)
-            .map_err(|_| "the field".to_owned())?;
-    }
+    set_fields(
+        &mut state,
+        &[("plate_input", "101"), ("reason_input", "injury")],
+    )?;
 
     // Act
     let result = state.submit_dnf();
@@ -4161,16 +4179,14 @@ fn test_submit_publish_given_a_valid_form_persists_and_queues_the_job() -> Resul
     let (_directory, mut state) = state_with_temp_settings()?;
     state.ride = loaded_ride(RidePhase::Finished)?;
     state.open_publish();
-    for (field, value) in [
-        ("wp_url_input", "https://example.test"),
-        ("wp_username_input", "organizer"),
-        ("wp_password_input", "abcd efgh"),
-    ] {
-        state
-            .dialogs
-            .set_field(field, value)
-            .map_err(|_| "the field".to_owned())?;
-    }
+    set_fields(
+        &mut state,
+        &[
+            ("wp_url_input", "https://example.test"),
+            ("wp_username_input", "organizer"),
+            ("wp_password_input", "abcd efgh"),
+        ],
+    )?;
 
     // Act
     state.submit_publish()?;
@@ -4221,16 +4237,14 @@ fn test_retry_publish_rebuilds_the_kept_form() -> Result<(), String> {
     let mut state = empty_state();
     state.ride = loaded_ride(RidePhase::Finished)?;
     state.open_publish();
-    for (field, value) in [
-        ("wp_url_input", "https://example.test"),
-        ("wp_username_input", "organizer"),
-        ("wp_password_input", "abcd efgh"),
-    ] {
-        state
-            .dialogs
-            .set_field(field, value)
-            .map_err(|_| "the field".to_owned())?;
-    }
+    set_fields(
+        &mut state,
+        &[
+            ("wp_url_input", "https://example.test"),
+            ("wp_username_input", "organizer"),
+            ("wp_password_input", "abcd efgh"),
+        ],
+    )?;
     state.submit_publish()?;
     state.pending_publish = None;
 
@@ -4413,16 +4427,14 @@ fn test_generate_sim_riders_fills_the_draft_roster() -> Result<(), String> {
     let mut state = empty_state();
     state.ride = loaded_ride(RidePhase::Draft)?;
     state.open_simulation();
-    for (field, value) in [
-        ("riders_spin", "6"),
-        ("teams_spin", "1"),
-        ("solo_spin", "2"),
-    ] {
-        state
-            .dialogs
-            .set_field(field, value)
-            .map_err(|_| "the field".to_owned())?;
-    }
+    set_fields(
+        &mut state,
+        &[
+            ("riders_spin", "6"),
+            ("teams_spin", "1"),
+            ("solo_spin", "2"),
+        ],
+    )?;
 
     // Act
     state.generate_sim_riders()?;
@@ -4507,12 +4519,7 @@ fn test_persist_sim_settings_saves_the_fields_without_a_run() -> Result<(), Stri
     // Arrange
     let (_directory, mut state) = state_with_temp_settings()?;
     state.open_simulation();
-    for (field, value) in [("riders_spin", "77"), ("laps_spin", "4")] {
-        state
-            .dialogs
-            .set_field(field, value)
-            .map_err(|_| "the field".to_owned())?;
-    }
+    set_fields(&mut state, &[("riders_spin", "77"), ("laps_spin", "4")])?;
 
     // Act
     state.persist_sim_settings();

@@ -40,7 +40,7 @@ use crate::ui::action::id::{
     MI_SHOW_TOTAL_TIMES, MI_START_RIDE, MI_TEXT_SIZE_LARGE, MI_TEXT_SIZE_MEDIUM,
     MI_TEXT_SIZE_SMALL, MI_TEXT_SIZE_TINY, MI_TIME_BOARD, MI_UNDO_CROSSING, WX_ID_ABOUT,
 };
-use crate::ui::action::spec::{ACTIONS, CommandId, NativeDialog, Target as SpecTarget};
+use crate::ui::action::spec::{ACTIONS, ActionSpec, CommandId, NativeDialog};
 use crate::ui::help::{MockBrowserLauncher, USER_GUIDE, USER_GUIDE_FILE};
 use crate::ui::presenters::console::{
     PLATE_LABEL, RECORD_LABEL, RIDE_STARTED, START_RIDE_LABEL, STOP_RIDE_LABEL,
@@ -1331,6 +1331,21 @@ fn test_the_new_ride_command_opens_the_setup_dialog() {
     );
 }
 
+/// Set the setup form's four required fields on *app*, failing on the first refusal.
+fn fill_setup(app: &mut RiverCrossingApp) {
+    for (field, value) in [
+        ("name_input", RIDE_NAME),
+        ("venue_input", "Sea to Sky Gondola"),
+        ("organizer_input", "GORBA"),
+        ("scorer_input", "K. Singh"),
+    ] {
+        app.state
+            .dialogs
+            .set_field(field, value)
+            .expect("the setup field");
+    }
+}
+
 #[test]
 fn test_the_setup_ok_persists_the_ride_and_loads_it() {
     // Arrange
@@ -1339,17 +1354,7 @@ fn test_the_setup_ok_persists_the_ride_and_loads_it() {
     app.borrow_mut().command("mi_new_ride").expect("the dialog");
     {
         let mut app = app.borrow_mut();
-        for (field, value) in [
-            ("name_input", RIDE_NAME),
-            ("venue_input", "Sea to Sky Gondola"),
-            ("organizer_input", "GORBA"),
-            ("scorer_input", "K. Singh"),
-        ] {
-            app.state
-                .dialogs
-                .set_field(field, value)
-                .expect("the setup field");
-        }
+        fill_setup(&mut app);
         app.state.submit_setup().expect("a complete setup");
         assert!(app.state.pending_create.is_some());
     }
@@ -2953,11 +2958,8 @@ fn test_an_export_picker_answer_queues_the_worker_job() -> Result<(), Box<dyn st
         .raise_export_picker(crate::ui::state::exports::ExportKind::Html);
     let mut fixture = app_fixture(&app);
 
-    // Act: the ui pass shows the picker, the logic passes queue and run the job.
-    for _ in 0..30 {
-        fixture.idle(1);
-        run_logic(&app, &fixture);
-    }
+    // Act: the ui pass shows the picker, and the bounded pump queues and runs the job.
+    pump(&app, &mut fixture, 30);
 
     // Assert
     assert!(target.exists());
@@ -3230,45 +3232,61 @@ fn sweep_state(phase: RidePhase, path: &std::path::Path) -> Result<AppState, Str
     Ok(state)
 }
 
-#[test]
-fn test_every_action_is_drivable_or_refused_in_every_ride_state() {
-    // Arrange
-    let directory = tempfile::tempdir().expect("a temporary directory");
-    let phases = [
-        RidePhase::None,
-        RidePhase::Draft,
-        RidePhase::Running,
-        RidePhase::RunningStopped,
-        RidePhase::Finished,
-        RidePhase::Reopened,
-    ];
+/// Every ride phase, in the order the sweep visits them.
+const PHASES: [RidePhase; 6] = [
+    RidePhase::None,
+    RidePhase::Draft,
+    RidePhase::Running,
+    RidePhase::RunningStopped,
+    RidePhase::Finished,
+    RidePhase::Reopened,
+];
 
-    // Act and assert: one fresh state per action, so no action sees another's side effect.
-    for (index, phase) in phases.into_iter().enumerate() {
-        let path = directory.path().join(format!("sweep-{index}.db"));
-        for row in ACTIONS {
-            let mut state = sweep_state(phase, &path)
-                .unwrap_or_else(|error| panic!("{phase:?} fixture: {error}"));
-            let expected = enabled(row.id, &state.gate());
-            let result = state.act(row.id);
-            if expected {
-                assert!(
-                    result.is_ok(),
-                    "action {} ({}) is enabled in {phase:?} but returned {result:?}",
-                    row.id.as_str(),
-                    row.label
-                );
-            } else {
-                assert_eq!(
-                    result,
-                    Err(DispatchError::Disabled(row.id)),
-                    "action {} ({}) is disabled in {phase:?}",
-                    row.id.as_str(),
-                    row.label
-                );
-            }
+/// Return the first action whose dispatch disagrees with its gate in *phase*, or `None`.
+fn first_action_mismatch(phase: RidePhase, path: &Path) -> Option<String> {
+    for row in ACTIONS {
+        // One fresh state per action, so no action sees another's side effect.
+        let mut state = match sweep_state(phase, path) {
+            Ok(state) => state,
+            Err(error) => return Some(format!("{phase:?} fixture: {error}")),
+        };
+        let expected = enabled(row.id, &state.gate());
+        let result = state.act(row.id);
+        if expected && result.is_err() {
+            return Some(format!(
+                "action {} ({}) is enabled in {phase:?} but returned {result:?}",
+                row.id.as_str(),
+                row.label
+            ));
+        }
+        if !expected && result != Err(DispatchError::Disabled(row.id)) {
+            return Some(format!(
+                "action {} ({}) is disabled in {phase:?} but returned {result:?}",
+                row.id.as_str(),
+                row.label
+            ));
         }
     }
+    None
+}
+
+#[rstest]
+#[case::no_ride(RidePhase::None)]
+#[case::draft(RidePhase::Draft)]
+#[case::running(RidePhase::Running)]
+#[case::running_stopped(RidePhase::RunningStopped)]
+#[case::finished(RidePhase::Finished)]
+#[case::reopened(RidePhase::Reopened)]
+fn test_every_action_is_drivable_or_refused_in_a_ride_state(#[case] phase: RidePhase) {
+    // Arrange
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let path = directory.path().join("sweep.db");
+
+    // Act
+    let mismatch = first_action_mismatch(phase, &path);
+
+    // Assert
+    assert_eq!(mismatch, None);
 }
 
 // --------------------------------------------------- the simulator dialog
@@ -3442,47 +3460,62 @@ fn assert_window_row_landed(window: &str, state: &AppState) {
     }
 }
 
-#[test]
-fn test_every_window_target_opens_a_dialog_in_a_state_that_enables_it() -> Result<(), String> {
-    // Arrange
-    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
-    let phases = [
-        RidePhase::None,
-        RidePhase::Draft,
-        RidePhase::Running,
-        RidePhase::RunningStopped,
-        RidePhase::Finished,
-        RidePhase::Reopened,
-    ];
-
-    // Act and assert: each window row is dispatched in the first state its gate allows, so a
-    // row whose arm opens nothing is caught here rather than by an operator mid-ride.
-    for (index, row) in ACTIONS.iter().enumerate() {
-        let SpecTarget::Window(window) = row.target else {
-            continue;
-        };
-        let path = directory.path().join(format!("window-{index}.db"));
-        let mut state = phases
-            .iter()
-            .copied()
-            .map(|phase| {
-                sweep_state(phase, &path)
-                    .unwrap_or_else(|error| panic!("{phase:?} fixture: {error}"))
-            })
-            .find(|state| enabled(row.id, &state.gate()))
-            .ok_or_else(|| format!("{} is enabled in no ride state", row.id.as_str()))?;
-        let result = state.act(row.id);
-
-        // Assert
-        assert_eq!(
-            result,
-            Ok(Effect::OpenWindow(window)),
-            "{} ({}) did not open {window}",
-            row.id.as_str(),
-            row.label
-        );
-        assert_window_row_landed(window, &state);
+/// Return a fresh state in the first ride phase that enables *row*, or the reason none does.
+fn first_enabled_state(root: &Path, row: &ActionSpec) -> Result<AppState, String> {
+    for phase in PHASES {
+        let path = root.join(format!("{}.db", row.id.as_str()));
+        let state = sweep_state(phase, &path)?;
+        if enabled(row.id, &state.gate()) {
+            return Ok(state);
+        }
     }
+    Err(format!("{} is enabled in no ride state", row.id.as_str()))
+}
+
+#[rstest]
+#[case::ride_library("mi_open_library", "ride_library_dlg")]
+#[case::import_csv("mi_import_csv", "csv_preview_dlg")]
+#[case::simulation("mi_simulation", "simulation_dlg")]
+#[case::settings("wxID_PREFERENCES", "settings_dlg")]
+#[case::ride_setup("mi_new_ride", "ride_setup_dlg")]
+#[case::set_start("mi_set_start_time", "set_start_dlg")]
+#[case::audit("mi_audit_trail", "audit_dlg")]
+#[case::rider_editor("mi_rider_editor", "rider_editor_dlg")]
+#[case::team_editor("mi_team_editor", "team_editor_dlg")]
+#[case::rider_issues("mi_check_rider_issues", "rider_issues_dlg")]
+#[case::dnf_confirm("mi_mark_dnf", "dnf_confirm_dlg")]
+#[case::edit_crossing("mi_add_crossing_at", "edit_crossing_dlg")]
+#[case::manual_deal("mi_deal_manual", "manual_deal_dlg")]
+#[case::results("mi_standings", "results_dlg")]
+#[case::publish_wordpress("mi_publish_wordpress", "publish_wordpress_dlg")]
+#[case::shortcuts("mi_shortcuts", "shortcuts_dlg")]
+#[case::selftest("mi_selftest", "selftest_dlg")]
+#[case::about("wxID_ABOUT", "about_dlg")]
+fn test_a_window_target_opens_its_dialog_in_a_state_that_enables_it(
+    #[case] action: &str,
+    #[case] window: &'static str,
+) -> Result<(), String> {
+    // Arrange: each window row is dispatched in the first state its gate allows, so a row whose
+    // arm opens nothing is caught here rather than by an operator mid-ride.
+    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let row = ACTIONS
+        .iter()
+        .find(|row| row.id.as_str() == action)
+        .ok_or_else(|| format!("{action} names no action"))?;
+    let mut state = first_enabled_state(directory.path(), row)?;
+
+    // Act
+    let result = state.act(row.id);
+
+    // Assert
+    assert_eq!(
+        result,
+        Ok(Effect::OpenWindow(window)),
+        "{} ({}) did not open {window}",
+        row.id.as_str(),
+        row.label
+    );
+    assert_window_row_landed(window, &state);
     Ok(())
 }
 

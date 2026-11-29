@@ -424,19 +424,24 @@ fn test_every_action_maps_to_one_of_the_seven_sections() {
     );
 }
 
+/// Return *ordered* with each run of one section collapsed to its first entry.
+fn section_runs(ordered: &[MenuSection]) -> Vec<MenuSection> {
+    let mut runs: Vec<MenuSection> = Vec::new();
+    for section in ordered {
+        if runs.last() != Some(section) {
+            runs.push(*section);
+        }
+    }
+    runs
+}
+
 #[test]
 fn test_the_menu_sections_follow_table_order() {
     // Act
     let ordered: Vec<MenuSection> = ACTIONS.iter().map(|row| super::section(row.id)).collect();
 
     // Assert: a section's rows are contiguous, in the §15 menu order.
-    let mut runs: Vec<MenuSection> = Vec::new();
-    for section in ordered {
-        if runs.last() != Some(&section) {
-            runs.push(section);
-        }
-    }
-    assert_eq!(runs, MenuSection::ALL.to_vec());
+    assert_eq!(section_runs(&ordered), MenuSection::ALL.to_vec());
 }
 
 #[rstest]

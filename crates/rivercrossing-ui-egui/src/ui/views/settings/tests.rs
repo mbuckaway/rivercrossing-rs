@@ -11,7 +11,7 @@ use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::runtime::access::Role;
 use craft::ui::testing::Fixture;
 
-use super::{AVG_SPEED_WIDTH, body};
+use super::body;
 use crate::ui::state::AppState;
 use crate::ui::views::dialogs::{self, show};
 
@@ -68,14 +68,29 @@ fn test_settings_body_draws_no_section_heading() {
 }
 
 #[test]
-fn test_settings_avg_speed_given_its_field_takes_the_designs_narrow_width() {
-    // Arrange: the mockup caps the average-speed field at 220 points.
+fn test_settings_avg_speed_given_its_field_stays_in_the_designs_narrow_cell() {
+    // Arrange: the mockup caps the average-speed field's cell at 220 points.
+    let state = settings_state();
+    let fixture = body_fixture(&state);
 
     // Act
-    let width = AVG_SPEED_WIDTH;
+    let spinner = fixture
+        .by_role(Role::SPIN_BUTTON)
+        .first()
+        .copied()
+        .expect("the average-speed spin shows");
 
-    // Assert
-    assert_eq!(width.to_bits(), 220.0_f32.to_bits());
+    // Assert: the rendered field, not a mirror of its constant, stays inside the 220-point cell
+    // the design gives it. Craft content-sizes the leaf, so it is never wider than the cell.
+    assert_eq!(
+        fixture.tree().name_of(spinner.node),
+        Some("Avg Lap Time (kmh)")
+    );
+    assert!(
+        spinner.rect.width() > 0.0 && spinner.rect.width() <= 220.0,
+        "the average-speed spin stays inside its 220-point cell: {:?}",
+        spinner.rect
+    );
 }
 
 #[test]

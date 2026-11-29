@@ -97,8 +97,10 @@ def seed_settings(home: Path, theme: str | None) -> None:
     (directory / "settings.json").write_text(json.dumps({"appearance": theme}) + "\n")
 
 
-def launch(binary: Path, workspace: Path, home: Path) -> tuple[subprocess.Popen, str, int]:
-    """Start the app against a clean per-run config dir; return its process, host and port."""
+def launch(
+    binary: Path, workspace: Path, home: Path
+) -> tuple[subprocess.Popen, str, int, str]:
+    """Start the app against a clean per-run config dir; return its process, host, port and token."""
     token = secrets.token_hex(32)
     # HOME plus the XDG dirs keep every per-user path inside the run's home on Linux too,
     # so a capture can never read or write the operator's real settings or database.
@@ -125,7 +127,7 @@ def launch(binary: Path, workspace: Path, home: Path) -> tuple[subprocess.Popen,
             continue
         match = LISTEN.search(line)
         if match:
-            return process, match.group(1), int(match.group(2))
+            return process, match.group(1), int(match.group(2)), token
     process.kill()
     raise RuntimeError("the control server never announced its port")
 
@@ -304,9 +306,9 @@ def run_one(
     """Launch the app for one recipe against *home* and return the captured files."""
     seed_settings(home, theme)
     out = arguments.out / theme if theme else arguments.out
-    process, host, port = launch(arguments.binary, arguments.workspace, home)
+    process, host, port, token = launch(arguments.binary, arguments.workspace, home)
     try:
-        channel = Channel(host, port, token=process.args[-1])
+        channel = Channel(host, port, token=token)
         try:
             files = run_recipe(channel, arguments.workspace, recipe, out)
             try:
