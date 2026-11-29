@@ -18,9 +18,9 @@ use craft::ui::testing::focus::AccessActionKind;
 use rstest::rstest;
 
 use super::{
-    Activation, CONTROL_SIZING, SMALL_BUTTON_HEIGHT, SmallState, activation, button_label,
-    button_role, decimal_value, dialog_title, field_caption, message_body, message_spans,
-    radio_group, select_value, show, small_button, small_look, split, tier, triple,
+    Activation, CONTROL_SIZING, DEFAULT, NARROW, SMALL_BUTTON_HEIGHT, SmallState, WIDE, activation,
+    button_label, button_role, decimal_value, dialog_title, field_caption, message_body,
+    message_spans, radio_group, select_value, show, small_button, small_look, split, tier, triple,
 };
 use crate::ui::dialogs::spec::{Button, DialogSpec, spec};
 use crate::ui::state::AppState;
@@ -218,7 +218,7 @@ fn test_tier_given_a_narrow_dialog_returns_440() {
     let id = "about_dlg";
 
     // Act
-    let width = tier(id);
+    let width = tier(dialog(id));
 
     // Assert
     assert_eq!(width, 440.0);
@@ -230,7 +230,7 @@ fn test_tier_given_a_default_dialog_returns_760() {
     let id = "settings_dlg";
 
     // Act
-    let width = tier(id);
+    let width = tier(dialog(id));
 
     // Assert
     assert_eq!(width, 760.0);
@@ -242,22 +242,60 @@ fn test_tier_given_a_wide_dialog_returns_980() {
     let id = "rider_editor_dlg";
 
     // Act
-    let width = tier(id);
+    let width = tier(dialog(id));
 
     // Assert
     assert_eq!(width, 980.0);
 }
 
 #[test]
-fn test_tier_given_an_unknown_id_returns_the_default_tier() {
-    // Arrange: an id outside the frozen contract asks for no special width.
-    let id = "not_a_dialog";
+fn test_tier_given_a_spec_outside_the_lists_returns_the_default_tier() {
+    // Arrange: a spec that names no tier.
+    let spec = DialogSpec {
+        id: "not_a_dialog",
+        title: "Not A Dialog",
+        default: Button::Ok,
+        cancel: Button::Cancel,
+        destructive: false,
+        first_field: None,
+        buttons: &[],
+    };
 
     // Act
-    let width = tier(id);
+    let width = tier(&spec);
 
     // Assert
     assert_eq!(width, 760.0);
+}
+
+/// Return the ids of the dialogs that name a number of tiers other than exactly one.
+///
+/// A new dialog that names none silently takes the default; one that names two is ambiguous.
+fn dialogs_off_a_tier() -> Vec<&'static str> {
+    crate::ui::dialogs::spec::DIALOGS
+        .iter()
+        .filter(|dialog| {
+            [
+                NARROW.contains(&dialog.id),
+                DEFAULT.contains(&dialog.id),
+                WIDE.contains(&dialog.id),
+            ]
+            .iter()
+            .filter(|named| **named)
+            .count()
+                != 1
+        })
+        .map(|dialog| dialog.id)
+        .collect()
+}
+
+#[test]
+fn test_tier_covers_every_dialog_exactly_once() {
+    // Act
+    let off = dialogs_off_a_tier();
+
+    // Assert: every dialog in the registry names exactly one tier.
+    assert_eq!(off.len(), 0, "dialogs with no tier or two: {off:?}");
 }
 
 #[test]
@@ -483,7 +521,7 @@ fn test_tier_given_the_shortcuts_dialog_returns_760() {
     let id = "shortcuts_dlg";
 
     // Act
-    let width = tier(id);
+    let width = tier(dialog(id));
 
     // Assert
     assert_eq!(width, 760.0);
@@ -495,7 +533,7 @@ fn test_tier_given_the_publish_dialog_returns_760() {
     let id = "publish_wordpress_dlg";
 
     // Act
-    let width = tier(id);
+    let width = tier(dialog(id));
 
     // Assert
     assert_eq!(width, 760.0);
@@ -737,7 +775,7 @@ fn test_message_body_given_a_ride_name_paints_it() {
     let mut fixture = Fixture::new(|ui| {
         message_body(
             ui,
-            Some("\"GORBA EPIC 2026\" is still running.".to_owned()),
+            Some("\"GORBA EPIC 2026\" is still running."),
             Some("GORBA EPIC 2026"),
         );
     });
@@ -1172,7 +1210,7 @@ fn test_show_given_a_frozen_dialog_renders_its_mockup_tier(#[case] id: &'static 
     let width = rendered_dialog_width(&fixture, id);
 
     // Assert: the rendered dialog matches the mockup's tier within four points.
-    let expected = tier(id);
+    let expected = tier(dialog(id));
     assert!(
         (width - expected).abs() <= 4.0,
         "{id} renders {width:.1} not {expected:.0}"

@@ -6,11 +6,10 @@ use craft::egui::Ui;
 use craft::ui::contract::{Bind, Show as _};
 use craft::ui::text::TextField;
 
-use super::dialogs::{
-    ACTION, ENTRY, REASON, TIME, TableData, TableRow, fit_columns, select_value, table,
-};
+use super::dialogs::{ACTION, ENTRY, REASON, TIME, TableData, TableRow, select_value, table};
 use crate::ui::presenters::audit;
 use crate::ui::state::AppState;
+use crate::ui::table_fit::FitColumn;
 
 /// The audit rows' visible height before the table scrolls.
 const VISIBLE_ROWS: u16 = 8;
@@ -32,12 +31,12 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
         }
     });
     let data = TableData {
-        fit: fit_columns(&[
-            (TIME, "When", 90.0, 0.0),
-            (ACTION, "Action", 180.0, 0.0),
-            (ENTRY, "Entry", 120.0, 0.0),
-            (REASON, "Reason", 330.0, 1.0),
-        ]),
+        fit: vec![
+            FitColumn::new(TIME, "When", 90.0),
+            FitColumn::new(ACTION, "Action", 180.0),
+            FitColumn::new(ENTRY, "Entry", 120.0),
+            FitColumn::new(REASON, "Reason", 330.0).weight(1.0),
+        ],
         rows: state
             .filtered_audit()
             .iter()

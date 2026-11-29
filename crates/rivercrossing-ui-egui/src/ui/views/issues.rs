@@ -13,8 +13,9 @@ use craft::ui::buttons::Button;
 use craft::ui::contract::{Props as _, Show as _};
 use craft::ui::display::Text;
 
-use super::dialogs::{ISSUE, NAME, PLATE, TableData, TableRow, fit_columns, notice, table};
+use super::dialogs::{ISSUE, NAME, PLATE, TableData, TableRow, notice, table};
 use crate::ui::state::AppState;
+use crate::ui::table_fit::FitColumn;
 
 /// The issue rows' visible height before the table scrolls.
 const VISIBLE_ROWS: u16 = 6;
@@ -104,11 +105,11 @@ fn issue_rows(state: &AppState) -> TableData {
         })
         .collect();
     TableData {
-        fit: fit_columns(&[
-            (PLATE, "Plate", 120.0, 0.0),
-            (NAME, "Name", 120.0, 0.0),
-            (ISSUE, "Issue", 120.0, 1.0),
-        ]),
+        fit: vec![
+            FitColumn::new(PLATE, "Plate", 120.0),
+            FitColumn::new(NAME, "Name", 120.0),
+            FitColumn::new(ISSUE, "Issue", 120.0).weight(1.0),
+        ],
         rows,
     }
 }

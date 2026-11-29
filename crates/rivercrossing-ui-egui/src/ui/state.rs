@@ -29,13 +29,13 @@ use crate::ui::dialogs::{
     self,
     stack::{DialogError, DialogStack},
 };
+use crate::ui::layout::DEFAULT_SASH;
 use crate::ui::presenters::{
     audit, console, corrections, library, publish_wordpress, quit_resume, rider_issues, riders,
     selftest, settings_form, setup, teams,
 };
 use crate::ui::sound::Cue;
 use crate::ui::table_fit::{Widths, clamped};
-use crate::ui::views::console::{DEFAULT_SASH, FEED_MIN};
 use crate::ui::worker::StoreCommand;
 
 #[cfg(test)]
@@ -620,11 +620,6 @@ impl AppState {
             .entry(table)
             .or_default()
             .insert(key, clamped(width, min));
-    }
-
-    /// Store the main splitter's sash, floored at the crossings feed's minimum width.
-    pub(crate) fn set_dock_sash(&mut self, value: f32) {
-        self.dock_sash = value.max(FEED_MIN);
     }
 
     /// Return the main splitter's sash rounded to whole points, for the settings file.
@@ -2999,11 +2994,11 @@ impl AppState {
             }
             "publish_running_dlg" => {
                 let url = if self.settings.wp_url.is_empty() {
-                    "https://example.test".to_owned()
+                    "https://example.test"
                 } else {
-                    self.settings.wp_url.clone()
+                    self.settings.wp_url.as_str()
                 };
-                format!("Publishing to {url}…").clone_into(&mut self.publish_status);
+                self.publish_status = format!("Publishing to {url}…");
                 self.dialogs
                     .open("publish_running_dlg", None)
                     .map_err(|_| "the publish progress window refuses to open".to_owned())?;

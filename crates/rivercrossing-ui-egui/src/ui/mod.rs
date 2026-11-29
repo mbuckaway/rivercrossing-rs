@@ -9,6 +9,7 @@ pub mod automation;
 pub(crate) mod dialogs;
 pub(crate) mod help;
 pub(crate) mod ids;
+pub(crate) mod layout;
 pub(crate) mod logging;
 pub(crate) mod logo;
 #[cfg(target_os = "macos")]

@@ -13,13 +13,14 @@ use craft::ui::list::RowEvent;
 use craft::ui::testing::Fixture;
 
 use super::{
-    FitColumn, Widths, clamped, fitted_specs, fitted_widths, label_min, store_resizes, title_min,
+    FitColumn, FitRequest, Resizes, Widths, clamped, fitted_specs, fitted_widths, label_min,
+    store_resizes, title_min,
 };
 use crate::ui::state::AppState;
 
 /// Return a plain column with *key* as its header.
 fn column(key: &'static str, default: f32, weight: f32) -> FitColumn {
-    FitColumn::new(ColumnKey::new(key), key, default, weight)
+    FitColumn::new(ColumnKey::new(key), key, default).weight(weight)
 }
 
 /// Return the column minimums from *pairs*.
@@ -75,7 +76,12 @@ fn test_fitted_widths_given_no_stored_uses_the_default_and_its_floor() {
     let mins = mins(&[("a", 60.0), ("b", 80.0)]);
 
     // Act
-    let widths = fitted_widths(1000.0, &columns, &Widths::new(), &mins);
+    let widths = fitted_widths(&FitRequest {
+        room: 1000.0,
+        columns: &columns,
+        stored: None,
+        mins: &mins,
+    });
 
     // Assert
     assert_eq!(widths, vec![100.0, 80.0]);
@@ -88,7 +94,12 @@ fn test_fitted_widths_given_no_elastic_column_leaves_positive_slack_unused() {
     let mins = mins(&[("a", 0.0), ("b", 0.0)]);
 
     // Act
-    let widths = fitted_widths(500.0, &columns, &Widths::new(), &mins);
+    let widths = fitted_widths(&FitRequest {
+        room: 500.0,
+        columns: &columns,
+        stored: None,
+        mins: &mins,
+    });
 
     // Assert
     assert_eq!(widths, vec![100.0, 100.0]);
@@ -101,7 +112,12 @@ fn test_fitted_widths_given_positive_slack_shares_it_by_weight() {
     let mins = mins(&[("a", 0.0), ("b", 0.0)]);
 
     // Act
-    let widths = fitted_widths(600.0, &columns, &Widths::new(), &mins);
+    let widths = fitted_widths(&FitRequest {
+        room: 600.0,
+        columns: &columns,
+        stored: None,
+        mins: &mins,
+    });
 
     // Assert
     assert_eq!(widths, vec![200.0, 400.0]);
@@ -114,7 +130,12 @@ fn test_fitted_widths_given_a_stored_width_keeps_it_and_gives_it_no_slack() {
     let mins = mins(&[("a", 0.0), ("b", 0.0)]);
 
     // Act
-    let widths = fitted_widths(600.0, &columns, &stored(&[("a", 300.0)]), &mins);
+    let widths = fitted_widths(&FitRequest {
+        room: 600.0,
+        columns: &columns,
+        stored: Some(&stored(&[("a", 300.0)])),
+        mins: &mins,
+    });
 
     // Assert
     assert_eq!(widths, vec![300.0, 300.0]);
@@ -127,7 +148,12 @@ fn test_fitted_widths_given_a_stored_width_below_its_min_clamps_it_up() {
     let mins = mins(&[("a", 80.0)]);
 
     // Act
-    let widths = fitted_widths(1000.0, &columns, &stored(&[("a", 30.0)]), &mins);
+    let widths = fitted_widths(&FitRequest {
+        room: 1000.0,
+        columns: &columns,
+        stored: Some(&stored(&[("a", 30.0)])),
+        mins: &mins,
+    });
 
     // Assert
     assert_eq!(widths, vec![80.0]);
@@ -140,12 +166,12 @@ fn test_fitted_widths_given_every_elastic_column_stored_shares_the_slack_equally
     let mins = mins(&[("a", 0.0), ("b", 0.0)]);
 
     // Act
-    let widths = fitted_widths(
-        400.0,
-        &columns,
-        &stored(&[("a", 100.0), ("b", 100.0)]),
-        &mins,
-    );
+    let widths = fitted_widths(&FitRequest {
+        room: 400.0,
+        columns: &columns,
+        stored: Some(&stored(&[("a", 100.0), ("b", 100.0)])),
+        mins: &mins,
+    });
 
     // Assert
     assert_eq!(widths, vec![200.0, 200.0]);
@@ -158,7 +184,12 @@ fn test_fitted_widths_given_negative_slack_shrinks_only_the_unstored_elastic_col
     let mins = mins(&[("a", 100.0), ("b", 100.0)]);
 
     // Act
-    let widths = fitted_widths(250.0, &columns, &Widths::new(), &mins);
+    let widths = fitted_widths(&FitRequest {
+        room: 250.0,
+        columns: &columns,
+        stored: None,
+        mins: &mins,
+    });
 
     // Assert
     assert_eq!(widths, vec![150.0, 100.0]);
@@ -171,7 +202,12 @@ fn test_fitted_widths_given_negative_slack_leaves_the_stored_elastic_column_alon
     let mins = mins(&[("a", 100.0), ("b", 100.0)]);
 
     // Act
-    let widths = fitted_widths(300.0, &columns, &stored(&[("a", 200.0)]), &mins);
+    let widths = fitted_widths(&FitRequest {
+        room: 300.0,
+        columns: &columns,
+        stored: Some(&stored(&[("a", 200.0)])),
+        mins: &mins,
+    });
 
     // Assert: the stored column keeps 200 and the free column stops at its min of 100.
     assert_eq!(widths, vec![200.0, 100.0]);
@@ -184,7 +220,12 @@ fn test_fitted_widths_given_negative_slack_past_every_floor_returns_the_mins() {
     let mins = mins(&[("a", 100.0), ("b", 100.0)]);
 
     // Act
-    let widths = fitted_widths(150.0, &columns, &Widths::new(), &mins);
+    let widths = fitted_widths(&FitRequest {
+        room: 150.0,
+        columns: &columns,
+        stored: None,
+        mins: &mins,
+    });
 
     // Assert
     assert_eq!(widths, vec![100.0, 100.0]);
@@ -220,9 +261,11 @@ fn test_fitted_specs_marks_every_column_resizable_and_fixed() {
     let mut fixture = Fixture::new(move |ui| {
         let columns = [
             column("a", 100.0, 0.0),
-            FitColumn::new(ColumnKey::new("b"), "b", 80.0, 1.0).numeric(),
+            FitColumn::new(ColumnKey::new("b"), "b", 80.0)
+                .weight(1.0)
+                .numeric(),
         ];
-        let (specs, _) = fitted_specs(ui, 400.0, &columns, &Widths::new());
+        let (specs, _) = fitted_specs(ui, &columns, None);
         *sink.borrow_mut() = specs;
     });
     fixture.room(Vec2::new(400.0, 200.0));
@@ -257,9 +300,11 @@ fn test_store_resizes_given_a_resized_event_stores_the_clamped_width() {
     // Act
     store_resizes(
         &mut state,
-        "audit_list",
-        &events,
-        &[(ColumnKey::new("when"), 90.0)],
+        &Resizes {
+            table: "audit_list",
+            mins: &[(ColumnKey::new("when"), 90.0)],
+            events: &events,
+        },
     );
 
     // Assert
@@ -280,11 +325,13 @@ fn test_store_resizes_given_no_column_event_stores_nothing() {
     // Act
     store_resizes(
         &mut state,
-        "audit_list",
-        &events,
-        &[(ColumnKey::new("when"), 90.0)],
+        &Resizes {
+            table: "audit_list",
+            mins: &[(ColumnKey::new("when"), 90.0)],
+            events: &events,
+        },
     );
 
     // Assert
-    assert!(state.column_widths.is_empty());
+    assert_eq!(state.column_widths.len(), 0);
 }

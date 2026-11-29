@@ -15,10 +15,11 @@ use craft::ui::contract::{Props as _, Show as _};
 use craft::ui::display::{Badge, Shade, Text};
 
 use super::dialogs::{
-    COUNT, NAME, TableData, TableRow, field_caption, fit_columns, notice, small_button, split,
-    stack_flag, stack_text_field_filled, stack_text_field_lines_filled, table, value,
+    COUNT, NAME, TableData, TableRow, field_caption, notice, small_button, split, stack_flag,
+    stack_text_field_filled, stack_text_field_lines_filled, table, value,
 };
 use crate::ui::state::AppState;
+use crate::ui::table_fit::FitColumn;
 
 #[cfg(test)]
 mod tests;
@@ -94,7 +95,10 @@ fn team_rows(state: &AppState) -> TableData {
         })
         .collect();
     TableData {
-        fit: fit_columns(&[(NAME, "Team", 160.0, 1.0), (COUNT, "Riders", 80.0, 0.0)]),
+        fit: vec![
+            FitColumn::new(NAME, "Team", 160.0).weight(1.0),
+            FitColumn::new(COUNT, "Riders", 80.0),
+        ],
         rows,
     }
 }
@@ -164,7 +168,7 @@ fn record_panel(ui: &mut Ui, state: &mut AppState) {
         })
         .collect();
     let data = TableData {
-        fit: fit_columns(&[(NAME, "Members", 120.0, 1.0)]),
+        fit: vec![FitColumn::new(NAME, "Members", 120.0).weight(1.0)],
         rows,
     };
     let _ = table(

@@ -82,8 +82,8 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
 fn conflict_table(conflicts: &[CsvConflict]) -> TableData {
     TableData {
         fit: vec![
-            FitColumn::new(ROW, "Row", ROW_WIDTH, 0.0).numeric(),
-            FitColumn::new(PROBLEM, "Problem", 240.0, 1.0),
+            FitColumn::new(ROW, "Row", ROW_WIDTH).numeric(),
+            FitColumn::new(PROBLEM, "Problem", 240.0).weight(1.0),
         ],
         rows: conflicts
             .iter()

@@ -19,7 +19,7 @@ pub(crate) const REPORT_HEIGHT: f32 = 280.0;
 
 /// Show the self-test lines in a bounded panel that scrolls.
 pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
-    let lines = state.selftest_lines.clone();
+    let lines = &state.selftest_lines;
     let _ = Stack::new()
         .id_salt("selftest_panel")
         .pad(Pad::Regular)
@@ -29,7 +29,7 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
         .surface(SurfaceKind::Panel)
         .show(ui, |ui, _| {
             ui.push_id("selftest_output", |ui| {
-                for line in &lines {
+                for line in lines {
                     let _ = Text::new(line.clone()).role(TypeRole::Mono).show(ui);
                 }
             });

@@ -6,11 +6,10 @@ use craft::egui::Ui;
 use craft::ui::buttons::Link;
 use craft::ui::contract::Show as _;
 
-use super::dialogs::{
-    NAME, SHORTCUT, TableData, TableRow, field_caption, fit_columns, table, value,
-};
+use super::dialogs::{NAME, SHORTCUT, TableData, TableRow, field_caption, table, value};
 use crate::ui::action::spec::{ACTIONS, command_text};
 use crate::ui::state::AppState;
+use crate::ui::table_fit::FitColumn;
 
 #[cfg(test)]
 mod tests;
@@ -85,10 +84,10 @@ fn shortcut_table() -> TableData {
         .collect();
     rows.extend(non_menu_shortcuts());
     TableData {
-        fit: fit_columns(&[
-            (NAME, "Command", 200.0, 1.0),
-            (SHORTCUT, "Shortcut", 120.0, 0.0),
-        ]),
+        fit: vec![
+            FitColumn::new(NAME, "Command", 200.0).weight(1.0),
+            FitColumn::new(SHORTCUT, "Shortcut", 120.0),
+        ],
         rows,
     }
 }

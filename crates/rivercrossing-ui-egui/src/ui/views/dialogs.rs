@@ -47,7 +47,7 @@ use super::{
 use crate::ui::dialogs::spec::{self, Button, DialogSpec};
 use crate::ui::dialogs::stack::{self, Key};
 use crate::ui::state::{AppState, NativeTask};
-use crate::ui::table_fit::{FitColumn, fitted_specs, store_resizes};
+use crate::ui::table_fit::{FitColumn, TableFit, fitted_table};
 
 #[cfg(test)]
 mod tests;
@@ -79,6 +79,23 @@ const WIDE: [&str; 8] = [
     "results_dlg",
     "ride_library_dlg",
     "audit_dlg",
+];
+
+/// The dialogs the mockups draw at the default tier (`.dialog`). It exists so
+/// `test_tier_covers_every_dialog_exactly_once` fails when a new dialog names none of the tiers,
+/// rather than letting it silently take the default.
+#[cfg(test)]
+const DEFAULT: [&str; 10] = [
+    "shortcuts_dlg",
+    "add_rider_dlg",
+    "add_team_dlg",
+    "edit_crossing_dlg",
+    "settings_dlg",
+    "selftest_dlg",
+    "crossing_detail_dlg",
+    "publish_wordpress_dlg",
+    "simulation_dlg",
+    "feature_unavailable_dlg",
 ];
 
 /// The dialog tiers in points: `.dialog.narrow`, `.dialog` and `.dialog.wide`.
@@ -156,7 +173,7 @@ pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
                     // so a tall dialog scrolls.
                     overlay
                         .fit(OverlayFit::ContentCapped(ViewportShare::new(0.96, 0.9)))
-                        .min_width(MinWidth::Points(tier(spec.id)))
+                        .min_width(MinWidth::Points(tier(spec)))
                 })
                 .buttons(footer_buttons(state, spec))
                 .close_on_enter(true)
@@ -164,7 +181,7 @@ pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
                 .show(ui, |ui, _| {
                     // The body pins the content to the tier, so a fill-width child cannot
                     // stretch the dialog past it.
-                    ui.set_width(body_min_width(ui, spec.id));
+                    ui.set_width(body_min_width(ui, spec));
                     body(ui, state, spec.id);
                 });
             shown.output
@@ -254,25 +271,29 @@ fn is_danger(button: Button) -> bool {
     )
 }
 
-/// Return the mockup width tier of dialog *id*; an id outside the contract takes the default.
-pub(crate) fn tier(id: &str) -> f32 {
-    if NARROW.contains(&id) {
+/// Return the mockup width tier of *spec*; a spec in neither the narrow nor the wide list takes the
+/// default.
+pub(crate) fn tier(spec: &DialogSpec) -> f32 {
+    if NARROW.contains(&spec.id) {
         return TIER_NARROW;
     }
-    if WIDE.contains(&id) {
+    if WIDE.contains(&spec.id) {
         return TIER_WIDE;
     }
     TIER_DEFAULT
 }
 
-/// Return the body width for dialog *id*: the content width that pins the frame to its tier.
+/// The dialog frame's 1 pt border on each side, in points.
+const FRAME_BORDER: f32 = 2.0;
+
+/// Return the body width for *spec*: the content width that pins the frame to its tier.
 ///
 /// The overlay floor asks the layer for the same width; the body carries it, because the pinned
 /// craft build caps a floating dialog at 80% of the room, and the frame still adds the regular pad
 /// on both sides plus a one-point border.
-fn body_min_width(ui: &Ui, id: &str) -> f32 {
+fn body_min_width(ui: &Ui, spec: &DialogSpec) -> f32 {
     let pad = Env::of(ui).tokens.space.pad.regular;
-    (tier(id) - 2.0 * pad - 2.0).max(0.0)
+    (tier(spec) - 2.0 * pad - FRAME_BORDER).max(0.0)
 }
 
 /// Return the footer buttons: the frozen labels, roles and enabled states.
@@ -337,16 +358,22 @@ fn notice_body(ui: &mut Ui, state: &mut AppState, id: &str) {
     match id {
         "delete_ride_dlg" => library::delete_body(ui, state),
         "resume_dlg" => {
-            let (message, name) = (state.launch_message.clone(), state.launch_ride_name.clone());
-            message_body(ui, message, name.as_deref());
+            message_body(
+                ui,
+                state.launch_message.as_deref(),
+                state.launch_ride_name.as_deref(),
+            );
         }
         "exit_running_dlg" => {
-            let (message, name) = (state.quit_message.clone(), state.quit_ride_name.clone());
-            message_body(ui, message, name.as_deref());
+            message_body(
+                ui,
+                state.quit_message.as_deref(),
+                state.quit_ride_name.as_deref(),
+            );
         }
         "start_blocked_dlg" => blocked_body(ui, state),
         "feature_unavailable_dlg" => {
-            message_body(ui, state.unavailable_message.clone(), None);
+            message_body(ui, state.unavailable_message.as_deref(), None);
         }
         "settings_dlg" => settings::body(ui, state),
         "about_dlg" => system::about(ui),
@@ -357,10 +384,10 @@ fn notice_body(ui: &mut Ui, state: &mut AppState, id: &str) {
 }
 
 /// Show a dialog's message line, with the ride name emphasised.
-fn message_body(ui: &mut Ui, message: Option<String>, name: Option<&str>) {
+fn message_body(ui: &mut Ui, message: Option<&str>, name: Option<&str>) {
     let shown = message.unwrap_or_default();
     ui.push_id("message_lbl", |ui| {
-        let _ = Text::styled(message_spans(&shown, name)).show(ui);
+        let _ = Text::styled(message_spans(shown, name)).show(ui);
     });
 }
 
@@ -756,28 +783,14 @@ pub(crate) fn stack_text_field(
     id: &'static str,
     label: &'static str,
 ) {
-    stack_text_field_lines(ui, state, id, label, 1);
-}
-
-/// Show one text field of *lines* rows bound to a dialog's frozen field id.
-///
-/// Above one row the field wraps and takes the design's textarea height
-/// (`design/mockups/index.html`, `#s-add-team` `textarea rows="2"`).
-pub(crate) fn stack_text_field_lines(
-    ui: &mut Ui,
-    state: &mut AppState,
-    id: &'static str,
-    label: &'static str,
-    lines: usize,
-) {
-    text_field_sized(ui, state, id, label, lines, CONTROL_SIZING);
+    text_field_sized(ui, state, id, label, 1, CONTROL_SIZING);
 }
 
 /// The width a number field takes: the design's narrow numeric input, not the full column.
 const NUMBER_FIELD_WIDTH: f32 = 120.0;
 
 /// The plate field's width (`design/mockups/index.html`, `#s-crossing-number` `width:140px`).
-pub(crate) const PLATE_FIELD_WIDTH: f32 = 140.0;
+const PLATE_FIELD_WIDTH: f32 = 140.0;
 
 /// The sizing of a form control: content width. Craft's fill-width leaf measures against the form
 /// column rather than the row cell, which pushes a `pair`'s right-hand control off the row; content
@@ -833,7 +846,7 @@ fn text_field_sized(
     }
 }
 
-/// Show one narrow text field bound to a dialog's frozen field id, *width* points wide.
+/// Show one narrow text field bound to a dialog's frozen field id.
 ///
 /// The design's plate input is a fixed narrow box rather than the body's whole width
 /// (`design/mockups/index.html`, `#s-crossing-number`).
@@ -842,26 +855,11 @@ pub(crate) fn stack_narrow_field(
     state: &mut AppState,
     id: &'static str,
     label: &'static str,
-    width: f32,
 ) {
-    let stored = state.dialogs.field(id).unwrap_or_default().to_owned();
-    let mut value = stored.clone();
-    ui.push_id(id, |ui| {
-        field_caption(ui, label);
-        let cell = craft::egui::vec2(width, ui.spacing().interact_size.y);
-        let _ = ui.allocate_ui_with_layout(
-            cell,
-            craft::egui::Layout::top_down(craft::egui::Align::Min),
-            |ui| {
-                let _ = TextField::new(label, Bind::bound(&mut value))
-                    .sizing(Sizing::FillWidth)
-                    .show(ui);
-            },
-        );
+    let cell = vec2(PLATE_FIELD_WIDTH, ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(cell, Layout::top_down(Align::Min), |ui| {
+        text_field_sized(ui, state, id, label, 1, Sizing::FillWidth);
     });
-    if value != stored {
-        let _ = state.dialogs.set_field(id, value);
-    }
 }
 
 /// Show a field's caption above its control.
@@ -1358,32 +1356,39 @@ pub(crate) fn table(
     selected: Option<usize>,
 ) -> Option<usize> {
     let mut selection = selected.map_or_else(Selection::default, Selection::single);
-    let stored = state.column_widths.get(name).cloned().unwrap_or_default();
     ui.push_id(name, |ui| {
-        // The room measured at the table's own call site: a docked or scoped parent reports a wider
-        // room than the table gets.
-        let room = ui.available_width();
-        let (specs, mins) = fitted_specs(ui, room, &data.fit, &stored);
-        let response = Table::<usize>::new(name, specs)
-            .striped(true)
-            .max_rows(visible)
-            .empty(empty)
-            .selection(Bind::bound(&mut selection))
-            .show_items(ui, &Rows(data), &mut |key, icx| {
-                let mut row = ListRow::new(data.label(*key))
-                    .cells(icx.cells())
-                    .striped(icx.row.striped);
-                if let Some(entry) = data.rows.get(*key) {
-                    for (column, text) in &entry.cells {
-                        row = row.cell(column.clone(), text.clone());
-                    }
-                    for (column, badge) in &entry.badges {
-                        row = row.cell_field(column.clone(), badge_of(badge), |_| {});
-                    }
-                }
-                row
-            });
-        store_resizes(state, name, &response.events, &mins);
+        // The room is measured at the table's own call site: a docked or scoped parent reports a
+        // wider room than the table gets.
+        fitted_table(
+            ui,
+            state,
+            TableFit {
+                table: name,
+                columns: &data.fit,
+                show: |ui: &mut Ui, specs| {
+                    Table::<usize>::new(name, specs)
+                        .striped(true)
+                        .max_rows(visible)
+                        .empty(empty)
+                        .selection(Bind::bound(&mut selection))
+                        .show_items(ui, &Rows(data), &mut |key, icx| {
+                            let mut row = ListRow::new(data.label(*key))
+                                .cells(icx.cells())
+                                .striped(icx.row.striped);
+                            if let Some(entry) = data.rows.get(*key) {
+                                for (column, text) in &entry.cells {
+                                    row = row.cell(column.clone(), text.clone());
+                                }
+                                for (column, badge) in &entry.badges {
+                                    row = row.cell_field(column.clone(), badge_of(badge), |_| {});
+                                }
+                            }
+                            row
+                        })
+                        .events
+                },
+            },
+        );
     });
     if selection.lead == selected {
         None
@@ -1395,14 +1400,4 @@ pub(crate) fn table(
 /// Return the badge a row's badge cell draws.
 fn badge_of(cell: &BadgeCell) -> Badge {
     Badge::new(cell.text.clone()).variant(Variant::look(Emphasis::Soft, cell.tone))
-}
-
-/// Return the fit columns of a table from its (key, header, default width, slack weight) tuples.
-pub(crate) fn fit_columns(specs: &[(ColumnKey, &'static str, f32, f32)]) -> Vec<FitColumn> {
-    specs
-        .iter()
-        .map(|(key, header, default, weight)| {
-            FitColumn::new(key.clone(), header, *default, *weight)
-        })
-        .collect()
 }

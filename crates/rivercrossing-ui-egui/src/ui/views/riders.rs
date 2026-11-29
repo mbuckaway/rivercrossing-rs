@@ -15,10 +15,11 @@ use craft::ui::contract::{Bind, Props as _, Show as _};
 use craft::ui::text::TextField;
 
 use super::dialogs::{
-    NAME, PLATE, SEX, TEAM, TableData, TableRow, field_caption, fit_columns, notice, pair,
-    select_owned, split, stack_select, stack_text_field, table, value,
+    NAME, PLATE, SEX, TEAM, TableData, TableRow, field_caption, notice, pair, select_owned, split,
+    stack_select, stack_text_field, table, value,
 };
 use crate::ui::state::{AppState, RiderEditorRow, RiderSelection};
+use crate::ui::table_fit::FitColumn;
 
 #[cfg(test)]
 mod tests;
@@ -96,12 +97,12 @@ fn roster_rows(state: &AppState, visible: &[usize]) -> TableData {
         });
     }
     TableData {
-        fit: fit_columns(&[
-            (PLATE, "Plate", 80.0, 0.0),
-            (NAME, "Name", 160.0, 1.0),
-            (TEAM, "Team", 80.0, 0.0),
-            (SEX, "Sex", 80.0, 0.0),
-        ]),
+        fit: vec![
+            FitColumn::new(PLATE, "Plate", 80.0),
+            FitColumn::new(NAME, "Name", 160.0).weight(1.0),
+            FitColumn::new(TEAM, "Team", 80.0),
+            FitColumn::new(SEX, "Sex", 80.0),
+        ],
         rows,
     }
 }

@@ -362,39 +362,39 @@ fn test_log_writes_the_level_before_the_message() {
 // ------------------------------------------------------------- the focus signal
 
 #[test]
-fn test_focus_signal_take_before_activate_returns_false() {
+fn test_focus_signal_take_pending_before_activate_returns_false() {
     // Arrange
     let signal = FocusSignal::new();
 
     // Act
-    let taken = signal.take();
+    let taken = signal.take_pending();
 
     // Assert
     assert!(!taken);
 }
 
 #[test]
-fn test_focus_signal_take_after_activate_returns_true_once() {
+fn test_focus_signal_take_pending_after_activate_returns_true_once() {
     // Arrange
     let signal = FocusSignal::new();
     let _ = signal.activate(None, None, None);
 
     // Act
-    let first = signal.take();
+    let first = signal.take_pending();
 
     // Assert
     assert!(first);
 }
 
 #[test]
-fn test_focus_signal_take_after_one_take_returns_false_again() {
+fn test_focus_signal_take_pending_after_one_take_returns_false_again() {
     // Arrange
     let signal = FocusSignal::new();
     let _ = signal.activate(None, None, None);
-    let _ = signal.take();
+    let _ = signal.take_pending();
 
     // Act
-    let second = signal.take();
+    let second = signal.take_pending();
 
     // Assert
     assert!(!second);
@@ -410,7 +410,7 @@ fn test_focus_signal_activate_without_context_reports_requested() {
 
     // Assert
     assert_eq!(answer, Activation::Requested);
-    assert!(signal.take(), "activate leaves the raise pending");
+    assert!(signal.take_pending(), "activate leaves the raise pending");
 }
 
 #[test]
@@ -433,7 +433,7 @@ fn test_focus_signal_activate_with_registered_context_requests_a_repaint() {
         *asked.lock().expect("the repaint log"),
         vec![Duration::ZERO]
     );
-    assert!(signal.take(), "activate leaves the raise pending");
+    assert!(signal.take_pending(), "activate leaves the raise pending");
 }
 
 // ----------------------------------------------------------------- the raise

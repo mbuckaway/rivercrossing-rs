@@ -82,8 +82,11 @@ fn test_settings_dialog_given_its_form_renders_the_default_tier() {
         .map_or_else(|| panic!("the settings dialog shows"), |target| target.rect);
 
     // Assert: the filled form does not stretch the dialog to the 80 % cap.
+    let tier = dialogs::tier(
+        crate::ui::dialogs::spec::spec("settings_dlg").expect("the frozen settings dialog"),
+    );
     assert!(
-        (dialog.width() - dialogs::tier("settings_dlg")).abs() <= 4.0,
+        (dialog.width() - tier).abs() <= 4.0,
         "the settings dialog renders its tier: {dialog:?}"
     );
 }

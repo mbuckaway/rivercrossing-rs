@@ -41,12 +41,13 @@ use crate::ui::action::id::{
     ActionId, MI_AUDIT_TRAIL, MI_CHECK_RIDER_ISSUES, MI_OPEN_LIBRARY, MI_RIDER_EDITOR,
     MI_STANDINGS, MI_START_RIDE, MI_STOP_RIDE, MI_TEAM_EDITOR, MI_UNDO_CROSSING, WX_ID_PREFERENCES,
 };
+use crate::ui::layout;
 use crate::ui::presenters::console as labels;
 use crate::ui::presenters::data_source::{
     self, Counters, FeedRow, ReviewRow, StopLight, format_duration,
 };
 use crate::ui::state::{AppState, ConsoleTab};
-use crate::ui::table_fit::{FitColumn, fitted_specs, store_resizes};
+use crate::ui::table_fit::{FitColumn, TableFit, fitted_table};
 use crate::ui::window::APP_NAME;
 
 #[cfg(test)]
@@ -69,17 +70,6 @@ const SEARCH_LABEL: &str = "Search crossings";
 
 /// The last-crossing line with no crossings yet.
 const NO_CROSSINGS: &str = "No crossings yet";
-
-/// The main splitter's default sash, in points from the workspace's left edge (the Python oracle's
-/// `DEFAULT_SASH`, `design/docs-md/xrc-windows.md`).
-pub(crate) const DEFAULT_SASH: f32 = 850.0;
-
-/// The crossings feed's floor: its six base columns, 80 + 50 + 150 + 130 + 60 + 50.
-pub(crate) const FEED_MIN: f32 = 520.0;
-
-/// The review pane's floor. Its six Needs-Review columns total more than any pane this window
-/// allows (632 points of columns), so the table scrolls inside the dock, as it does today.
-pub(crate) const REVIEW_MIN: f32 = 360.0;
 
 /// The crossings feed's visible rows before it scrolls inside its panel.
 const FEED_ROWS: u16 = 8;
@@ -800,8 +790,8 @@ fn last_crossing_text(row: &FeedRow) -> String {
 fn docks(ui: &mut Ui, state: &mut AppState) {
     let handle = split_width(ui);
     let total = ui.available_width();
-    let (feed, review) = dock_widths(total, handle, state.dock_sash);
-    let ceiling = sash_ceiling(total, handle);
+    let (feed, review) = layout::dock_widths(total, handle, state.dock_sash);
+    let ceiling = layout::sash_ceiling(total, handle);
     // The room left in the workspace, measured from the allotted rect: `available_height` inside a
     // content-sized parent reports the content's own height, which leaves the docks a strip and a
     // dead band under them (`design/screenshots/current-ui/console-dark-window.jpg`, D13).
@@ -811,22 +801,6 @@ fn docks(ui: &mut Ui, state: &mut AppState) {
         split_handle(ui, state, vec2(handle, height), ceiling);
         dock(ui, review, height, |ui| review_panel(ui, state, height));
     });
-}
-
-/// Return the sash's upper bound: the room left after the handle and the review pane's floor, and
-/// never below the feed's own floor.
-fn sash_ceiling(total: f32, handle: f32) -> f32 {
-    (total - handle - REVIEW_MIN).max(FEED_MIN)
-}
-
-/// Return the feed and review widths split at *sash* around a *handle*-wide splitter.
-///
-/// The feed takes the room up to the sash, floored at [`FEED_MIN`] and capped so the review pane
-/// keeps [`REVIEW_MIN`]; the review takes the rest of the workspace.
-pub(crate) fn dock_widths(total: f32, handle: f32, sash: f32) -> (f32, f32) {
-    let feed = sash.clamp(FEED_MIN, sash_ceiling(total, handle));
-    let review = (total - feed - handle).max(0.0);
-    (feed, review)
 }
 
 /// Show the main splitter as a draggable handle: the pointer moves the sash, and a release saves it.
@@ -853,9 +827,8 @@ fn split_handle(ui: &mut Ui, state: &mut AppState, room: Vec2, ceiling: f32) {
             craft::egui::WidgetInfo::labeled(craft::egui::Role::Splitter, true, "Main splitter")
         });
         if response.dragged() {
-            state.set_dock_sash(
-                (state.dock_sash + response.drag_delta().x).clamp(FEED_MIN, ceiling),
-            );
+            state.dock_sash =
+                (state.dock_sash + response.drag_delta().x).clamp(layout::FEED_MIN, ceiling);
         }
         if response.drag_stopped() {
             state.settings.splitter_sash = Some(state.saved_dock_sash());
@@ -949,41 +922,44 @@ fn feed_panel(ui: &mut Ui, state: &mut AppState, room: f32) {
             });
         });
         let mut selection = Selection::<usize>::default();
-        let stored = state
-            .column_widths
-            .get(FEED_TABLE)
-            .cloned()
-            .unwrap_or_default();
-        // The width at the table's own call site: the docks nest twice, so an outer measurement is
-        // wider than the feed gets.
-        let width = ui.available_width();
-        let (specs, mins) = fitted_specs(ui, width, &columns, &stored);
-        let response = Table::<usize>::new("Crossings", specs)
-            .striped(true)
-            .max_rows(FEED_ROWS)
-            .empty(NO_CROSSINGS)
-            .selection(Bind::bound(&mut selection))
-            .show_items(ui, &FeedSource(&visible), &mut |key, icx| {
-                let mut row = ListRow::new(feed_time(&visible, *key))
-                    .cells(icx.cells())
-                    .striped(icx.row.striped);
-                if let Some(feed) = visible.get(*key) {
-                    row = row
-                        .cell(PLATE, feed.plate.clone())
-                        .cell(NAME, feed.name.clone())
-                        .cell(TEAM, feed.team.clone())
-                        .cell(CARD, feed.card.clone().unwrap_or_default())
-                        .cell(LAP, feed.lap.to_string());
-                    if show_lap_time {
-                        row = row.cell(LAP_TIME, format_duration(feed.lap_time));
-                    }
-                    if show_total {
-                        row = row.cell(TOTAL, format_duration(feed.total_time));
-                    }
-                }
-                row
-            });
-        store_resizes(state, FEED_TABLE, &response.events, &mins);
+        // The room is measured at the table's own call site: the docks nest twice, so an outer
+        // measurement is wider than the feed gets.
+        fitted_table(
+            ui,
+            state,
+            TableFit {
+                table: FEED_TABLE,
+                columns: &columns,
+                show: |ui: &mut Ui, specs| {
+                    Table::<usize>::new("Crossings", specs)
+                        .striped(true)
+                        .max_rows(FEED_ROWS)
+                        .empty(NO_CROSSINGS)
+                        .selection(Bind::bound(&mut selection))
+                        .show_items(ui, &FeedSource(&visible), &mut |key, icx| {
+                            let mut row = ListRow::new(feed_time(&visible, *key))
+                                .cells(icx.cells())
+                                .striped(icx.row.striped);
+                            if let Some(feed) = visible.get(*key) {
+                                row = row
+                                    .cell(PLATE, feed.plate.clone())
+                                    .cell(NAME, feed.name.clone())
+                                    .cell(TEAM, feed.team.clone())
+                                    .cell(CARD, feed.card.clone().unwrap_or_default())
+                                    .cell(LAP, feed.lap.to_string());
+                                if show_lap_time {
+                                    row = row.cell(LAP_TIME, format_duration(feed.lap_time));
+                                }
+                                if show_total {
+                                    row = row.cell(TOTAL, format_duration(feed.total_time));
+                                }
+                            }
+                            row
+                        })
+                        .events
+                },
+            },
+        );
         open_crossing(state, &visible, selection.lead);
     });
 }
@@ -1016,20 +992,22 @@ fn feed_time(rows: &[FeedRow], key: usize) -> String {
 fn feed_columns(show_lap_time: bool, show_total: bool) -> Vec<FitColumn> {
     // The design's feed: `Time · Plate · Name · Team · Card · Lap`, with the two time columns
     // behind the View settings (`design/mockups/index.html`, the console). Name and team take the
-    // slack, so a long generated name is not clipped to `FIRST…`.
+    // slack, so a long generated name is not clipped to `FIRST…`. The six base widths also sum to
+    // the feed's floor (`layout::FEED_MIN`), so one edit keeps the floor and the design in step.
+    let [time, plate, name, team, card, lap] = layout::FEED_BASE_WIDTHS;
     let mut columns = vec![
-        FitColumn::new(TIME, "Time", 80.0, 0.0).numeric(),
-        FitColumn::new(PLATE, "Plate", 50.0, 0.0).numeric(),
-        FitColumn::new(NAME, "Name", 150.0, 2.0),
-        FitColumn::new(TEAM, "Team", 130.0, 1.0),
-        FitColumn::new(CARD, "Card", 60.0, 0.0),
-        FitColumn::new(LAP, "Lap", 50.0, 0.0).numeric(),
+        FitColumn::new(TIME, "Time", time).numeric(),
+        FitColumn::new(PLATE, "Plate", plate).numeric(),
+        FitColumn::new(NAME, "Name", name).weight(2.0),
+        FitColumn::new(TEAM, "Team", team).weight(1.0),
+        FitColumn::new(CARD, "Card", card),
+        FitColumn::new(LAP, "Lap", lap).numeric(),
     ];
     if show_lap_time {
-        columns.push(FitColumn::new(LAP_TIME, "Lap time", 80.0, 0.0).numeric());
+        columns.push(FitColumn::new(LAP_TIME, "Lap time", 80.0).numeric());
     }
     if show_total {
-        columns.push(FitColumn::new(TOTAL, "Total", 80.0, 0.0).numeric());
+        columns.push(FitColumn::new(TOTAL, "Total", 80.0).numeric());
     }
     columns
 }
@@ -1106,30 +1084,34 @@ fn riders_tab(ui: &mut Ui, state: &mut AppState) {
     let rows = rider_rows(state);
     let mut selection = Selection::<usize>::default();
     ui.push_id(RIDERS_TABLE, |ui| {
-        let stored = state
-            .column_widths
-            .get(RIDERS_TABLE)
-            .cloned()
-            .unwrap_or_default();
-        let width = ui.available_width();
-        let (specs, mins) = fitted_specs(ui, width, &rider_columns(), &stored);
-        let response = Table::<usize>::new("Riders", specs)
-            .striped(true)
-            .max_rows(REVIEW_ROWS)
-            .empty("No riders")
-            .selection(Bind::bound(&mut selection))
-            .show_items(ui, &RiderSource(&rows), &mut |key, icx| {
-                let mut row = ListRow::new(rider_name(&rows, *key))
-                    .cells(icx.cells())
-                    .striped(icx.row.striped);
-                if let Some(rider) = rows.get(*key) {
-                    row = row
-                        .cell(PLATE, rider.plate.clone())
-                        .cell(LAP, rider.laps.to_string());
-                }
-                row
-            });
-        store_resizes(state, RIDERS_TABLE, &response.events, &mins);
+        let columns = rider_columns();
+        fitted_table(
+            ui,
+            state,
+            TableFit {
+                table: RIDERS_TABLE,
+                columns: &columns,
+                show: |ui: &mut Ui, specs| {
+                    Table::<usize>::new("Riders", specs)
+                        .striped(true)
+                        .max_rows(REVIEW_ROWS)
+                        .empty("No riders")
+                        .selection(Bind::bound(&mut selection))
+                        .show_items(ui, &RiderSource(&rows), &mut |key, icx| {
+                            let mut row = ListRow::new(rider_name(&rows, *key))
+                                .cells(icx.cells())
+                                .striped(icx.row.striped);
+                            if let Some(rider) = rows.get(*key) {
+                                row = row
+                                    .cell(PLATE, rider.plate.clone())
+                                    .cell(LAP, rider.laps.to_string());
+                            }
+                            row
+                        })
+                        .events
+                },
+            },
+        );
     });
     if let Some(key) = selection.lead
         && let Some(rider) = rows.get(key)
@@ -1183,9 +1165,9 @@ fn rider_columns() -> Vec<FitColumn> {
     // The design's review table is `Plate · Name`; a third content column ran past the dock and
     // cut the team name (D22).
     vec![
-        FitColumn::new(PLATE, "Plate", 80.0, 0.0).numeric(),
-        FitColumn::new(NAME, "Name", 160.0, 1.0),
-        FitColumn::new(LAP, "Laps", 80.0, 0.0).numeric(),
+        FitColumn::new(PLATE, "Plate", 80.0).numeric(),
+        FitColumn::new(NAME, "Name", 160.0).weight(1.0),
+        FitColumn::new(LAP, "Laps", 80.0).numeric(),
     ]
 }
 
@@ -1221,33 +1203,37 @@ fn review_tab(ui: &mut Ui, state: &mut AppState) {
         }
     });
     ui.push_id(FLAGGED_TABLE, |ui| {
-        let stored = state
-            .column_widths
-            .get(FLAGGED_TABLE)
-            .cloned()
-            .unwrap_or_default();
-        let width = ui.available_width();
-        let (specs, mins) = fitted_specs(ui, width, &flagged_columns(), &stored);
-        let response = Table::<usize>::new("Needs review", specs)
-            .striped(true)
-            .max_rows(REVIEW_ROWS)
-            .empty("No crossings need review")
-            .selection(Bind::bound(&mut selection))
-            .show_items(ui, &ReviewSource(&rows), &mut |key, icx| {
-                let mut row = ListRow::new(flagged_name(&rows, *key))
-                    .cells(icx.cells())
-                    .striped(icx.row.striped);
-                if let Some(review) = rows.get(*key) {
-                    row = row
-                        .cell(ISSUE, review.issue.clone())
-                        .cell(CARD, review.card.clone())
-                        .cell(PLATE, review.plate.clone())
-                        .cell(LAP, review.lap.to_string())
-                        .cell(LAP_TIME, format_duration(review.lap_time));
-                }
-                row
-            });
-        store_resizes(state, FLAGGED_TABLE, &response.events, &mins);
+        let columns = flagged_columns();
+        fitted_table(
+            ui,
+            state,
+            TableFit {
+                table: FLAGGED_TABLE,
+                columns: &columns,
+                show: |ui: &mut Ui, specs| {
+                    Table::<usize>::new("Needs review", specs)
+                        .striped(true)
+                        .max_rows(REVIEW_ROWS)
+                        .empty("No crossings need review")
+                        .selection(Bind::bound(&mut selection))
+                        .show_items(ui, &ReviewSource(&rows), &mut |key, icx| {
+                            let mut row = ListRow::new(flagged_name(&rows, *key))
+                                .cells(icx.cells())
+                                .striped(icx.row.striped);
+                            if let Some(review) = rows.get(*key) {
+                                row = row
+                                    .cell(ISSUE, review.issue.clone())
+                                    .cell(CARD, review.card.clone())
+                                    .cell(PLATE, review.plate.clone())
+                                    .cell(LAP, review.lap.to_string())
+                                    .cell(LAP_TIME, format_duration(review.lap_time));
+                            }
+                            row
+                        })
+                        .events
+                },
+            },
+        );
     });
     if let Some(key) = selection.lead
         && let Some(review) = rows.get(key)
@@ -1270,12 +1256,12 @@ fn flagged_rows(state: &AppState) -> Vec<ReviewRow> {
 /// Return the flagged table's columns.
 fn flagged_columns() -> Vec<FitColumn> {
     vec![
-        FitColumn::new(NAME, "Rider", 256.0, 1.0),
-        FitColumn::new(ISSUE, "Issue", 136.0, 0.0),
-        FitColumn::new(CARD, "Card", 76.0, 0.0),
-        FitColumn::new(PLATE, "Plate", 64.0, 0.0),
-        FitColumn::new(LAP, "Lap", 52.0, 0.0),
-        FitColumn::new(LAP_TIME, "Lap time", 48.0, 0.0),
+        FitColumn::new(NAME, "Rider", 256.0).weight(1.0),
+        FitColumn::new(ISSUE, "Issue", 136.0),
+        FitColumn::new(CARD, "Card", 76.0),
+        FitColumn::new(PLATE, "Plate", 64.0),
+        FitColumn::new(LAP, "Lap", 52.0),
+        FitColumn::new(LAP_TIME, "Lap time", 48.0),
     ]
 }
 

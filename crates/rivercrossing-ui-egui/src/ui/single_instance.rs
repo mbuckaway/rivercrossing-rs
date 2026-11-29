@@ -55,7 +55,7 @@ const EXIT_UNRAISED: i32 = 2;
 /// The server answers `app.activate` on a helper thread. That thread sets `pending`, then asks the
 /// registered context for a repaint, so the UI thread runs a pass even when `tick` scheduled the
 /// next frame an hour away.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct FocusSignal {
     pending: AtomicBool,
     ctx: Mutex<Option<Context>>,
@@ -88,7 +88,7 @@ impl FocusSignal {
     }
 
     /// Return whether a raise is pending and clear it.
-    pub(crate) fn take(&self) -> bool {
+    pub(crate) fn take_pending(&self) -> bool {
         self.pending.swap(false, Ordering::SeqCst)
     }
 }

@@ -4945,46 +4945,10 @@ fn test_new_given_no_saved_sash_uses_the_eight_fifty_default() {
 }
 
 #[test]
-fn test_set_dock_sash_given_a_sash_above_the_feed_floor_stores_it() {
-    // Arrange
-    let mut state = empty_state();
-
-    // Act
-    state.set_dock_sash(620.0);
-
-    // Assert
-    assert_eq!(state.dock_sash.to_bits(), 620.0_f32.to_bits());
-}
-
-#[test]
-fn test_set_dock_sash_given_the_feed_floor_stores_it() {
-    // Arrange
-    let mut state = empty_state();
-
-    // Act
-    state.set_dock_sash(520.0);
-
-    // Assert
-    assert_eq!(state.dock_sash.to_bits(), 520.0_f32.to_bits());
-}
-
-#[test]
-fn test_set_dock_sash_given_a_sash_below_the_feed_floor_clamps_it_up() {
-    // Arrange
-    let mut state = empty_state();
-
-    // Act
-    state.set_dock_sash(100.0);
-
-    // Assert
-    assert_eq!(state.dock_sash.to_bits(), 520.0_f32.to_bits());
-}
-
-#[test]
 fn test_saved_dock_sash_given_a_fraction_rounds_it_down() {
     // Arrange
     let mut state = empty_state();
-    state.set_dock_sash(850.4);
+    state.dock_sash = 850.4;
 
     // Act
     let saved = state.saved_dock_sash();
@@ -4997,7 +4961,7 @@ fn test_saved_dock_sash_given_a_fraction_rounds_it_down() {
 fn test_saved_dock_sash_given_a_fraction_rounds_it_up() {
     // Arrange
     let mut state = empty_state();
-    state.set_dock_sash(850.6);
+    state.dock_sash = 850.6;
 
     // Act
     let saved = state.saved_dock_sash();

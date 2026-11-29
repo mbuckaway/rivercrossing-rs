@@ -12,12 +12,12 @@ use craft::ui::display::{Shade, Text};
 use craft::ui::tabs::{Tab, TabStrip, TabStripOutput};
 
 use super::dialogs::{
-    BEST5, DRAW, HAND, KIND, LAP, NAME, PLACE, PLATE, TOTAL, TableData, TableRow, fit_columns,
-    notice, table,
+    BEST5, DRAW, HAND, KIND, LAP, NAME, PLACE, PLATE, TOTAL, TableData, TableRow, notice, table,
 };
 use crate::ui::presenters::results::StandingsRowModel;
 use crate::ui::state::AppState;
 use crate::ui::state::exports::ResultsTab;
+use crate::ui::table_fit::FitColumn;
 
 #[cfg(test)]
 mod tests;
@@ -170,16 +170,16 @@ const TABS: Tabs = Tabs;
 /// Return the Teams pane's rows as a table, keeping the window's existing columns.
 fn team_standings(rows: &[StandingsRowModel]) -> TableData {
     TableData {
-        fit: fit_columns(&[
-            (PLACE, "Place", 60.0, 0.0),
-            (PLATE, "Plate", 50.0, 0.0),
-            (NAME, "Entry", 160.0, 1.0),
-            (KIND, "Type", 60.0, 0.0),
-            (LAP, "Laps", 50.0, 0.0),
-            (HAND, "Hand", 210.0, 0.0),
-            (BEST5, "Best 5", 160.0, 0.0),
-            (TOTAL, "Total", 80.0, 0.0),
-        ]),
+        fit: vec![
+            FitColumn::new(PLACE, "Place", 60.0),
+            FitColumn::new(PLATE, "Plate", 50.0),
+            FitColumn::new(NAME, "Entry", 160.0).weight(1.0),
+            FitColumn::new(KIND, "Type", 60.0),
+            FitColumn::new(LAP, "Laps", 50.0),
+            FitColumn::new(HAND, "Hand", 210.0),
+            FitColumn::new(BEST5, "Best 5", 160.0),
+            FitColumn::new(TOTAL, "Total", 80.0),
+        ],
         rows: rows.iter().map(team_row).collect(),
     }
 }
@@ -206,16 +206,16 @@ fn team_row(row: &StandingsRowModel) -> TableRow {
 /// and with the tie-break Draw beside the hand.
 fn solo_standings(rows: &[StandingsRowModel]) -> TableData {
     TableData {
-        fit: fit_columns(&[
-            (PLACE, "Place", 60.0, 0.0),
-            (PLATE, "Plate", 50.0, 0.0),
-            (NAME, "Entry", 160.0, 1.0),
-            (LAP, "Laps", 50.0, 0.0),
-            (HAND, "Hand", 210.0, 0.0),
-            (BEST5, "Best 5", 160.0, 0.0),
-            (DRAW, "Draw", 60.0, 0.0),
-            (TOTAL, "Total", 80.0, 0.0),
-        ]),
+        fit: vec![
+            FitColumn::new(PLACE, "Place", 60.0),
+            FitColumn::new(PLATE, "Plate", 50.0),
+            FitColumn::new(NAME, "Entry", 160.0).weight(1.0),
+            FitColumn::new(LAP, "Laps", 50.0),
+            FitColumn::new(HAND, "Hand", 210.0),
+            FitColumn::new(BEST5, "Best 5", 160.0),
+            FitColumn::new(DRAW, "Draw", 60.0),
+            FitColumn::new(TOTAL, "Total", 80.0),
+        ],
         rows: rows
             .iter()
             .map(|row| TableRow {

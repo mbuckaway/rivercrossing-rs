@@ -11,8 +11,8 @@ use craft::ui::layout_components::{Row, Stack};
 use craft::ui::text::TextField;
 
 use super::dialogs::{
-    PLATE_FIELD_WIDTH, field_caption, iso_date_field_filled, notice, stack_narrow_field,
-    stack_text_field_filled, value,
+    field_caption, iso_date_field_filled, notice, stack_narrow_field, stack_text_field_filled,
+    value,
 };
 use crate::ui::state::AppState;
 
@@ -92,7 +92,7 @@ pub(crate) fn void_card(ui: &mut Ui, state: &mut AppState) {
 
 /// Show the plate prompt.
 pub(crate) fn crossing_number(ui: &mut Ui, state: &mut AppState) {
-    stack_narrow_field(ui, state, "number_input", "Plate", PLATE_FIELD_WIDTH);
+    stack_narrow_field(ui, state, "number_input", "Plate");
 }
 
 /// Show the set-start form.
@@ -121,19 +121,19 @@ pub(crate) fn detail(ui: &mut Ui, state: &mut AppState) {
                     detail_column(
                         ui,
                         [
-                            ("crossing_rider_lbl", "Rider", &model.rider),
-                            ("crossing_plate_lbl", "Plate", &model.plate),
-                            ("crossing_time_lbl", "Time", &model.time),
-                            ("crossing_total_lbl", "Total", &model.total),
+                            ("crossing_rider_lbl", "Rider", model.rider.as_str()),
+                            ("crossing_plate_lbl", "Plate", model.plate.as_str()),
+                            ("crossing_time_lbl", "Time", model.time.as_str()),
+                            ("crossing_total_lbl", "Total", model.total.as_str()),
                         ],
                     );
                     detail_column(
                         ui,
                         [
-                            ("crossing_team_lbl", "Team", &model.team),
-                            ("crossing_lap_lbl", "Lap", &model.lap),
-                            ("crossing_lap_time_lbl", "Lap time", &model.lap_time),
-                            ("crossing_card_lbl", "Card", &model.card),
+                            ("crossing_team_lbl", "Team", model.team.as_str()),
+                            ("crossing_lap_lbl", "Lap", model.lap.as_str()),
+                            ("crossing_lap_time_lbl", "Lap time", model.lap_time.as_str()),
+                            ("crossing_card_lbl", "Card", model.card.as_str()),
                         ],
                     );
                 });
@@ -143,10 +143,10 @@ pub(crate) fn detail(ui: &mut Ui, state: &mut AppState) {
 }
 
 /// Show four label-and-value pairs stacked in one cell of the detail's two-column grid.
-fn detail_column(ui: &mut Ui, cells: [(&'static str, &'static str, &String); 4]) {
+fn detail_column(ui: &mut Ui, cells: [(&'static str, &'static str, &str); 4]) {
     let _ = Stack::new().fill_width().show(ui, |ui, _| {
         for (id, caption, text) in cells {
-            value(ui, id, caption, text.clone());
+            value(ui, id, caption, text);
         }
     });
 }

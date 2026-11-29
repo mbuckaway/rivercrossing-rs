@@ -23,11 +23,11 @@ const VISIBLE_ROWS: u16 = 6;
 pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
     let data = TableData {
         fit: vec![
-            FitColumn::new(NAME, "Ride", 240.0, 1.0),
-            FitColumn::new(DATE, "Date", 110.0, 0.0),
+            FitColumn::new(NAME, "Ride", 240.0).weight(1.0),
+            FitColumn::new(DATE, "Date", 110.0),
             // The badge must fit "FINISHED"; the design pins the status width.
-            FitColumn::new(STATUS, "Status", 110.0, 0.0),
-            FitColumn::new(COUNT, "Entries", 70.0, 0.0),
+            FitColumn::new(STATUS, "Status", 110.0),
+            FitColumn::new(COUNT, "Entries", 70.0),
         ],
         rows: state
             .library

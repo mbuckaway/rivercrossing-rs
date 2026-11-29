@@ -1157,7 +1157,11 @@ impl RiverCrossingApp {
                 ctx.request_repaint();
             }
         }
-        if self.focus.as_ref().is_some_and(|signal| signal.take()) {
+        if self
+            .focus
+            .as_ref()
+            .is_some_and(|signal| signal.take_pending())
+        {
             self.raise_retries = RAISE_EXTRA_PASSES;
             self.raise_next = true;
             ctx.send_viewport_cmd(Raise::Unminimize.command());

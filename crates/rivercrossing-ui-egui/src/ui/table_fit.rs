@@ -43,19 +43,23 @@ pub(crate) struct FitColumn {
 }
 
 impl FitColumn {
-    /// A column with *default* points and *weight*; the cells are plain content.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the constructor names the key, header, design width and weight in one call"
-    )]
-    pub(crate) fn new(key: ColumnKey, header: &'static str, default: f32, weight: f32) -> Self {
+    /// A column with *default* points; its cells are plain content and it takes no slack until
+    /// [`FitColumn::weight`] names a share.
+    pub(crate) fn new(key: ColumnKey, header: &'static str, default: f32) -> Self {
         Self {
             key,
             header,
             default,
-            weight,
+            weight: 0.0,
             numeric: false,
         }
+    }
+
+    /// The column takes *weight*'s share of the slack. Zero means the column is not elastic.
+    #[must_use]
+    pub(crate) fn weight(mut self, weight: f32) -> Self {
+        self.weight = weight;
+        self
     }
 
     /// The column's cells are numbers.
@@ -64,6 +68,18 @@ impl FitColumn {
         self.numeric = true;
         self
     }
+}
+
+/// The inputs of one table's fit: the room, the columns, the stored widths and the column minimums.
+pub(crate) struct FitRequest<'a> {
+    /// The table's room, in points.
+    pub(crate) room: f32,
+    /// The table's columns.
+    pub(crate) columns: &'a [FitColumn],
+    /// The widths the user dragged, keyed by column; `None` before any drag.
+    pub(crate) stored: Option<&'a Widths>,
+    /// The column minimums, by key.
+    pub(crate) mins: &'a [(ColumnKey, f32)],
 }
 
 /// Return the least width a header label of *`text_width`* needs: the text and its two insets.
@@ -96,60 +112,67 @@ pub(crate) fn min_of(mins: &[(ColumnKey, f32)], key: &ColumnKey) -> f32 {
         .map_or(0.0, |(_, min)| *min)
 }
 
-/// Return each column's width for a table *room* points wide.
+/// Return the stored width of *key*, or `None` when the user has not dragged it.
+fn stored_width(stored: Option<&Widths>, key: &ColumnKey) -> Option<f32> {
+    stored.and_then(|widths| widths.get(key)).copied()
+}
+
+/// Return each column's width for the request's room.
 ///
 /// A column starts at its default or its stored width, floored at its minimum. The slack fills the
 /// elastic columns: by weight, or equally when every elastic column carries a stored width. When
 /// the columns do not fit, the elastic columns without a stored width shrink first; if they cannot
 /// give enough, every column returns to its minimum and the table scrolls sideways.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the fit takes the room, the columns, the stored widths and the minimums"
-)]
-pub(crate) fn fitted_widths(
-    room: f32,
-    columns: &[FitColumn],
-    stored: &Widths,
-    mins: &[(ColumnKey, f32)],
-) -> Vec<f32> {
-    let floors: Vec<f32> = columns
+pub(crate) fn fitted_widths(request: &FitRequest<'_>) -> Vec<f32> {
+    let floors: Vec<f32> = request
+        .columns
         .iter()
-        .map(|column| min_of(mins, &column.key))
+        .map(|column| min_of(request.mins, &column.key))
         .collect();
-    let mut widths: Vec<f32> = columns
+    let mut widths: Vec<f32> = request
+        .columns
         .iter()
         .zip(&floors)
-        .map(|(column, floor)| match stored.get(&column.key) {
-            Some(width) => clamped(*width, *floor),
-            None => column.default.max(*floor),
-        })
+        .map(
+            |(column, floor)| match stored_width(request.stored, &column.key) {
+                Some(width) => clamped(width, *floor),
+                None => column.default.max(*floor),
+            },
+        )
         .collect();
     let used: f32 = widths.iter().sum();
-    let slack = room - used;
-    if slack > TOLERANCE {
-        grow(&mut widths, columns, stored, slack);
-    } else if slack < -TOLERANCE && !shrink(&mut widths, columns, stored, &floors, -slack) {
-        return floors;
+    let slack = request.room - used;
+    {
+        let mut share = Share {
+            widths: &mut widths,
+            columns: request.columns,
+            stored: request.stored,
+        };
+        if slack > TOLERANCE {
+            grow(&mut share, slack);
+        } else if slack < -TOLERANCE && !shrink(&mut share, &floors, -slack) {
+            return floors;
+        }
     }
     widths
 }
 
-/// Return the table's specs and minimums for *room*, from the columns and the stored widths.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the specs need the painter's Ui, the room, the columns and the stored widths"
-)]
+/// Return the table's specs and minimums for the room at *ui*'s call site.
 pub(crate) fn fitted_specs(
     ui: &Ui,
-    room: f32,
     columns: &[FitColumn],
-    stored: &Widths,
+    stored: Option<&Widths>,
 ) -> (Vec<ColumnSpec>, Vec<(ColumnKey, f32)>) {
     let mins: Vec<(ColumnKey, f32)> = columns
         .iter()
         .map(|column| (column.key.clone(), title_min(ui, column.header)))
         .collect();
-    let widths = fitted_widths(room, columns, stored, &mins);
+    let widths = fitted_widths(&FitRequest {
+        room: ui.available_width(),
+        columns,
+        stored,
+        mins: &mins,
+    });
     let specs = columns
         .iter()
         .zip(widths)
@@ -163,110 +186,135 @@ pub(crate) fn fitted_specs(
     (specs, mins)
 }
 
-/// Store each resize event in *state* under *table*, clamped to its column's minimum.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the store takes the state, the table id, the events and the minimums"
-)]
-pub(crate) fn store_resizes(
-    state: &mut AppState,
-    table: &'static str,
-    events: &[CollectionEvent<usize, RowEvent>],
-    mins: &[(ColumnKey, f32)],
-) {
-    for event in events {
+/// One table's fit at its call site: its id, its columns and how it builds its table from the
+/// specs.
+pub(crate) struct TableFit<'a, F> {
+    /// The table's id, the key its stored widths are filed under.
+    pub(crate) table: &'static str,
+    /// The table's columns.
+    pub(crate) columns: &'a [FitColumn],
+    /// Build the table from *ui* and its specs, and return its resize events.
+    pub(crate) show: F,
+}
+
+/// Fit *fit*'s columns to the call site's room, show the table, then store the resize events.
+pub(crate) fn fitted_table<F>(ui: &mut Ui, state: &mut AppState, fit: TableFit<'_, F>)
+where
+    F: FnOnce(&mut Ui, Vec<ColumnSpec>) -> Vec<CollectionEvent<usize, RowEvent>>,
+{
+    let (specs, mins) = fitted_specs(ui, fit.columns, state.column_widths.get(fit.table));
+    let events = (fit.show)(ui, specs);
+    store_resizes(
+        state,
+        &Resizes {
+            table: fit.table,
+            mins: &mins,
+            events: &events,
+        },
+    );
+}
+
+/// The resize events a table reported, with the table id and the column minimums that clamp them.
+pub(crate) struct Resizes<'a> {
+    /// The table the events belong to.
+    pub(crate) table: &'static str,
+    /// The column minimums, by key.
+    pub(crate) mins: &'a [(ColumnKey, f32)],
+    /// The table's collection events.
+    pub(crate) events: &'a [CollectionEvent<usize, RowEvent>],
+}
+
+/// Store each resize event under its table, clamped to its column's minimum.
+pub(crate) fn store_resizes(state: &mut AppState, resizes: &Resizes<'_>) {
+    for event in resizes.events {
         if let CollectionEvent::Column(ColumnEvent::Resized { key, width }) = event {
-            state.resized(table, key.clone(), *width, min_of(mins, key));
+            state.resized(
+                resizes.table,
+                key.clone(),
+                *width,
+                min_of(resizes.mins, key),
+            );
         }
     }
 }
 
-/// Add *slack* to the elastic columns.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the grow reads the widths, the columns, the stored set and the slack"
-)]
-fn grow(widths: &mut [f32], columns: &[FitColumn], stored: &Widths, slack: f32) {
+/// The widths being shared out, with the columns and stored set that decide each one's share.
+struct Share<'a, 'w> {
+    widths: &'w mut [f32],
+    columns: &'a [FitColumn],
+    stored: Option<&'a Widths>,
+}
+
+/// Add *slack* to *share*'s elastic columns.
+fn grow(share: &mut Share<'_, '_>, slack: f32) {
     let mut free: Vec<usize> = Vec::new();
     let mut elastic: Vec<usize> = Vec::new();
-    for (index, column) in columns.iter().enumerate() {
+    for (index, column) in share.columns.iter().enumerate() {
         if column.weight <= 0.0 {
             continue;
         }
         elastic.push(index);
-        if !stored.contains_key(&column.key) {
+        if stored_width(share.stored, &column.key).is_none() {
             free.push(index);
         }
     }
     if free.is_empty() {
-        share_equally(widths, &elastic, slack);
+        share_equally(share, &elastic, slack);
         return;
     }
-    share_by_weight(widths, columns, &free, slack);
+    share_by_weight(share, &free, slack);
 }
 
-/// Share *slack* equally among *indices*.
-fn share_equally(widths: &mut [f32], indices: &[usize], slack: f32) {
+/// Share *slack* equally among *share*'s *indices*.
+fn share_equally(share: &mut Share<'_, '_>, indices: &[usize], slack: f32) {
     if indices.is_empty() {
         return;
     }
     let count = u16::try_from(indices.len()).unwrap_or(u16::MAX);
-    let share = slack / f32::from(count);
+    let portion = slack / f32::from(count);
     for index in indices {
-        if let Some(width) = widths.get_mut(*index) {
-            *width += share;
+        if let Some(width) = share.widths.get_mut(*index) {
+            *width += portion;
         }
     }
 }
 
-/// Share *slack* among *indices* by each column's weight.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the share reads the widths, the columns, the recipient indices and the slack"
-)]
-fn share_by_weight(widths: &mut [f32], columns: &[FitColumn], indices: &[usize], slack: f32) {
+/// Share *slack* among *share*'s *indices* by each column's weight.
+fn share_by_weight(share: &mut Share<'_, '_>, indices: &[usize], slack: f32) {
     let total: f32 = indices
         .iter()
-        .filter_map(|index| columns.get(*index))
+        .filter_map(|index| share.columns.get(*index))
         .map(|column| column.weight)
         .sum();
     if total <= 0.0 {
         return;
     }
     for index in indices {
-        let Some(column) = columns.get(*index) else {
+        let Some(column) = share.columns.get(*index) else {
             continue;
         };
-        if let Some(width) = widths.get_mut(*index) {
+        if let Some(width) = share.widths.get_mut(*index) {
             *width += slack * column.weight / total;
         }
     }
 }
 
-/// Remove *deficit* from the elastic columns that carry no stored width, down to their floors.
+/// Remove *deficit* from *share*'s elastic columns that carry no stored width, down to their floors.
 ///
 /// Return whether the columns took the whole deficit.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the shrink carries the widths, the columns, the stored set, the floors and the deficit"
-)]
-fn shrink(
-    widths: &mut [f32],
-    columns: &[FitColumn],
-    stored: &Widths,
-    floors: &[f32],
-    mut deficit: f32,
-) -> bool {
-    let mut active: Vec<usize> = columns
+fn shrink(share: &mut Share<'_, '_>, floors: &[f32], mut deficit: f32) -> bool {
+    let stored = share.stored;
+    let mut active: Vec<usize> = share
+        .columns
         .iter()
         .enumerate()
-        .filter(|(_, column)| column.weight > 0.0 && !stored.contains_key(&column.key))
+        .filter(|(_, column)| column.weight > 0.0 && stored_width(stored, &column.key).is_none())
         .map(|(index, _)| index)
         .collect();
     while deficit > TOLERANCE && !active.is_empty() {
         let total: f32 = active
             .iter()
-            .filter_map(|index| columns.get(*index))
+            .filter_map(|index| share.columns.get(*index))
             .map(|column| column.weight)
             .sum();
         if total <= 0.0 {
@@ -275,10 +323,10 @@ fn shrink(
         let mut removed = 0.0;
         let mut remaining: Vec<usize> = Vec::new();
         for index in active {
-            let Some(column) = columns.get(index) else {
+            let Some(column) = share.columns.get(index) else {
                 continue;
             };
-            let Some(width) = widths.get_mut(index) else {
+            let Some(width) = share.widths.get_mut(index) else {
                 continue;
             };
             let floor = floors.get(index).copied().unwrap_or(0.0);
