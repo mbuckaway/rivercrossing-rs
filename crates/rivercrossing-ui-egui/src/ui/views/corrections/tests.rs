@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use craft::egui::{Rect, Ui, Vec2};
 use craft::ui::fonts::{I18nScripts, UiFonts};
+use craft::ui::runtime::access::Role;
 use craft::ui::testing::Fixture;
 use rivercrossing_cards::Card;
 use rivercrossing_ride::EntryId;
@@ -85,7 +86,19 @@ fn assert_column(fixture: &Fixture, origin: f32, captions: &[&str]) {
 }
 
 #[test]
-fn test_detail_given_nine_values_aligns_the_right_column() {
+fn test_detail_given_no_crossing_draws_nothing() {
+    // Arrange: the dialog may show before its crossing is set, as any other report body.
+    let state = Rc::new(RefCell::new(AppState::blank()));
+
+    // Act
+    let fixture = detail_fixture(&state);
+
+    // Assert
+    assert_eq!(fixture.texts().len(), 0);
+}
+
+#[test]
+fn test_detail_given_eight_values_aligns_the_right_column() {
     // Arrange
     let state = detail_state();
 
@@ -98,7 +111,7 @@ fn test_detail_given_nine_values_aligns_the_right_column() {
 }
 
 #[test]
-fn test_detail_given_nine_values_aligns_the_left_column() {
+fn test_detail_given_eight_values_aligns_the_left_column() {
     // Arrange
     let state = detail_state();
 
@@ -107,7 +120,7 @@ fn test_detail_given_nine_values_aligns_the_left_column() {
     let rider = text_rect(&fixture, "Rider").min.x;
 
     // Assert
-    assert_column(&fixture, rider, &["Plate", "Time", "Total", "Status"]);
+    assert_column(&fixture, rider, &["Plate", "Time", "Total"]);
 }
 
 /// Assert that each of *captions* sits one pane's width right of *origin*.
@@ -123,7 +136,7 @@ fn assert_second_column(fixture: &Fixture, origin: f32, pane: f32, captions: &[&
 }
 
 #[test]
-fn test_detail_given_nine_values_gives_both_columns_the_same_width() {
+fn test_detail_given_eight_values_gives_both_columns_the_same_width() {
     // Arrange
     let state = detail_state();
 
@@ -139,6 +152,71 @@ fn test_detail_given_nine_values_gives_both_columns_the_same_width() {
         "the right column stands clear of the left: {rider} {team}"
     );
     assert_second_column(&fixture, rider, pane, &["Lap", "Lap time", "Card"]);
+}
+
+#[test]
+fn test_detail_given_the_held_status_puts_the_notice_under_the_grid() {
+    // Arrange
+    let state = detail_state();
+
+    // Act
+    let fixture = detail_fixture(&state);
+    let card = text_rect(&fixture, "9♥");
+    let notice = text_rect(&fixture, "Held card: No — credited");
+
+    // Assert: the design puts the held card's notice below the grid (`#s-crossing-detail`).
+    assert!(
+        notice.min.y >= card.max.y,
+        "the notice follows the grid: {notice:?} {card:?}"
+    );
+}
+
+#[test]
+fn test_detail_given_the_dialog_keeps_the_grid_inside_its_body() {
+    // Arrange: a room wide enough that the old columns stretched the dialog to its 80 % cap.
+    let state = detail_state();
+    state
+        .borrow_mut()
+        .dialogs
+        .open("crossing_detail_dlg", None)
+        .expect("the detail dialog opens");
+    let shown = Rc::clone(&state);
+    let mut fixture = Fixture::new(move |ui| {
+        crate::ui::views::dialogs::show(ui, &mut shown.borrow_mut());
+    });
+    fixture.room(Vec2::new(1600.0, 1000.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(3);
+    let dialog = fixture
+        .by_role(Role::DIALOG)
+        .first()
+        .map(|target| target.rect)
+        .expect("the detail dialog shows");
+
+    // Act
+    let rider = text_rect(&fixture, "Rider").min.x;
+    let team_caption = text_rect(&fixture, "Team");
+    let team = team_caption.min.x;
+    let notice = text_rect(&fixture, "Held card: No — credited");
+
+    // Assert: the dialog is not stretched to the cap, both columns sit inside it, and the notice
+    // sits below the grid.
+    assert!(
+        dialog.width() < 0.8 * 1600.0,
+        "the grid does not stretch the dialog to the cap: {dialog:?}"
+    );
+    assert!(
+        rider > dialog.min.x && team < dialog.max.x,
+        "both columns sit inside the dialog: {rider} {team} {dialog:?}"
+    );
+    assert!(
+        team > rider,
+        "the columns read left to right: {rider} {team}"
+    );
+    assert!(
+        notice.min.y > team_caption.max.y,
+        "the notice follows the columns: {notice:?} {team_caption:?}"
+    );
 }
 
 // --------------------------------------------------- correction dialogs

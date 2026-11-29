@@ -36,8 +36,6 @@ const STALE_NOTE: &str = "A correction landed after the last export; export agai
 
 /// Show the standings notebook.
 pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
-    let headline = state.results_headline();
-    let _ = Text::new(headline).show(ui);
     if let Some(error) = state.results.error.clone() {
         notice(ui, "results_error", Tone::Bad, error);
     }

@@ -243,6 +243,29 @@ fn test_results_given_a_hand_shows_its_best5_cards() {
     assert!(cards.width() > 1.0, "the best5 cell shows: {cards:?}");
 }
 
+#[test]
+fn test_results_given_an_open_ride_draws_no_headline_line() {
+    // Arrange: the design's body opens on the notice or the notebook (`#s-results`), never a title
+    // line; the dialog's own title already names the window.
+    let model = StandingsModel {
+        teams: vec![row(1, "River Rats", SnapshotKind::Team)],
+        solo: Vec::new(),
+        stale: false,
+        self_test_unverified: false,
+    };
+    let state = results_state(model, ResultsTab::Teams);
+
+    // Act
+    let fixture = results_fixture(&state);
+    let headline = fixture
+        .texts()
+        .iter()
+        .any(|run| run.text.starts_with("Standings —"));
+
+    // Assert
+    assert!(!headline, "the dialog draws no headline above the notebook");
+}
+
 /// Return the column headers the fixture paints, left to right.
 fn shown_headers(fixture: &Fixture) -> Vec<&str> {
     let candidates = [

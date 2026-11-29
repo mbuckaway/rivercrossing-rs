@@ -50,10 +50,6 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
         .as_ref()
         .map(|model| model.conflicts.clone())
         .unwrap_or_default();
-    if !conflicts.is_empty() {
-        // The design puts the warning above the table, closest to the reason Import is disabled.
-        notice(ui, "csv_conflicts_warn", Tone::Warn, WARNING);
-    }
     let data = conflict_table(&conflicts);
     let _ = table(
         ui,
@@ -71,6 +67,11 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
         "convert_teams_of_one_chk",
         "Convert teams of one to solo",
     );
+    if !conflicts.is_empty() {
+        // The design puts the warning under the options, next to the Import it disables
+        // (`design/mockups/index.html`, `#s-csv`).
+        notice(ui, "csv_conflicts_warn", Tone::Warn, WARNING);
+    }
     if let Some(errors) = &state.csv_preview.errors {
         notice(ui, "csv_infobar", Tone::Bad, errors.clone());
     }

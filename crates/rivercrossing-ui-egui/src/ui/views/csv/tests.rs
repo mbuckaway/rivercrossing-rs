@@ -105,20 +105,53 @@ fn test_conflict_table_given_a_conflict_puts_the_row_beside_the_problem() {
 }
 
 #[test]
-fn test_csv_body_given_a_conflict_puts_the_warning_above_the_table() {
+fn test_csv_body_given_a_conflict_puts_the_warning_under_the_options() {
     // Arrange
     let state = preview_state(conflicts());
 
     // Act
     let fixture = preview_fixture(&state);
     let warning = text_rect(&fixture, "Import is disabled while conflicts remain.");
-    let header = text_rect(&fixture, "Problem");
+    let option = text_rect(&fixture, "Convert teams of one to solo");
+
+    // Assert: the design puts the warning under the options, next to the Import it disables.
+    assert!(
+        warning.min.y >= option.max.y,
+        "the warning sits under the options: {warning:?} {option:?}"
+    );
+}
+
+#[test]
+fn test_csv_body_given_a_refusal_shows_the_infobar() {
+    // Arrange
+    let state = preview_state(conflicts());
+    state.borrow_mut().csv_preview.errors = Some("Import refused".to_owned());
+
+    // Act
+    let fixture = preview_fixture(&state);
+    let shown = fixture
+        .texts()
+        .iter()
+        .any(|run| run.text.contains("Import refused"));
 
     // Assert
-    assert!(
-        warning.max.y <= header.min.y,
-        "the warning sits above the table: {warning:?} {header:?}"
-    );
+    assert!(shown, "the dialog reports the refusal on its infobar");
+}
+
+#[test]
+fn test_csv_body_given_no_conflict_shows_no_warning() {
+    // Arrange
+    let state = preview_state(Vec::new());
+
+    // Act
+    let fixture = preview_fixture(&state);
+    let warning = fixture
+        .texts()
+        .iter()
+        .any(|run| run.text == "Import is disabled while conflicts remain.");
+
+    // Assert: a clean preview needs no warning above the Import.
+    assert!(!warning, "a clean preview shows no conflict warning");
 }
 
 #[test]

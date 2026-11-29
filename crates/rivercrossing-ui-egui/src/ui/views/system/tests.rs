@@ -9,7 +9,9 @@ use craft::egui::{Rect, Vec2};
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::testing::Fixture;
 
-use super::{AUTHOR, COPYRIGHT, GORBA_URL, LICENSE, VERSION, about, shortcut_table, shortcuts};
+use super::{
+    AUTHOR, COPYRIGHT, GORBA_URL, LICENSE, VERSION, VISIBLE_ROWS, about, shortcut_table, shortcuts,
+};
 use crate::ui::action::spec::ACTIONS;
 use crate::ui::state::AppState;
 use crate::ui::views::dialogs::{SHORTCUT, TableData};
@@ -146,6 +148,28 @@ fn test_shortcut_table_given_the_registry_drops_the_rows_without_a_shortcut() {
     assert!(!has_library, "a row without a shortcut never shows");
 }
 
+#[test]
+fn test_shortcut_table_given_the_mockup_lists_its_seven_commands() {
+    // Arrange: the design draws seven rows (`design/mockups/index.html`, `#s-shortcuts`).
+
+    // Act
+    let table = shortcut_table();
+
+    // Assert
+    assert_eq!(table.rows.len(), 7);
+}
+
+#[test]
+fn test_shortcuts_given_the_mockups_row_budget_offers_eight_rows() {
+    // Arrange: the design's seven rows fit under an eight-row budget before the table scrolls.
+
+    // Act
+    let budget = VISIBLE_ROWS;
+
+    // Assert
+    assert_eq!(budget, 8);
+}
+
 /// Assert that *value* sits under *caption*, on the caption's edge.
 fn assert_stat_row(fixture: &Fixture, caption: &str, value: &str) {
     let label = text_rect(fixture, caption);
@@ -174,4 +198,36 @@ fn test_about_given_its_metadata_puts_each_value_under_its_caption() {
     assert_stat_row(&fixture, "Copyright", COPYRIGHT);
     assert_stat_row(&fixture, "License", LICENSE);
     assert_stat_row(&fixture, "URL", GORBA_URL);
+}
+
+#[test]
+fn test_about_given_r_82_shows_the_five_attribution_rows_and_no_description() {
+    // Arrange: R-82 fixes the attribution as "Mark Buckaway · © 2026 Mark Buckaway ·
+    // Licensed under GPL-3.0-only", and the design draws no product-description line.
+    let mut fixture = Fixture::new(about);
+    fixture.room(Vec2::new(500.0, 420.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(2);
+    let expected = [
+        "Version",
+        VERSION,
+        "Author",
+        "Mark Buckaway",
+        "Copyright",
+        "© 2026 Mark Buckaway",
+        "License",
+        "GPL-3.0-only",
+        "URL",
+        GORBA_URL,
+    ];
+
+    // Act
+    let texts: Vec<&str> = fixture
+        .texts()
+        .iter()
+        .map(|run| run.text.as_str())
+        .collect();
+
+    // Assert: exactly the five rows, so no description line rides between them.
+    assert_eq!(texts, expected);
 }

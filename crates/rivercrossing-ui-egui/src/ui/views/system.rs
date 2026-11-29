@@ -5,7 +5,6 @@
 use craft::egui::Ui;
 use craft::ui::buttons::Link;
 use craft::ui::contract::Show as _;
-use craft::ui::display::Text;
 
 use super::dialogs::{
     NAME, SHORTCUT, TableData, TableRow, field_caption, fit_columns, table, value,
@@ -19,14 +18,11 @@ mod tests;
 /// The product version the About box names.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The product description line.
-const DESCRIPTION: &str = "Timing & poker-hand scoring for poker-run rides.";
+/// The author line R-82 fixes.
+const AUTHOR: &str = "Mark Buckaway";
 
-/// The author line.
-const AUTHOR: &str = "Storytold";
-
-/// The copyright line.
-const COPYRIGHT: &str = "Copyright GORBA";
+/// The copyright line R-82 fixes.
+const COPYRIGHT: &str = "© 2026 Mark Buckaway";
 
 /// The licence line.
 const LICENSE: &str = "GPL-3.0-only";
@@ -34,14 +30,14 @@ const LICENSE: &str = "GPL-3.0-only";
 /// The organizer site the About box links to.
 const GORBA_URL: &str = "https://gorba.example";
 
-/// The shortcut rows' visible height before the table scrolls.
-const VISIBLE_ROWS: u16 = 20;
+/// The shortcut rows' visible height before the table scrolls; the design's seven rows fit it
+/// (`design/mockups/index.html`, `#s-shortcuts`).
+const VISIBLE_ROWS: u16 = 8;
 
-/// Show the About box.
+/// Show the About box: the design's five stat rows and the organizer link
+/// (`design/mockups/index.html`, `#s-about`; R-82 fixes the attribution copy).
 pub(crate) fn about(ui: &mut Ui) {
-    // The design's `.stat` rows (`design/mockups/index.html`, `#s-about`): a caption over its value.
     value(ui, "version_lbl", "Version", VERSION);
-    let _ = Text::new(DESCRIPTION).show(ui);
     value(ui, "author_lbl", "Author", AUTHOR);
     value(ui, "copyright_lbl", "Copyright", COPYRIGHT);
     value(ui, "license_lbl", "License", LICENSE);
