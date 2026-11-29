@@ -34,6 +34,9 @@ external-default-features = "allow"
 # transitive rather than a stale ban that would redline the gate.
 skip = [
   { name = "chrono", reason = "transitive below craft-ipc; banned as a direct dependency only" },
+  { name = "async-trait", reason = "transitive below zbus/atspi under accesskit on Linux; banned as a direct dependency only" },
+  { name = "once_cell", reason = "transitive (several crates); the workspace uses std OnceLock/LazyLock directly" },
+  { name = "lazy_static", reason = "transitive (several crates); the workspace uses std OnceLock/LazyLock directly" },
 ]
 
 # The craft-libs, egui and winit forks are git dependencies on storytold's GitHub org.

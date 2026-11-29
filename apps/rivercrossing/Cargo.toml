@@ -6,10 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-autotests = false
 
 [dependencies]
-rivercrossing-ui-egui = { path = "../../crates/rivercrossing-ui-egui", version = "=2.0.1" }
+rivercrossing-ui-egui = { path = "../../crates/rivercrossing-ui-egui", version = "2.0.1" }
 craft = { workspace = true, features = ["automation"] }
 eframe = { workspace = true }
 
@@ -25,6 +24,3 @@ workspace = true
 name = "RiverCrossing"
 path = "src/main.rs"
 
-[[test]]
-name = "functional"
-path = "tests/functional/main.rs"
