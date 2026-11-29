@@ -43,23 +43,6 @@ fn report_fixture(state: &Rc<RefCell<AppState>>) -> Fixture {
     fixture
 }
 
-/// Return a fixture showing the whole self-test dialog over *state*.
-fn dialog_fixture(state: &Rc<RefCell<AppState>>) -> Fixture {
-    state
-        .borrow_mut()
-        .dialogs
-        .open("selftest_dlg", None)
-        .expect("the self-test dialog opens");
-    let shown = Rc::clone(state);
-    let mut fixture = Fixture::new(move |ui| {
-        crate::ui::views::dialogs::show(ui, &mut shown.borrow_mut());
-    });
-    fixture.room(Vec2::new(DIALOG_ROOM_X, DIALOG_ROOM_Y));
-    UiFonts::new(&I18nScripts).install(fixture.ctx());
-    fixture.idle(3);
-    fixture
-}
-
 /// Return the report panel's painted rect: the widest rect on the panel's surface colour.
 fn panel_rect(fixture: &mut Fixture) -> Rect {
     panel_fills(fixture)
@@ -68,13 +51,13 @@ fn panel_rect(fixture: &mut Fixture) -> Rect {
         .expect("the report panel paints its surface")
 }
 
-/// Return the report panel's rect inside *dialog*: the surface colour is shared with the dialog
-/// surface, so the panel is the widest fill inset from the dialog's edge.
+/// Return the report panel's rect inside *dialog*: the dialog surface shares the panel's colour, so
+/// the panel is the tallest fill that sits strictly inside the dialog.
 fn panel_rect_in(fixture: &mut Fixture, dialog: Rect) -> Rect {
     panel_fills(fixture)
         .into_iter()
-        .filter(|rect| rect.width() < dialog.width() - 4.0 && rect.width() > dialog.width() - 40.0)
-        .max_by(|left, right| left.width().total_cmp(&right.width()))
+        .filter(|rect| dialog.contains_rect(*rect) && rect.width() < dialog.width())
+        .max_by(|left, right| left.height().total_cmp(&right.height()))
         .expect("the report panel paints inside the dialog")
 }
 
@@ -157,30 +140,42 @@ fn test_selftest_body_given_a_long_report_scrolls_past_the_panel() {
 
 #[test]
 fn test_selftest_given_the_dialog_keeps_the_panel_inside_its_body() {
-    // Arrange
+    // Arrange: the whole dialog frame, pinned to the self-test tier's body width.
     let state = report_state(60);
-    let mut fixture = dialog_fixture(&state);
+    state
+        .borrow_mut()
+        .dialogs
+        .open("selftest_dlg", None)
+        .expect("the self-test dialog opens");
+    let spec = crate::ui::dialogs::spec::spec("selftest_dlg").expect("the frozen self-test dialog");
+    let expected = Rc::new(RefCell::new(0.0_f32));
+    let sink = Rc::clone(&expected);
+    let shown = Rc::clone(&state);
+    let mut fixture = Fixture::new(move |ui| {
+        *sink.borrow_mut() = crate::ui::views::dialogs::body_min_width(ui, spec);
+        crate::ui::views::dialogs::show(ui, &mut shown.borrow_mut());
+    });
+    fixture.room(Vec2::new(DIALOG_ROOM_X, DIALOG_ROOM_Y));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(3);
 
     // Act
     let dialog = dialog_rect(&fixture);
     let panel = panel_rect_in(&mut fixture, dialog);
+    let expected = *expected.borrow();
 
-    // Assert: the panel no longer stretches the dialog to the room's 80 % cap, and it fills the
-    // dialog body inside its padding instead of the whole dialog.
+    // Assert: the dialog stays at its tier, and the tallest inner surface is the report panel, which
+    // fills the padded body rather than the whole dialog.
     assert!(
-        dialog.width() <= SELFTEST_TIER,
-        "the dialog stays at its width tier: {dialog:?}"
+        (dialog.width() - SELFTEST_TIER).abs() <= 4.0,
+        "the dialog renders its tier: {dialog:?}"
     );
     assert!(
-        dialog.width() < 0.8 * DIALOG_ROOM_X,
-        "the panel does not stretch the dialog to the cap: {dialog:?}"
+        dialog.contains_rect(panel),
+        "the panel sits inside the dialog: {panel:?} {dialog:?}"
     );
     assert!(
-        panel.width() < dialog.width(),
-        "the panel sits inside the dialog body: {panel:?} {dialog:?}"
-    );
-    assert!(
-        panel.width() >= dialog.width() - 32.0,
-        "the panel fills the dialog body: {panel:?} {dialog:?}"
+        (panel.width() - expected).abs() <= 4.0,
+        "the panel fills the {expected}-point body: {panel:?}"
     );
 }

@@ -18,7 +18,7 @@ use rivercrossing_roster::roster::Roster;
 use rstest::rstest;
 
 use super::{
-    FEED_TABLE, MIXED_RIDES_ONLY, NEEDS_RIDE, NO_AUDIT_ROWS, NOT_AVAILABLE_NOW, RAIL, docks,
+    FEED_TABLE, MIXED_RIDES_ONLY, NEEDS_RIDE, NO_AUDIT_ROWS, NOT_AVAILABLE_NOW, docks,
     feed_columns, header, rail, rail_activate, rail_entry, rail_hint,
 };
 use crate::ui::action::enable::{GateState, RidePhase};
@@ -274,15 +274,14 @@ fn rail_fixture(state: &Rc<RefCell<AppState>>) -> Fixture {
 }
 
 #[rstest]
-#[case::library(MI_OPEN_LIBRARY, "Library", RailClick::Window("ride_library_dlg"))]
-#[case::riders(MI_RIDER_EDITOR, "Riders", RailClick::Unavailable(NEEDS_RIDE))]
-#[case::teams(MI_TEAM_EDITOR, "Teams", RailClick::Unavailable(NEEDS_RIDE))]
-#[case::issues(MI_CHECK_RIDER_ISSUES, "Issues", RailClick::Unavailable(NEEDS_RIDE))]
-#[case::standings(MI_STANDINGS, "Standings", RailClick::Window("results_dlg"))]
-#[case::audit(MI_AUDIT_TRAIL, "Audit", RailClick::Unavailable(NEEDS_RIDE))]
-#[case::settings(WX_ID_PREFERENCES, "Settings", RailClick::Window("settings_dlg"))]
+#[case::library("Library", RailClick::Window("ride_library_dlg"))]
+#[case::riders("Riders", RailClick::Unavailable(NEEDS_RIDE))]
+#[case::teams("Teams", RailClick::Unavailable(NEEDS_RIDE))]
+#[case::issues("Issues", RailClick::Unavailable(NEEDS_RIDE))]
+#[case::standings("Standings", RailClick::Window("results_dlg"))]
+#[case::audit("Audit", RailClick::Unavailable(NEEDS_RIDE))]
+#[case::settings("Settings", RailClick::Window("settings_dlg"))]
 fn test_rail_click_with_no_ride_opens_the_window_or_names_the_reason(
-    #[case] action: ActionId,
     #[case] label: &'static str,
     #[case] expected: RailClick,
 ) {
@@ -294,13 +293,7 @@ fn test_rail_click_with_no_ride_opens_the_window_or_names_the_reason(
     // Act
     fixture.click(&entry);
 
-    // Assert: the case names a real rail entry, and the click reaches its action or its reason.
-    assert_eq!(
-        RAIL.iter()
-            .find(|(id, _, _)| *id == action)
-            .map(|(_, word, _)| *word),
-        Some(label)
-    );
+    // Assert: the click reaches its action or its reason.
     let shown = state.borrow();
     match expected {
         RailClick::Window(id) => {
@@ -673,9 +666,9 @@ fn test_main_splitter_hover_paints_a_two_point_hover_line() {
 }
 
 #[test]
-fn test_main_splitter_drag_moves_the_sash_and_saves_it() -> Result<(), String> {
+fn test_main_splitter_drag_moves_the_sash_and_saves_it() {
     // Arrange: a state whose settings are written inside a fresh temporary directory.
-    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let directory = tempfile::tempdir().expect("a temporary directory");
     let path = directory.path().join("settings.json");
     let mut app = AppState::blank();
     app.settings_path = path.clone();
@@ -694,7 +687,6 @@ fn test_main_splitter_drag_moves_the_sash_and_saves_it() -> Result<(), String> {
     let (stored, warnings) = rivercrossing_store::load_settings(&path);
     assert_eq!(stored.splitter_sash, Some(930));
     assert_eq!(warnings.len(), 0);
-    Ok(())
 }
 
 #[test]

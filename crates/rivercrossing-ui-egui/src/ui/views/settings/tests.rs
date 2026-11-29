@@ -52,6 +52,19 @@ fn test_settings_body_draws_no_section_heading() {
         headings.is_empty(),
         "the settings body draws no section heading: {headings:?}"
     );
+    let shown: Vec<&str> = fixture
+        .texts()
+        .iter()
+        .map(|run| run.text.as_str())
+        .collect();
+    assert!(
+        shown.contains(&"Appearance"),
+        "the Appearance caption still paints: {shown:?}"
+    );
+    assert!(
+        shown.contains(&"Console"),
+        "the Console caption still paints: {shown:?}"
+    );
 }
 
 #[test]

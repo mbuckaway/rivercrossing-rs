@@ -107,4 +107,17 @@ fn test_publish_form_draws_no_section_heading() {
         headings.is_empty(),
         "the publish form draws no section heading: {headings:?}"
     );
+    let shown: Vec<&str> = fixture
+        .texts()
+        .iter()
+        .map(|run| run.text.as_str())
+        .collect();
+    assert!(
+        shown.contains(&"Site"),
+        "the Site caption still paints: {shown:?}"
+    );
+    assert!(
+        shown.contains(&"Page"),
+        "the Page caption still paints: {shown:?}"
+    );
 }

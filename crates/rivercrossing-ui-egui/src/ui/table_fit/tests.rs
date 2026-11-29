@@ -14,7 +14,7 @@ use craft::ui::testing::Fixture;
 
 use super::{
     FitColumn, FitRequest, Resizes, Widths, clamped, fitted_specs, fitted_widths, label_min,
-    store_resizes, title_min,
+    min_of, store_resizes, title_min,
 };
 use crate::ui::state::AppState;
 
@@ -229,6 +229,138 @@ fn test_fitted_widths_given_negative_slack_past_every_floor_returns_the_mins() {
 
     // Assert
     assert_eq!(widths, vec![100.0, 100.0]);
+}
+
+#[test]
+fn test_fitted_widths_given_an_exact_fit_leaves_every_width_alone() {
+    // Arrange: the room equals the used width exactly.
+    let columns = [column("a", 100.0, 1.0), column("b", 100.0, 0.0)];
+    let mins = mins(&[("a", 0.0), ("b", 0.0)]);
+
+    // Act
+    let widths = fitted_widths(&FitRequest {
+        room: 200.0,
+        columns: &columns,
+        stored: None,
+        mins: &mins,
+    });
+
+    // Assert: an exact fit neither grows nor shrinks.
+    assert_eq!(widths, vec![100.0, 100.0]);
+}
+
+#[test]
+fn test_fitted_widths_given_slack_at_the_positive_tolerance_keeps_the_width() {
+    // Arrange: the room exceeds the used width by exactly the tolerance (`0.001`).
+    let columns = [column("a", 0.0, 1.0)];
+    let mins = mins(&[("a", 0.0)]);
+
+    // Act
+    let widths = fitted_widths(&FitRequest {
+        room: 0.001,
+        columns: &columns,
+        stored: None,
+        mins: &mins,
+    });
+
+    // Assert: slack at the tolerance is not shared out.
+    assert_eq!(widths, vec![0.0]);
+}
+
+#[test]
+fn test_fitted_widths_given_deficit_at_the_negative_tolerance_keeps_the_width() {
+    // Arrange: the used width exceeds the room by exactly the tolerance (`0.001`).
+    let columns = [column("a", 0.001, 1.0)];
+    let mins = mins(&[("a", 0.0)]);
+
+    // Act
+    let widths = fitted_widths(&FitRequest {
+        room: 0.0,
+        columns: &columns,
+        stored: None,
+        mins: &mins,
+    });
+
+    // Assert: a deficit at the tolerance is not taken.
+    assert_eq!(widths, vec![0.001]);
+}
+
+#[test]
+fn test_fitted_widths_given_a_free_elastic_column_at_its_floor_returns_the_mins() {
+    // Arrange: the only free elastic column already sits on its floor.
+    let columns = [column("a", 100.0, 1.0), column("b", 200.0, 0.0)];
+    let mins = mins(&[("a", 100.0), ("b", 100.0)]);
+
+    // Act
+    let widths = fitted_widths(&FitRequest {
+        room: 250.0,
+        columns: &columns,
+        stored: None,
+        mins: &mins,
+    });
+
+    // Assert: the shrink gives up and every column returns to its minimum.
+    assert_eq!(widths, vec![100.0, 100.0]);
+}
+
+#[test]
+fn test_fitted_widths_given_two_free_columns_one_floored_shrinks_the_other_on_the_second_pass() {
+    // Arrange: column a holds ten points of slack, column b plenty, so a floors first.
+    let columns = [column("a", 100.0, 1.0), column("b", 100.0, 1.0)];
+    let mins = mins(&[("a", 90.0), ("b", 0.0)]);
+
+    // Act
+    let widths = fitted_widths(&FitRequest {
+        room: 150.0,
+        columns: &columns,
+        stored: None,
+        mins: &mins,
+    });
+
+    // Assert: a stops at its 90 floor and b takes the rest down to 60.
+    assert_eq!(widths, vec![90.0, 60.0]);
+}
+
+#[test]
+fn test_fitted_widths_given_a_column_with_no_min_entry_uses_a_zero_floor() {
+    // Arrange: only b lists a minimum.
+    let columns = [column("a", 100.0, 0.0), column("b", 40.0, 0.0)];
+    let mins = mins(&[("b", 80.0)]);
+
+    // Act
+    let widths = fitted_widths(&FitRequest {
+        room: 1000.0,
+        columns: &columns,
+        stored: None,
+        mins: &mins,
+    });
+
+    // Assert: a keeps its default over a zero floor; b rises to its listed minimum.
+    assert_eq!(widths, vec![100.0, 80.0]);
+}
+
+#[test]
+fn test_min_of_given_an_absent_key_returns_zero() {
+    // Arrange
+    let mins = mins(&[("a", 50.0)]);
+
+    // Act
+    let min = min_of(&mins, &ColumnKey::new("b"));
+
+    // Assert: a column with no listed minimum floors at zero.
+    assert_eq!(min, 0.0);
+}
+
+#[test]
+fn test_min_of_given_a_listed_key_returns_its_min() {
+    // Arrange
+    let mins = mins(&[("a", 50.0)]);
+
+    // Act
+    let min = min_of(&mins, &ColumnKey::new("a"));
+
+    // Assert
+    assert_eq!(min, 50.0);
 }
 
 #[test]

@@ -295,7 +295,7 @@ fn test_every_dialog_has_the_documented_title(#[case] id: &str, #[case] title: &
 }
 
 #[test]
-fn test_the_feature_unavailable_spec_is_a_one_button_close() {
+fn test_spec_given_feature_unavailable_returns_one_close_button() {
     // Act
     let found = spec("feature_unavailable_dlg").map(|dialog| {
         (

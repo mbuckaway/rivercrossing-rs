@@ -261,8 +261,16 @@ fn test_results_given_an_open_ride_draws_no_headline_line() {
         .texts()
         .iter()
         .any(|run| run.text.starts_with("Standings —"));
+    let headers = shown_headers(&fixture);
 
-    // Assert
+    // Assert: the table headers paint, and no headline does above them.
+    assert_eq!(
+        headers,
+        [
+            "Place", "Plate", "Entry", "Type", "Laps", "Hand", "Best 5", "Total"
+        ],
+        "the Teams table headers paint"
+    );
     assert!(!headline, "the dialog draws no headline above the notebook");
 }
 

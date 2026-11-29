@@ -291,7 +291,7 @@ const FRAME_BORDER: f32 = 2.0;
 /// The overlay floor asks the layer for the same width; the body carries it, because the pinned
 /// craft build caps a floating dialog at 80% of the room, and the frame still adds the regular pad
 /// on both sides plus a one-point border.
-fn body_min_width(ui: &Ui, spec: &DialogSpec) -> f32 {
+pub(crate) fn body_min_width(ui: &Ui, spec: &DialogSpec) -> f32 {
     let pad = Env::of(ui).tokens.space.pad.regular;
     (tier(spec) - 2.0 * pad - FRAME_BORDER).max(0.0)
 }

@@ -4970,6 +4970,32 @@ fn test_saved_dock_sash_given_a_fraction_rounds_it_up() {
     assert_eq!(saved, 851);
 }
 
+#[test]
+fn test_saved_dock_sash_given_a_half_point_rounds_away_from_zero() {
+    // Arrange: `f32::round` takes a half point up, away from zero.
+    let mut state = empty_state();
+    state.dock_sash = 850.5;
+
+    // Act
+    let saved = state.saved_dock_sash();
+
+    // Assert
+    assert_eq!(saved, 851);
+}
+
+#[test]
+fn test_saved_dock_sash_given_a_sash_above_the_i32_max_saturates() {
+    // Arrange: a sash beyond the i32 range, past every representable window.
+    let mut state = empty_state();
+    state.dock_sash = 3.0e9;
+
+    // Act
+    let saved = state.saved_dock_sash();
+
+    // Assert: the saturating cast pins it to the i32 maximum.
+    assert_eq!(saved, i32::MAX);
+}
+
 // ---------------------------------------------------- the feature-unavailable dialog
 
 #[test]

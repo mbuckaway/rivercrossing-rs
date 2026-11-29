@@ -8,6 +8,7 @@ use std::rc::Rc;
 use craft::egui::{Rect, Ui, Vec2};
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::runtime::access::Role;
+use craft::ui::runtime::env::Env;
 use craft::ui::testing::Fixture;
 use rivercrossing_cards::Card;
 use rivercrossing_ride::EntryId;
@@ -89,12 +90,46 @@ fn assert_column(fixture: &Fixture, origin: f32, captions: &[&str]) {
 fn test_detail_given_no_crossing_draws_nothing() {
     // Arrange: the dialog may show before its crossing is set, as any other report body.
     let state = Rc::new(RefCell::new(AppState::blank()));
+    state
+        .borrow_mut()
+        .dialogs
+        .open("crossing_detail_dlg", None)
+        .expect("the detail dialog opens");
+    let shown = Rc::clone(&state);
+    let mut fixture = Fixture::new(move |ui| {
+        crate::ui::views::dialogs::show(ui, &mut shown.borrow_mut());
+    });
+    fixture.room(Vec2::new(760.0, 600.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(3);
 
     // Act
-    let fixture = detail_fixture(&state);
+    let texts: Vec<&str> = fixture
+        .texts()
+        .iter()
+        .map(|run| run.text.as_str())
+        .collect();
 
-    // Assert
-    assert_eq!(fixture.texts().len(), 0);
+    // Assert: the dialog's own title paints, but the body draws no field caption.
+    assert!(
+        texts.contains(&"Crossing Detail"),
+        "the dialog title paints: {texts:?}"
+    );
+    let captions: Vec<&str> = texts
+        .iter()
+        .copied()
+        .filter(|text| {
+            [
+                "Rider", "Plate", "Time", "Total", "Team", "Lap", "Lap time", "Card",
+            ]
+            .contains(text)
+        })
+        .collect();
+    assert_eq!(
+        captions,
+        Vec::<&str>::new(),
+        "no crossing means no field grid"
+    );
 }
 
 #[test]
@@ -173,15 +208,19 @@ fn test_detail_given_the_held_status_puts_the_notice_under_the_grid() {
 
 #[test]
 fn test_detail_given_the_dialog_keeps_the_grid_inside_its_body() {
-    // Arrange: a room wide enough that the old columns stretched the dialog to its 80 % cap.
+    // Arrange: a room wide enough that stretchy columns once pulled the dialog to its 80 % cap.
     let state = detail_state();
     state
         .borrow_mut()
         .dialogs
         .open("crossing_detail_dlg", None)
         .expect("the detail dialog opens");
+    let spec = crate::ui::dialogs::spec::spec("crossing_detail_dlg").expect("the detail spec");
+    let pad = Rc::new(RefCell::new(0.0_f32));
+    let sink = Rc::clone(&pad);
     let shown = Rc::clone(&state);
     let mut fixture = Fixture::new(move |ui| {
+        *sink.borrow_mut() = Env::of(ui).tokens.space.pad.regular;
         crate::ui::views::dialogs::show(ui, &mut shown.borrow_mut());
     });
     fixture.room(Vec2::new(1600.0, 1000.0));
@@ -194,28 +233,37 @@ fn test_detail_given_the_dialog_keeps_the_grid_inside_its_body() {
         .expect("the detail dialog shows");
 
     // Act
-    let rider = text_rect(&fixture, "Rider").min.x;
-    let team_caption = text_rect(&fixture, "Team");
-    let team = team_caption.min.x;
+    let inner = dialog.shrink(*pad.borrow());
+    let rider = text_rect(&fixture, "Rider");
+    let team = text_rect(&fixture, "Team");
     let notice = text_rect(&fixture, "Held card: No — credited");
 
-    // Assert: the dialog is not stretched to the cap, both columns sit inside it, and the notice
-    // sits below the grid.
+    // Assert: the dialog renders its tier exactly, each caption sits inside the padded body, and
+    // the notice sits below the grid.
     assert!(
-        dialog.width() < 0.8 * 1600.0,
-        "the grid does not stretch the dialog to the cap: {dialog:?}"
+        (dialog.width() - crate::ui::views::dialogs::tier(spec)).abs() <= 4.0,
+        "the dialog renders its tier: {dialog:?}"
+    );
+    let captions = [
+        "Rider", "Plate", "Time", "Total", "Team", "Lap", "Lap time", "Card",
+    ];
+    let outside: Vec<&str> = captions
+        .iter()
+        .copied()
+        .filter(|caption| !inner.contains_rect(text_rect(&fixture, caption)))
+        .collect();
+    assert_eq!(
+        outside,
+        Vec::<&str>::new(),
+        "every caption sits inside the padded dialog: {inner:?}"
     );
     assert!(
-        rider > dialog.min.x && team < dialog.max.x,
-        "both columns sit inside the dialog: {rider} {team} {dialog:?}"
+        team.min.x > rider.min.x,
+        "the columns read left to right: {rider:?} {team:?}"
     );
     assert!(
-        team > rider,
-        "the columns read left to right: {rider} {team}"
-    );
-    assert!(
-        notice.min.y > team_caption.max.y,
-        "the notice follows the columns: {notice:?} {team_caption:?}"
+        notice.min.y > team.max.y,
+        "the notice follows the columns: {notice:?} {team:?}"
     );
 }
 
@@ -438,26 +486,40 @@ fn text_widths(fixture: &Fixture) -> Vec<f32> {
 
 #[test]
 fn test_set_start_fields_fill_the_body_width() {
-    // Arrange
+    // Arrange: the dialog frame pins its body to the set-start tier's body width.
     let state = Rc::new(RefCell::new(AppState::blank()));
     state
         .borrow_mut()
         .dialogs
         .open("set_start_dlg", None)
         .expect("the start dialog opens");
+    let spec = crate::ui::dialogs::spec::spec("set_start_dlg").expect("the frozen start dialog");
+    let expected = Rc::new(RefCell::new(0.0_f32));
+    let sink = Rc::clone(&expected);
+    let shown = Rc::clone(&state);
+    let mut fixture = Fixture::new(move |ui| {
+        *sink.borrow_mut() = crate::ui::views::dialogs::body_min_width(ui, spec);
+        crate::ui::views::dialogs::show(ui, &mut shown.borrow_mut());
+    });
+    fixture.room(Vec2::new(520.0, 600.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(3);
 
     // Act
-    let fixture = body_fixture(&state, set_start);
     let widths = text_widths(&fixture);
-    let narrow: Vec<f32> = widths
+    let expected = *expected.borrow();
+    let off: Vec<f32> = widths
         .iter()
         .copied()
-        .filter(|width| *width < 400.0)
+        .filter(|width| (width - expected).abs() > 4.0)
         .collect();
 
-    // Assert: both fields fill the narrow body, leaving no right band.
+    // Assert: both fields fill the narrow body, within a few points of its body width.
     assert_eq!(widths.len(), 2, "the dialog has two text fields");
-    assert!(narrow.is_empty(), "both fields fill the body: {widths:?}");
+    assert!(
+        off.is_empty(),
+        "both fields fill the {expected}-point body: {widths:?}"
+    );
 }
 
 #[test]

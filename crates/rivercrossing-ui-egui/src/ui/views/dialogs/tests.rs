@@ -471,7 +471,7 @@ fn test_button_label_given_the_unavailable_close_returns_ok() {
 }
 
 #[test]
-fn test_feature_unavailable_names_the_reason() {
+fn test_feature_unavailable_given_a_reason_paints_it() {
     // Arrange
     let (_, fixture) = unavailable_fixture("Open a ride first");
 

@@ -15,6 +15,7 @@ use craft::ui::testing::Fixture;
 use craft::ui::testing::focus::AccessActionKind;
 use rivercrossing_cards::JokersMode;
 use rivercrossing_ride::{EntryMode, PlateModel};
+use rstest::rstest;
 
 use super::{body, earlier, reordered, slot_at};
 use crate::ui::state::{AppState, SetupRadios};
@@ -192,11 +193,15 @@ fn test_body_draws_no_section_heading() {
         .filter_map(|target| fixture.tree().name_of(target.node))
         .collect();
 
-    // Assert: the mockup's body is flat, so no ruled section heading is drawn.
+    // Assert: the mockup's body is flat, so no ruled section heading is drawn, while the "Format"
+    // caption and a field caption still paint.
     assert!(
         headings.is_empty(),
         "the flat body draws no section heading: {headings:?}"
     );
+    let shown = texts(&fixture);
+    assert!(shown.contains(&"Format"), "the Format caption paints");
+    assert!(shown.contains(&"Ride name"), "the Ride name field paints");
 }
 
 /// The ride-setup captions in the mockup's reading order (`design/mockups/index.html`, `#s-setup`).
@@ -283,35 +288,67 @@ const FROZEN_CONTROLS: [(&str, &str); 26] = [
     ("setup_infobar", "Ride name is required"),
 ];
 
-/// Return the frozen controls whose rendered text is missing.
-fn missing_controls(fixture: &Fixture) -> Vec<&'static str> {
-    let shown: Vec<&str> = fixture
-        .texts()
-        .iter()
-        .map(|run| run.text.as_str())
-        .collect();
-    FROZEN_CONTROLS
-        .iter()
-        .filter(|(_, text)| !shown.contains(text))
-        .map(|(control, _)| *control)
-        .collect()
+/// Return whether the latest frame has an access node named *caption*.
+fn has_access_node(fixture: &Fixture, caption: &str) -> bool {
+    fixture.by_label(caption).is_some()
 }
 
-#[test]
-fn test_body_keeps_every_frozen_control() {
+#[rstest]
+#[case::name_input("name_input", "Ride name")]
+#[case::date_picker("date_picker", "Date")]
+#[case::start_time_picker("start_time_picker", "Start time")]
+#[case::venue_input("venue_input", "Venue")]
+#[case::lap_km_spin("lap_km_spin", "Lap length (km)")]
+#[case::organizer_input("organizer_input", "Organizer")]
+#[case::scorer_input("scorer_input", "Scorer")]
+#[case::duration_input("duration_input", "Duration (H:MM)")]
+#[case::min_lap_input("min_lap_input", "Min lap (M:SS)")]
+#[case::cap_choice("cap_choice", "Card cap")]
+#[case::solo_radio("solo_radio", "Solo")]
+#[case::mixed_radio("mixed_radio", "Mixed (teams)")]
+#[case::team_size_spin("team_size_spin", "Team size")]
+#[case::pooled_radio("pooled_radio", "Rider plates (pooled)")]
+#[case::relay_radio("relay_radio", "Team relay")]
+#[case::decks_spin("decks_spin", "Decks")]
+#[case::jokers_spin("jokers_spin", "Jokers")]
+#[case::jokers_per_deck_radio("jokers_per_deck_radio", "Per deck")]
+#[case::jokers_total_radio("jokers_total_radio", "Total")]
+#[case::hold_short_radio("hold_short_radio", "Hold short-lap cards for review")]
+#[case::always_deal_radio("always_deal_radio", "Always deal cards")]
+#[case::tiebreak_list("tiebreak_list", "Tie-break order")]
+#[case::logo_preview_bmp("logo_preview_bmp", "LOGO")]
+#[case::logo_status_lbl("logo_status_lbl", "NO LOGO")]
+#[case::logo_browse_btn("logo_browse_btn", "Browse…")]
+#[case::setup_infobar("setup_infobar", "Ride name is required")]
+fn test_body_keeps_frozen_control_in_the_access_tree(#[case] control: &str, #[case] caption: &str) {
     // Arrange: the infobar renders only when the presenter refused the last save.
     let state = setup_state();
     state.borrow_mut().setup_errors = Some(vec!["Ride name is required".to_owned()]);
 
     // Act
     let fixture = setup_fixture(&state);
-    let missing = missing_controls(&fixture);
 
-    // Assert: every frozen control of the window still renders.
+    // Assert: the frozen control's access node is present in the tree.
     assert!(
-        missing.is_empty(),
-        "the frozen controls still render: {missing:?}"
+        has_access_node(&fixture, caption),
+        "the frozen control {control} keeps its access node `{caption}`"
     );
+}
+
+#[test]
+fn test_body_frozen_control_cases_cover_the_registry() {
+    // Arrange: the id list the automation contract freezes for the window.
+    let registry = crate::ui::ids::controls("ride_setup_dlg").expect("the frozen setup window");
+    let mut listed: Vec<&str> = registry.to_vec();
+    listed.sort_unstable();
+    let mut covered: Vec<&str> = FROZEN_CONTROLS
+        .iter()
+        .map(|(control, _)| *control)
+        .collect();
+    covered.sort_unstable();
+
+    // Assert: every frozen id has a case, so no control escapes the access-tree check.
+    assert_eq!(covered, listed);
 }
 
 // --------------------------------------------------------------------- the logo

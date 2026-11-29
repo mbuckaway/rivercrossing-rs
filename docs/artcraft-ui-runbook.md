@@ -196,6 +196,34 @@ layer check (`cargo xtask layers`) fails if any crate below `ui-egui` depends on
 - **No literal sizes/colors** — craft's `design-lint` rules and `CODINGSTANDARDS-UX-DESKTOP.md` forbid
   magic numbers and named color constants; use semantic tokens.
 
+## 8b. Round-2 additions (dialog tiers, columns, docks, captures)
+
+- **Dialog width tiers live in the body, not the overlay.** `views/dialogs.rs::show` pins the
+  dialog body to `tier(spec)` less the frame chrome, and widens the overlay's
+  `ContentCapped` fit to 96 % (`OverlayFit::ContentCapped(ViewportShare::new(0.96, 0.9))`).
+  Two craft behaviours forced this: a floating dialog is capped at 80 % of the window (which
+  holds a 980 pt dialog to 880 at the 1100 pt minimum), and `Overlay::min_width` alone does
+  not widen a content-sized dialog. `tier(&DialogSpec)` is guarded by a test that every
+  frozen dialog is classified once.
+- **Table columns are app-owned.** craft has no per-column minimum and its drag floor is two
+  control heights, so `ui/table_fit.rs` fits every column each frame: a measured title
+  minimum, the design default, the user's stored width, and the slack shared over the elastic
+  columns. The resize events are consumed into `AppState::column_widths`; hidden columns keep
+  their stored width. Measure the room at the `show_items` call site — the docks nest twice.
+- **The crossings divider is hand-rolled.** craft's `Splitter` is paint-only; the app draws a
+  `Sense::drag()` handle labelled `Role::Splitter` and splits at `AppState::dock_sash`, whose
+  geometry (`DEFAULT_SASH`, `FEED_MIN`, `dock_widths`) lives in `ui/layout.rs`. The sash is
+  written to `splitter_sash` on drag end only, because the app does not save settings on exit.
+- **Captures.** `tools/ui-review/capture.py --theme light` seeds the run's own settings file
+  and writes `<out>/light/`; each recipe runs in its own process and home, so no ride leaks
+  between screens. Use `await_dialog` before setting fields and `await_present` after a
+  create (a queued `ui.dialog.set` lands on the app's next pass, so `settle` forces it). The
+  debug-only `ui.review` method opens the four dialogs the channel cannot otherwise reach
+  (CSV preview, resume, blocked start, publish progress).
+- **31 goldens**, not 30: the `feature_unavailable` notice is the new one.
+- **Review capture scale.** The committed round-2 captures are half-scale (1480×890) so the
+  evidence stays reviewable without bloating the tree; regenerate at full size locally.
+
 ## 9. References
 
 - `design/docs-md/ui-contract.md` — the window/menu/control/flow contract.

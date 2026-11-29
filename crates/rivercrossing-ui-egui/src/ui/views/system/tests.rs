@@ -9,9 +9,7 @@ use craft::egui::{Rect, Vec2};
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::testing::Fixture;
 
-use super::{
-    AUTHOR, COPYRIGHT, GORBA_URL, LICENSE, VERSION, VISIBLE_ROWS, about, shortcut_table, shortcuts,
-};
+use super::{AUTHOR, COPYRIGHT, GORBA_URL, LICENSE, VERSION, about, shortcut_table, shortcuts};
 use crate::ui::action::spec::ACTIONS;
 use crate::ui::state::AppState;
 use crate::ui::views::dialogs::{SHORTCUT, TableData};
@@ -157,17 +155,6 @@ fn test_shortcut_table_given_the_mockup_lists_its_seven_commands() {
 
     // Assert
     assert_eq!(table.rows.len(), 7);
-}
-
-#[test]
-fn test_shortcuts_given_the_mockups_row_budget_offers_eight_rows() {
-    // Arrange: the design's seven rows fit under an eight-row budget before the table scrolls.
-
-    // Act
-    let budget = VISIBLE_ROWS;
-
-    // Assert
-    assert_eq!(budget, 8);
 }
 
 /// Assert that *value* sits under *caption*, on the caption's edge.

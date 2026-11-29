@@ -372,22 +372,30 @@ fn test_app_logic_focus_signal_on_wayland_requests_attention_on_the_later_pass()
 
 #[test]
 fn test_app_logic_without_a_focus_signal_sends_no_raise() {
-    // Arrange
-    let (app, _directory) = headless_app(None);
+    // Arrange: a quit deadline in the past makes this pass send an unrelated Close.
+    let (app, _directory) = headless_app(Some(Duration::ZERO));
     let ctx = Context::default();
 
     // Act
     let output = ctx.run_logic(&RawInput::default(), |ctx| app.borrow_mut().logic(ctx));
-
-    // Assert
-    let raised = output
+    let commands = output
         .viewport_commands
         .get(&ViewportId::ROOT)
-        .is_some_and(|commands| {
-            commands.contains(&ViewportCommand::Focus)
-                || commands.contains(&ViewportCommand::Minimized(false))
-        });
-    assert!(!raised);
+        .expect("the quit deadline sends its Close this pass");
+
+    // Assert: the unrelated Close rides the pass, and no raise command does.
+    assert!(
+        commands.contains(&ViewportCommand::Close),
+        "the quit deadline closes this pass"
+    );
+    assert!(
+        !commands.contains(&ViewportCommand::Focus),
+        "no focus signal means no focus command"
+    );
+    assert!(
+        !commands.contains(&ViewportCommand::Minimized(false)),
+        "no focus signal means no restore command"
+    );
 }
 
 /// Return a raw input that reports the root viewport minimized.
@@ -730,7 +738,7 @@ fn separator_before(rows: &[menu::MenuRow], id: crate::ui::action::id::ActionId)
 }
 
 #[test]
-fn test_the_menu_opens_the_view_density_group_after_a_separator() {
+fn test_menu_given_the_view_density_group_opens_it_after_a_separator() {
     // Arrange
     let state = AppState::blank();
 
@@ -753,7 +761,7 @@ fn test_the_menu_opens_the_view_density_group_after_a_separator() {
 }
 
 #[test]
-fn test_the_menu_opens_the_view_text_size_group_after_a_separator() {
+fn test_menu_given_the_view_text_size_group_opens_it_after_a_separator() {
     // Arrange
     let state = AppState::blank();
 
@@ -780,7 +788,7 @@ fn test_the_menu_opens_the_view_text_size_group_after_a_separator() {
 }
 
 #[test]
-fn test_the_menu_keeps_the_results_publish_group_separator() {
+fn test_menu_given_the_results_publish_group_keeps_its_separator() {
     // Arrange
     let state = AppState::blank();
 
