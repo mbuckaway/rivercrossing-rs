@@ -8,11 +8,15 @@ calls, and copies each screenshot out of `target/control/` into the review folde
 
 Usage:
     python3 tools/ui-review/capture.py --recipe tools/ui-review/recipes/console-no-ride.json
-    python3 tools/ui-review/capture.py --all
+    python3 tools/ui-review/capture.py --all --out design/screenshots/review/round2/before
 
 A recipe is JSON: {"screen": "console-no-ride", "theme": "light", "steps": [...]}.
+Each recipe runs in its own process against its own config dir, so a ride one recipe
+creates cannot leak into the next. When `theme` is set it is written as the appearance mode
+and the screenshots land in the `--out` directory's `<theme>/` subdirectory.
 Each step is one of:
     {"command": "<action id>"}          ui.command {"name": ...}
+    {"review": "<dialog id>"}           ui.review {"dialog": ...} (the debug review seam)
     {"click": {"label": "Riders"}}      ui.click {"selector": <selector>}
     {"set": {"label": "...", "value": "..."}}   ui.set
     {"wait": 0.3}                       sleep, to let a queued command land
@@ -73,10 +77,35 @@ class Channel:
             pass
 
 
+def config_dir(home: Path) -> Path:
+    """The app's per-user config directory under *home* (`crates/rivercrossing-store/src/paths.rs`)."""
+    if sys.platform == "darwin":
+        return home / "Library" / "Application Support" / "RiverCrossing"
+    return home / ".config" / "RiverCrossing"
+
+
+def seed_settings(home: Path, theme: str | None) -> None:
+    """Write the run's settings file so the app opens in *theme*, an appearance mode."""
+    if theme is None:
+        return
+    if theme not in ("light", "dark", "system"):
+        raise RuntimeError(f"unknown appearance {theme!r}; expected light, dark or system")
+    directory = config_dir(home)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "settings.json").write_text(json.dumps({"appearance": theme}) + "\n")
+
+
 def launch(binary: Path, workspace: Path, home: Path) -> tuple[subprocess.Popen, str, int]:
     """Start the app against a clean per-run config dir; return its process, host and port."""
     token = secrets.token_hex(32)
-    env = {**os.environ, "HOME": str(home)}
+    # HOME plus the XDG dirs keep every per-user path inside the run's home on Linux too,
+    # so a capture can never read or write the operator's real settings or database.
+    env = {
+        **os.environ,
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "XDG_DATA_HOME": str(home / ".local" / "share"),
+    }
     process = subprocess.Popen(
         [str(binary), "--control", "0", "--control-token", token],
         cwd=workspace,
@@ -124,6 +153,8 @@ def run_recipe(channel: Channel, workspace: Path, recipe: dict, out: Path) -> li
     for step in recipe.get("steps", []):
         if "command" in step:
             channel.call("ui.command", {"name": step["command"]})
+        elif "review" in step:
+            channel.call("ui.review", {"dialog": step["review"]})
         elif "click" in step:
             channel.call("ui.click", {"selector": step["click"]})
         elif "click_first" in step:
@@ -204,15 +235,53 @@ def run_recipe(channel: Channel, workspace: Path, recipe: dict, out: Path) -> li
                 raise RuntimeError(f"the deleted ride {name!r} is still in the library")
         elif "wait" in step:
             time.sleep(float(step["wait"]))
+        elif "settle" in step:
+            # A queued edit (`ui.dialog.set`) is applied on the app's next pass; an access-tree
+            # read forces that pass, so a confirm that follows sees the values just set.
+            channel.call("ui.accessTree", {})
+            if step["settle"]:
+                time.sleep(float(step["settle"]) if isinstance(step["settle"], (int, float)) else 0.2)
+        elif "await_dialog" in step:
+            # A dialog opens on the app's next pass; setting a field before that is dropped.
+            deadline = time.time() + float(step.get("timeout", 10))
+            while True:
+                tree = channel.call("ui.accessTree", {})
+                nodes = tree.get("nodes") if isinstance(tree, dict) else None
+                if any(n.get("role") == "Dialog" for n in nodes or []):
+                    break
+                if time.time() > deadline:
+                    raise RuntimeError("no dialog opened in time")
+                time.sleep(0.2)
+        elif "await_present" in step:
+            # Poll the access tree until the text appears (a created ride, a loaded list).
+            text = step["await_present"]
+            deadline = time.time() + float(step.get("timeout", 10))
+            while True:
+                tree = channel.call("ui.accessTree", {})
+                if _tree_mentions(tree, text):
+                    break
+                if time.time() > deadline:
+                    raise RuntimeError(f"{text!r} never appeared in the access tree")
+                time.sleep(0.2)
         elif "shot" in step:
             name = step["shot"]
             # An idle, unfocused window stops presenting frames; a same-size resize asks for one.
-            try:
-                channel.call("ui.resize", {"width": 1480, "height": 890})
-            except RuntimeError:
-                pass
-            time.sleep(0.2)
-            channel.call("ui.screenshot", {"path": name})
+            # A busy frame (a simulator run) can still miss the 8 s capture deadline, so retry.
+            problem = None
+            for attempt in range(3):
+                try:
+                    channel.call("ui.resize", {"width": 1480, "height": 890})
+                except RuntimeError:
+                    pass
+                time.sleep(0.2 + 0.6 * attempt)
+                try:
+                    channel.call("ui.screenshot", {"path": name})
+                    problem = None
+                    break
+                except RuntimeError as error:
+                    problem = error
+            if problem is not None:
+                raise problem
             source = workspace / "target" / "control" / name
             if not source.is_file():
                 raise RuntimeError(f"ui.screenshot did not write {source}")
@@ -224,6 +293,31 @@ def run_recipe(channel: Channel, workspace: Path, recipe: dict, out: Path) -> li
     return captured
 
 
+def run_one(
+    arguments: argparse.Namespace, recipe: dict, theme: str | None, home: Path
+) -> list[Path]:
+    """Launch the app for one recipe against *home* and return the captured files."""
+    seed_settings(home, theme)
+    out = arguments.out / theme if theme else arguments.out
+    process, host, port = launch(arguments.binary, arguments.workspace, home)
+    try:
+        channel = Channel(host, port, token=process.args[-1])
+        try:
+            files = run_recipe(channel, arguments.workspace, recipe, out)
+            try:
+                channel.call("ui.command", {"name": "app_quit"})
+            except Exception:
+                pass
+            return files
+        finally:
+            channel.close()
+    finally:
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=DEFAULT_BIN)
@@ -233,10 +327,17 @@ def main() -> int:
         "--home",
         type=Path,
         default=None,
-        help="config dir for the run (default: a fresh temp dir, so captures are deterministic)",
+        help="config dir shared by every recipe (default: a fresh one per recipe)",
     )
     parser.add_argument("--recipe", type=Path, action="append", default=[])
     parser.add_argument("--all", action="store_true", help="run every recipe in recipes/")
+    parser.add_argument(
+        "--theme",
+        action="append",
+        choices=("light", "dark"),
+        default=[],
+        help="appearance mode to sweep every recipe with (repeat for both themes)",
+    )
     arguments = parser.parse_args()
 
     recipes = list(arguments.recipe)
@@ -247,33 +348,29 @@ def main() -> int:
     if not arguments.binary.is_file():
         parser.error(f"no debug binary at {arguments.binary}; run `cargo build -p rivercrossing`")
 
-    home = arguments.home or Path(tempfile.mkdtemp(prefix="rc-capture-"))
-    process, host, port = launch(arguments.binary, arguments.workspace, home)
     failures = 0
-    try:
-        channel = Channel(host, port, token=process.args[-1])
+    themes: list[str | None] = list(arguments.theme) or [None]
+    for path in recipes:
         try:
-            for path in recipes:
-                recipe = json.loads(path.read_text())
-                try:
-                    files = run_recipe(channel, arguments.workspace, recipe, arguments.out)
-                except Exception as error:  # one bad recipe must not stop the sweep
-                    failures += 1
-                    print(f"FAIL {path.name}: {error}", file=sys.stderr)
-                    continue
-                for file in files:
-                    print(file.relative_to(REPO))
+            recipe = json.loads(path.read_text())
+        except Exception as error:
+            failures += 1
+            print(f"FAIL {path.name}: {error}", file=sys.stderr)
+            continue
+        for theme in themes:
+            home = arguments.home or Path(tempfile.mkdtemp(prefix="rc-capture-"))
+            chosen = theme or recipe.get("theme")
             try:
-                channel.call("ui.command", {"name": "app_quit"})
-            except Exception:
-                pass
-        finally:
-            channel.close()
-    finally:
-        try:
-            process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            process.kill()
+                files = run_one(arguments, recipe, chosen, home)
+            except Exception as error:  # one bad recipe must not stop the sweep
+                failures += 1
+                print(f"FAIL {path.name} ({chosen or 'default theme'}): {error}", file=sys.stderr)
+                continue
+            for file in files:
+                try:
+                    print(file.relative_to(REPO))
+                except ValueError:
+                    print(file)
     return 1 if failures else 0
 
 

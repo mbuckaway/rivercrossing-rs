@@ -1,0 +1,8 @@
+{
+  "screen": "publish-running",
+  "steps": [
+    { "review": "publish_running_dlg" },
+    { "wait": 0.6 },
+    { "shot": "publish-running.png" }
+  ]
+}

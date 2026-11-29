@@ -4676,3 +4676,167 @@ fn test_open_set_start_given_an_event_date_seeds_the_picker() -> Result<(), Stri
     assert_eq!(state.dialogs.field("start_date_picker"), Some("2026-09-20"));
     Ok(())
 }
+
+// -------------------------------------------------------- review control
+
+#[test]
+fn test_review_dialog_given_csv_preview_opens_the_preview() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../rivercrossing-csvio/fixtures/dup_plate.csv");
+
+    // Act
+    let result = state.review_dialog("csv_preview_dlg", Some(path.as_path()));
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        state.dialogs.top().map(|dialog| dialog.id),
+        Some("csv_preview_dlg")
+    );
+    assert_eq!(
+        state
+            .csv_preview
+            .preview
+            .as_ref()
+            .map(|preview| preview.entries.len()),
+        Some(2)
+    );
+    Ok(())
+}
+
+#[test]
+fn test_review_dialog_given_csv_preview_without_a_ride_refuses() {
+    // Arrange
+    let mut state = empty_state();
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../rivercrossing-csvio/fixtures/dup_plate.csv");
+
+    // Act
+    let result = state.review_dialog("csv_preview_dlg", Some(path.as_path()));
+
+    // Assert
+    assert_eq!(result, Err("Open a ride first".to_owned()));
+    assert_eq!(state.dialogs.top(), None);
+}
+
+#[test]
+fn test_review_dialog_given_resume_opens_the_resume_dialog() -> Result<(), String> {
+    // Arrange
+    let mut state = empty_state();
+    state.ride = loaded_ride(RidePhase::Running)?;
+
+    // Act
+    let result = state.review_dialog("resume_dlg", None);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        state.dialogs.top().map(|dialog| dialog.id),
+        Some("resume_dlg")
+    );
+    let message = state.launch_message.as_deref().unwrap_or_default();
+    assert!(message.contains(RIDE_NAME), "{message}");
+    Ok(())
+}
+
+#[test]
+fn test_review_dialog_given_resume_without_a_ride_refuses() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.review_dialog("resume_dlg", None);
+
+    // Assert
+    assert_eq!(result, Err("Open a ride first".to_owned()));
+}
+
+#[test]
+fn test_review_dialog_given_start_blocked_opens_the_blocked_dialog() -> Result<(), String> {
+    // Arrange
+    let mut state = empty_state();
+    let mut ride =
+        loaded_ride(RidePhase::Draft)?.ok_or_else(|| "the draft ride is not built".to_owned())?;
+    ride.engine
+        .update_config(
+            RideConfig::new(RideConfigParams {
+                lap_km: 8.0,
+                planned_duration_s: 21_600,
+                min_lap_s: 1_200,
+                ..RideConfigParams::default()
+            })
+            .map_err(|error| error.to_string())?,
+        )
+        .map_err(|error| error.to_string())?;
+    state.ride = Some(ride);
+
+    // Act
+    let result = state.review_dialog("start_blocked_dlg", None);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        state.dialogs.top().map(|dialog| dialog.id),
+        Some("start_blocked_dlg")
+    );
+    Ok(())
+}
+
+#[test]
+fn test_review_dialog_given_start_blocked_without_a_ride_refuses() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.review_dialog("start_blocked_dlg", None);
+
+    // Assert
+    assert_eq!(result, Err("Open a ride first".to_owned()));
+    assert_eq!(state.notice, None);
+}
+
+#[test]
+fn test_review_dialog_given_publish_running_opens_the_dialog() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.review_dialog("publish_running_dlg", None);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        state.dialogs.top().map(|dialog| dialog.id),
+        Some("publish_running_dlg")
+    );
+    assert_eq!(state.publish_status, "Publishing to https://example.test…");
+}
+
+#[test]
+fn test_review_dialog_given_publish_running_names_the_configured_site() {
+    // Arrange
+    let mut state = empty_state();
+    "https://club.test".clone_into(&mut state.settings.wp_url);
+
+    // Act
+    let result = state.review_dialog("publish_running_dlg", None);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(state.publish_status, "Publishing to https://club.test…");
+}
+
+#[test]
+fn test_review_dialog_given_an_unknown_dialog_refuses() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.review_dialog("no_such_dlg", None);
+
+    // Assert
+    assert_eq!(result, Err("no review scenario for no_such_dlg".to_owned()));
+    assert_eq!(state.dialogs.top(), None);
+}

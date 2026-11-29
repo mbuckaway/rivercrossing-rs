@@ -14,7 +14,7 @@ use rivercrossing_roster::enums::EntryType;
 use rivercrossing_roster::roster::Roster;
 use rivercrossing_roster::types::Rider;
 use rivercrossing_store::settings::AppSettings;
-use rivercrossing_store::{AuditRow, PreviousSession, RideRow, StoreError};
+use rivercrossing_store::{AuditRow, PreviousSession, RideRow, SessionState, StoreError};
 use uuid::Uuid;
 
 use time::{Date, OffsetDateTime, Time};
@@ -2884,6 +2884,67 @@ impl AppState {
     fn persist_settings(&mut self) {
         if let Err(error) = self.save_settings() {
             self.note(error.to_string());
+        }
+    }
+
+    // -------------------------------------------------------- review control
+
+    /// Open one dialog that a UI-review recipe cannot otherwise reach.
+    ///
+    /// The debug control channel calls this so a review capture can show every dialog. The resume
+    /// and publish dialogs normally follow the process's first store reply or a real job, so the
+    /// state seeds those preconditions here.
+    ///
+    /// # Errors
+    ///
+    /// Return the no-ride refusal, the CSV reader's refusal, or an unknown-scenario message.
+    pub(crate) fn review_dialog(&mut self, id: &str, path: Option<&Path>) -> Result<(), String> {
+        match id {
+            "csv_preview_dlg" => self.preview_csv(path.unwrap_or(Path::new(
+                "crates/rivercrossing-csvio/fixtures/dup_plate.csv",
+            ))),
+            "resume_dlg" => {
+                let Some(ride) = self.ride.as_ref() else {
+                    return Err(NO_RIDE.to_owned());
+                };
+                let row = RideRow {
+                    id: ride.ride_id,
+                    name: ride.config.name.clone(),
+                    event_date: ride.config.event_date,
+                    status: ride.engine.state(),
+                    entries: u32::try_from(ride.roster.entries().len()).unwrap_or(0),
+                };
+                let session = PreviousSession {
+                    state: SessionState::RunningAtExit,
+                    ride_id: Some(ride.ride_id),
+                    ended_at: Some(OffsetDateTime::UNIX_EPOCH),
+                };
+                self.set_library_rows(vec![row]);
+                self.previous_session = Some(session);
+                self.launch_resolved = false;
+                self.reconcile_launch();
+                Ok(())
+            }
+            "start_blocked_dlg" => {
+                if self.ride.is_none() {
+                    return Err(NO_RIDE.to_owned());
+                }
+                self.start_ride();
+                Ok(())
+            }
+            "publish_running_dlg" => {
+                let url = if self.settings.wp_url.is_empty() {
+                    "https://example.test".to_owned()
+                } else {
+                    self.settings.wp_url.clone()
+                };
+                format!("Publishing to {url}…").clone_into(&mut self.publish_status);
+                self.dialogs
+                    .open("publish_running_dlg", None)
+                    .map_err(|_| "the publish progress window refuses to open".to_owned())?;
+                Ok(())
+            }
+            other => Err(format!("no review scenario for {other}")),
         }
     }
 }

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The pure automation actions: `ui.command`, `ui.inspect`, `ui.set`, `ui.dialog.*` and the click
-//! selector's action lookup, over the §15 action registry and the dialog host.
+//! The pure automation actions: `ui.command`, `ui.inspect`, `ui.set`, `ui.review`, `ui.dialog.*`
+//! and the click selector's action lookup, over the §15 action registry and the dialog host.
+
+use std::path::Path;
 
 use serde_json::{Value, json};
 
@@ -67,6 +69,19 @@ pub(crate) fn set(state: &mut AppState, params: &Value) -> Result<Value, String>
     check_window(state, params, "ui.set")?;
     set_top_field(state, field, value)?;
     Ok(json!({ "ok": true }))
+}
+
+/// Apply `ui.review`: open one dialog that a review recipe cannot otherwise reach.
+///
+/// # Errors
+///
+/// Returns a message when `dialog` or `path` is not a string, when the scenario needs a ride and
+/// none is open, when the CSV file cannot be read, or when `dialog` names no review scenario.
+pub(crate) fn review(state: &mut AppState, params: &Value) -> Result<Value, String> {
+    let dialog = param_str(params, "dialog", "ui.review")?;
+    let path = optional_str(params, "path", "ui.review")?.map(Path::new);
+    state.review_dialog(dialog, path)?;
+    Ok(json!({ "dialog": dialog }))
 }
 
 /// Apply a `ui.dialog.*` method: a top-dialog field write, Enter (`confirm`) or Esc (`cancel`).

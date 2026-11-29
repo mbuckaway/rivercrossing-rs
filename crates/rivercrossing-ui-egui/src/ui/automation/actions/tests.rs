@@ -7,7 +7,7 @@ use pretty_assertions::assert_eq;
 use rstest::rstest;
 use serde_json::{Value, json};
 
-use super::{action_target, command, dialog, inspect, set};
+use super::{action_target, command, dialog, inspect, review, set};
 use crate::ui::action::spec::{CommandId, NativeDialog};
 use crate::ui::presenters::console;
 use crate::ui::state::{AppState, NativeTask};
@@ -569,4 +569,59 @@ fn test_dialog_confirm_given_a_refused_form_reports_the_message() -> Result<(), 
     );
     assert!(state.pending_create.is_none());
     Ok(())
+}
+
+// ------------------------------------------------------------- ui.review
+
+#[test]
+fn test_review_given_a_dialog_opens_it_and_echoes_the_id() -> Result<(), String> {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let reply = review(&mut state, &json!({"dialog": "publish_running_dlg"}))?;
+
+    // Assert
+    assert_eq!(reply, json!({"dialog": "publish_running_dlg"}));
+    assert_eq!(
+        state.dialogs.top().map(|dialog| dialog.id),
+        Some("publish_running_dlg")
+    );
+    Ok(())
+}
+
+#[test]
+fn test_review_given_a_missing_dialog_errors() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let reply = review(&mut state, &json!({}));
+
+    // Assert
+    assert_eq!(reply, Err("ui.review needs a string `dialog`".to_owned()));
+}
+
+#[test]
+fn test_review_given_a_non_string_path_errors() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let reply = review(&mut state, &json!({"dialog": "csv_preview_dlg", "path": 7}));
+
+    // Assert
+    assert_eq!(reply, Err("ui.review needs a string `path`".to_owned()));
+}
+
+#[test]
+fn test_review_given_an_unknown_dialog_errors() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let reply = review(&mut state, &json!({"dialog": "nope"}));
+
+    // Assert
+    assert_eq!(reply, Err("no review scenario for nope".to_owned()));
 }

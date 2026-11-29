@@ -1,0 +1,17 @@
+{
+  "screen": "resume",
+  "steps": [
+    { "command": "mi_new_ride" },
+    { "await_dialog": true },
+    { "dialog_set": { "field": "name_input", "value": "RESUME ME RIDE" } },
+    { "dialog_set": { "field": "venue_input", "value": "Kamloops" } },
+    { "dialog_set": { "field": "organizer_input", "value": "GORBA" } },
+    { "dialog_set": { "field": "scorer_input", "value": "Scorer" } },
+    { "settle": 0.3 },
+    { "dialog_confirm": true },
+    { "await_present": "RESUME ME RIDE" },
+    { "review": "resume_dlg" },
+    { "wait": 0.8 },
+    { "shot": "resume.png" }
+  ]
+}
