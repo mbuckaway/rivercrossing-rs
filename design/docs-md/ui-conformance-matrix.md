@@ -119,7 +119,8 @@ python3 tools/ui-review/capture.py --all --theme light \
 ```
 
 Each recipe runs in its own process and its own temporary home, so no ride leaks between
-screens. `csv-preview`, `resume`, `start-blocked` and `publish-running` open through the
+screens. The committed captures are the 1480×890 half-scale copy (the tool writes at the
+window's device pixels). `csv-preview`, `resume`, `start-blocked` and `publish-running` open through the
 debug-only `ui.review` seam because the control channel has no other path to them.
 
 Tiers come from each mockup section's class (`design/mockups/chrome.css:137-140`):
@@ -137,34 +138,42 @@ PASS rule, measured from the AccessKit rects in the Tier A `Fixture` harness (th
 3. every row's trailing gap after its last control is within the same bound;
 4. every frozen control id the mockup shows is present.
 
-| Screen | Dialog id | Tier | Capture | Width | Verdict |
+| Screen | Dialog id | Tier | Capture (after) | Width | Verdict |
 |---|---|---|---|---|---|
-| Ride Setup | `ride_setup_dlg` | 980 | pending | pending | pending |
-| Rider Editor | `rider_editor_dlg` | 980 | pending | pending | pending |
-| Import Riders | `csv_preview_dlg` | 980 | pending | pending | pending |
-| Teams Editor | `team_editor_dlg` | 980 | pending | pending | pending |
-| Rider Issues | `rider_issues_dlg` | 980 | pending | pending | pending |
-| Standings | `results_dlg` | 980 | pending | pending | pending |
-| Ride Library | `ride_library_dlg` | 980 | pending | pending | pending |
-| Audit Trail | `audit_dlg` | 980 | pending | pending | pending |
-| Add/Edit Rider | `add_rider_dlg` | 760 | pending | pending | pending |
-| Add/Edit Team | `add_team_dlg` | 760 | pending | pending | pending |
-| Edit Crossing | `edit_crossing_dlg` | 760 | pending | pending | pending |
-| Keyboard Shortcuts | `shortcuts_dlg` | 760 | pending | pending | pending |
-| Settings | `settings_dlg` | 760 | pending | pending | pending |
-| Evaluator Self-Test | `selftest_dlg` | 760 | pending | pending | pending |
-| Crossing Detail | `crossing_detail_dlg` | 760 | pending | pending | pending |
-| Publish to WordPress | `publish_wordpress_dlg` | 760 | pending | pending | pending |
-| Rider Simulator | `simulation_dlg` | 760 | pending | pending | pending |
-| Cannot Start Ride | `start_blocked_dlg` | 440 | pending | pending | pending |
-| Ride Is Running | `exit_running_dlg` | 440 | pending | pending | pending |
-| Delete Ride | `delete_ride_dlg` | 440 | pending | pending | pending |
-| Resume Ride | `resume_dlg` | 440 | pending | pending | pending |
-| Set Start Time | `set_start_dlg` | 440 | pending | pending | pending |
-| About | `about_dlg` | 440 | pending | pending | pending |
-| Deal Bonus Card | `manual_deal_dlg` | 440 | pending | pending | pending |
-| Mark DNF | `dnf_confirm_dlg` | 440 | pending | pending | pending |
-| Void Card | `void_card_confirm_dlg` | 440 | pending | pending | pending |
-| Plate | `crossing_number_dlg` | 440 | pending | pending | pending |
-| Publishing to WordPress | `publish_running_dlg` | 440 | pending | pending | pending |
-| Simulating… | `sim_running_dlg` | 440 | pending | pending | pending |
+| Ride Setup | `ride_setup_dlg` | 980 | `after/light/ride-setup.png` | tier ±4 | Flat body with one quiet Format caption; the five ruled sections removed. |
+| Rider Editor | `rider_editor_dlg` | 980 | `after/light/rider-editor.png` | tier ±4 | Search and Add/Edit/Delete in one row above the split; split hugs its rows. |
+| Import Riders | `csv_preview_dlg` | 980 | `after/light/csv-preview.png` | tier ±4 | Conflict warning under the import options. Accepted delta: the conflicts table stays two columns (the model carries row + message only). |
+| Teams Editor | `team_editor_dlg` | 980 | `after/light/team-editor.png` | tier ±4 | Split hugs its rows; members table elastic. |
+| Rider Issues | `rider_issues_dlg` | 980 | `after/light/rider-issues.png` | tier ±4 | Structure already matched; the table now fits the body. |
+| Standings | `results_dlg` | 980 | `after/light/standings-full.png` | tier ±4 | Headline removed; stale notice, tabs and fitted table remain. |
+| Ride Library | `ride_library_dlg` | 980 | `after/light/ride-library.png` | tier ±4 | Already matched; the table fits the body. |
+| Audit Trail | `audit_dlg` | 980 | `after/light/audit.png` | tier ±4 | Already matched; filters above a fitted table. |
+| Add/Edit Rider | `add_rider_dlg` | 760 | `after/light/add-rider.png` | tier ±4 | Rows re-paired: Plate|Sex, First|Last, Team alone; fields fill their cells. |
+| Add/Edit Team | `add_team_dlg` | 760 | `after/light/add-team.png` | tier ±4 | Fields fill the body; no right band. |
+| Edit Crossing | `edit_crossing_dlg` | 760 | `after/light/edit-crossing.png` | tier ±4 | Fields fill the body. |
+| Keyboard Shortcuts | `shortcuts_dlg` | 760 | `after/light/shortcuts.png` | tier ±4 | Row budget 8, Command elastic; seven registry rows. |
+| Settings | `settings_dlg` | 760 | `after/light/settings.png` | tier ±4 | Quiet captions, theme first, axes stacked; now the 760 tier. |
+| Evaluator Self-Test | `selftest_dlg` | 760 | `after/light/self-test.png` | tier ±4 | Mono panel capped at 280 with a scroll; no 80 % stretch. |
+| Crossing Detail | `crossing_detail_dlg` | 760 | `after/light/crossing-detail.png` | tier ±4 | Two equal label/value columns filling the body; held notice below. |
+| Publish to WordPress | `publish_wordpress_dlg` | 760 | `after/light/publish-wordpress.png` | tier ±4 | Sections removed; fields bounded to the 760 body. |
+| Rider Simulator | `simulation_dlg` | 760 | `after/light/simulation.png` | tier ±4 | Eight controls paired in the mockup's four rows. |
+| Cannot Start Ride | `start_blocked_dlg` | 440 | `after/light/start-blocked.png` | tier ±4 | Narrow tier; reason list and OK. |
+| Ride Is Running | `exit_running_dlg` | 440 | `after/light/exit-running.png` | tier ±4 | Narrow tier; message and the three choices. |
+| Delete Ride | `delete_ride_dlg` | 440 | `after/light/delete-ride.png` | tier ±4 | Typed confirm field fills the 440 body. |
+| Resume Ride | `resume_dlg` | 440 | `after/light/resume.png` | tier ±4 | Narrow tier; message and the two choices. |
+| Set Start Time | `set_start_dlg` | 440 | `after/light/set-start.png` | tier ±4 | Both fields fill the 440 body. |
+| About | `about_dlg` | 440 | `after/light/about.png` | tier ±4 | R-82 attribution, description row removed; URL row kept. |
+| Deal Bonus Card | `manual_deal_dlg` | 440 | `after/light/manual-deal.png` | tier ±4 | Narrow tier; plate field. |
+| Mark DNF | `dnf_confirm_dlg` | 440 | `after/light/dnf.png` | tier ±4 | Narrow tier; plate field. |
+| Void Card | `void_card_confirm_dlg` | 440 | `after/light/void-card.png` | tier ±4 | Narrow tier; plate and reason fields. |
+| Plate | `crossing_number_dlg` | 440 | `after/light/crossing-number.png` | tier ±4 | Plate field at the mockup's 140 pt. |
+| Publishing to WordPress | `publish_running_dlg` | 440 | `after/light/publish-running.png` | tier ±4 | Narrow tier; progress. |
+| Simulating… | `sim_running_dlg` | 440 | `after/light/sim-running.png` | tier ±4 | Narrow tier; progress. |
+
+The new notice has its own capture: `after/light/feature-unavailable.png` — the modal a muted
+left-rail button raises, carrying the reason and an OK button.
+
+Widths are pinned by `views/dialogs/tests.rs::test_every_dialog_renders_its_mockup_tier`,
+which opens every frozen dialog in the `craft::ui::testing::Fixture` harness and asserts the
+rendered `Dialog` rect is within 4 pt of its tier; the captures above were taken from the
+debug build after those tests went green.

@@ -1,0 +1,10 @@
+{
+  "screen": "feature-unavailable",
+  "steps": [
+    { "wait": 1.5 },
+    { "settle": 0.5 },
+    { "click": { "role": "Button", "label": "Riders" } },
+    { "wait": 0.6 },
+    { "shot": "feature-unavailable.png" }
+  ]
+}
