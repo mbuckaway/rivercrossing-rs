@@ -32,10 +32,6 @@ const MEMBER_ROWS: u16 = 4;
 /// The record pane's width (`design/mockups/index.html`, `.panel` `width:250px`).
 const RECORD_PANE: f32 = 250.0;
 
-/// The list-and-record area's least height (`design/mockups/index.html`, `.split`
-/// `min-height:260px`), so the dialog cannot collapse to the fields' own height.
-const LIST_MIN_HEIGHT: f32 = 260.0;
-
 /// The relay plate's help line (`design/mockups/index.html`, `#s-add-team` `.help`).
 const RELAY_HELP: &str = "Relay rides only.";
 
@@ -61,7 +57,7 @@ pub(crate) fn editor_body(ui: &mut Ui, state: &mut AppState) {
             .iter()
             .position(|row| &row.entry == entry)
     });
-    split(ui, RECORD_PANE, LIST_MIN_HEIGHT, |list, record| {
+    split(ui, RECORD_PANE, |list, record| {
         if let Some(key) = table(
             list,
             state,

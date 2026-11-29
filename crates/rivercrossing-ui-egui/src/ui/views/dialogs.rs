@@ -12,6 +12,7 @@
 use std::borrow::Cow;
 
 use craft::behavior::ColumnKey;
+use craft::behavior::overlay::MinWidth;
 use craft::behavior::{DisplayOrder, ItemSource, NavShape, Selection};
 use craft::egui::{
     Align, Align2, Color32, FontId, Layout, Rect, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder,
@@ -23,7 +24,7 @@ use craft::theme::variant::{Emphasis, Tone};
 use craft::theme::{Rgba, Srgba};
 use craft::ui::choice::{Checkbox, Radio, RadioGroup};
 use craft::ui::contract::{
-    Bind, Entry, LeastWidth, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
+    Bind, Entry, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
 };
 use craft::ui::dialog::Dialog;
 use craft::ui::display::{Badge, Shade, Text};
@@ -50,20 +51,39 @@ use crate::ui::table_fit::{FitColumn, fitted_specs, store_resizes};
 #[cfg(test)]
 mod tests;
 
-/// The dialogs whose tables or two-column rows need a wide window.
-const WIDE: [&str; 11] = [
+/// The dialogs the mockups draw at the narrow tier (`design/mockups/chrome.css`,
+/// `.dialog.narrow`).
+const NARROW: [&str; 12] = [
+    "start_blocked_dlg",
+    "exit_running_dlg",
+    "delete_ride_dlg",
+    "resume_dlg",
+    "set_start_dlg",
+    "about_dlg",
+    "manual_deal_dlg",
+    "dnf_confirm_dlg",
+    "void_card_confirm_dlg",
+    "crossing_number_dlg",
+    "publish_running_dlg",
+    "sim_running_dlg",
+];
+
+/// The dialogs the mockups draw at the wide tier (`.dialog.wide`).
+const WIDE: [&str; 8] = [
     "ride_setup_dlg",
-    "shortcuts_dlg",
     "rider_editor_dlg",
     "csv_preview_dlg",
     "team_editor_dlg",
     "rider_issues_dlg",
+    "results_dlg",
     "ride_library_dlg",
     "audit_dlg",
-    "results_dlg",
-    "settings_dlg",
-    "publish_wordpress_dlg",
 ];
+
+/// The dialog tiers in points: `.dialog.narrow`, `.dialog` and `.dialog.wide`.
+const TIER_NARROW: f32 = 440.0;
+const TIER_DEFAULT: f32 = 760.0;
+const TIER_WIDE: f32 = 980.0;
 
 /// The name column, shared by the dialogs whose first column names a row.
 pub(crate) const NAME: ColumnKey = ColumnKey::new("name");
@@ -128,7 +148,7 @@ pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
         .push_id(spec.id, |ui| {
             let title = dialog_title(state, spec);
             let shown = Dialog::new(title)
-                .least_width(least_width(spec))
+                .overlay(|overlay| overlay.min_width(MinWidth::Points(tier(spec.id))))
                 .buttons(footer_buttons(state, spec))
                 .close_on_enter(true)
                 .opened(Bind::bound(&mut open))
@@ -220,13 +240,15 @@ fn is_danger(button: Button) -> bool {
     )
 }
 
-/// Return the dialog's least width: the wide role for the dialogs whose tables need it.
-fn least_width(spec: &DialogSpec) -> LeastWidth {
-    if WIDE.contains(&spec.id) {
-        LeastWidth::WideDialog
-    } else {
-        LeastWidth::Dialog
+/// Return the mockup width tier of dialog *id*; an id outside the contract takes the default.
+pub(crate) fn tier(id: &str) -> f32 {
+    if NARROW.contains(&id) {
+        return TIER_NARROW;
     }
+    if WIDE.contains(&id) {
+        return TIER_WIDE;
+    }
+    TIER_DEFAULT
 }
 
 /// Return the footer buttons: the frozen labels, roles and enabled states.
@@ -829,42 +851,47 @@ pub(crate) fn triple(ui: &mut Ui, content: impl FnOnce(&mut Ui, &mut Ui, &mut Ui
 }
 
 /// Show the design's two-pane split (`design/mockups/index.html`, `.split`): a filling left pane
-/// and a `right_width` wide right pane, both at least `min_height` tall.
+/// and a `right_width` wide right pane, in one row as tall as its taller pane.
 ///
 /// The panes are separate child rooms, so one closure draws both from one borrow of the app state.
-pub(crate) fn split(
-    ui: &mut Ui,
-    right_width: f32,
-    min_height: f32,
-    content: impl FnOnce(&mut Ui, &mut Ui),
-) {
-    let gap = craft::ui::runtime::env::Env::of(ui)
-        .tokens
-        .space
-        .pad
-        .regular;
+/// The row hugs its content, so a short list leaves no empty band beneath it; the caller's table
+/// caps how tall the list grows with its own `max_rows`.
+pub(crate) fn split(ui: &mut Ui, right_width: f32, content: impl FnOnce(&mut Ui, &mut Ui)) {
     let total = ui.available_width();
     // A room narrower than the record pane gives the pane the whole width, never an inverted rect.
     let right_width = right_width.min(total);
+    let gap = Env::of(ui)
+        .tokens
+        .space
+        .pad
+        .regular
+        .min((total - right_width).max(0.0));
     let left_width = (total - right_width - gap).max(0.0);
-    let (row, _) = ui.allocate_exact_size(vec2(total, min_height), Sense::hover());
-    let left = Rect::from_min_size(row.min, vec2(left_width, row.height()));
-    let right = Rect::from_min_size(
-        pos2(row.max.x - right_width, row.min.y),
-        vec2(right_width, row.height()),
+    let top_left = ui.cursor().min;
+    let bottom = ui.max_rect().right_bottom().y;
+    let right_left = top_left.x + left_width + gap;
+    let left_room = Rect::from_min_max(top_left, pos2(top_left.x + left_width, bottom));
+    let right_room = Rect::from_min_max(
+        pos2(right_left, top_left.y),
+        pos2(right_left + right_width, bottom),
     );
     let seam = ui.next_auto_id();
     let pane = |ui: &mut Ui, salt: &'static str, room: Rect| {
-        ui.new_child(
+        let mut pane = ui.new_child(
             UiBuilder::new()
                 .id_salt(seam.with(salt))
                 .max_rect(room)
                 .layout(Layout::top_down(Align::Min)),
-        )
+        );
+        pane.set_width(room.width());
+        pane
     };
-    let mut left_ui = pane(ui, "left", left);
-    let mut right_ui = pane(ui, "right", right);
+    let mut left_ui = pane(ui, "left", left_room);
+    let mut right_ui = pane(ui, "right", right_room);
     content(&mut left_ui, &mut right_ui);
+    // The row is as tall as the taller pane; a short list leaves no empty band beneath it.
+    let height = left_ui.min_size().y.max(right_ui.min_size().y);
+    ui.advance_cursor_after_rect(Rect::from_min_size(top_left, vec2(total, height)));
 }
 
 /// Show one masked text field bound to a dialog's frozen field id.
