@@ -221,11 +221,25 @@ fn rail(ui: &mut Ui, state: &mut AppState) {
             let hint = rail_hint(id, gate);
             ui.push_id(id.as_str(), |ui| {
                 if rail_entry(ui, label, icon, on, hint) {
-                    let _ = state.act(id);
+                    rail_activate(state, id, on, hint);
                 }
             });
         }
     });
+}
+
+/// Run a clicked rail entry, or name why it cannot run.
+///
+/// The rail mutes an entry it cannot run but never swallows its click: a muted click opens the
+/// feature-unavailable dialog with the entry's hint, so the operator sees the reason instead of a
+/// dead cell (`CODINGSTANDARDS-UX.md` §5: never fail silently). An entry with no hint falls back to
+/// the generic sentence.
+fn rail_activate(state: &mut AppState, id: ActionId, enabled: bool, hint: Option<&'static str>) {
+    if enabled {
+        let _ = state.act(id);
+        return;
+    }
+    state.open_unavailable(hint.unwrap_or(NOT_AVAILABLE_NOW));
 }
 
 /// Return why a rail entry is muted, or `None` when it can run.
@@ -256,8 +270,12 @@ fn rail_hint(action: ActionId, gate: GateState) -> Option<&'static str> {
 /// The design stacks them (`design/mockups/index.html`, `.app-rail`), which a craft `Button` cannot
 /// do — it puts the icon beside the label. The cell keeps the button's contract by hand: it senses
 /// a click, fills under the pointer, and reports itself to assistive technology as a button named
-/// by its word. A muted cell carries *hint* as its tooltip and its accessible description, so the
-/// reason it is muted is never hover-only for the pointer and never silent for a screen reader.
+/// by its word.
+///
+/// A muted cell still acts: its click opens the feature-unavailable dialog, so the cell senses
+/// clicks and reports itself enabled. Only its fill and its ink shade stay muted. It also carries
+/// *hint* as its tooltip and its accessible description, so the reason it is muted is never
+/// hover-only for the pointer and never silent for a screen reader.
 ///
 /// Each cell's id comes from the [`Ui::push_id`] scope that [`rail`] opens, so the hover belongs to
 /// one entry and the fill never lights a neighbour.
@@ -270,12 +288,8 @@ fn rail_entry(
 ) -> bool {
     let env = Env::of(ui);
     let pad = env.tokens.space.pad.regular;
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let (rect, response) = ui.allocate_exact_size(vec2(RAIL_WIDTH, RAIL_ENTRY_HEIGHT), sense);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(RAIL_WIDTH, RAIL_ENTRY_HEIGHT), Sense::click());
     if enabled && response.hovered() {
         let fill = Color32::from(Srgba::from(env.tokens.color.state.hover));
         let corners = UiTokens::corner(env.tokens.shape.radius.control);
@@ -304,14 +318,15 @@ fn rail_entry(
                 .show(ui);
         },
     );
-    response.widget_info(|| {
-        craft::egui::WidgetInfo::labeled(craft::egui::Role::Button, enabled, label)
-    });
+    // The cell acts whether or not the gate lets it run, so it is enabled for assistive
+    // technology; the gate reason rides in the description below.
+    response
+        .widget_info(|| craft::egui::WidgetInfo::labeled(craft::egui::Role::Button, true, label));
     let response = match hint {
         Some(hint) => response.on_hover_text(hint),
         None => response,
     };
-    enabled && response.clicked()
+    response.clicked()
 }
 
 /// The height of one rail entry: the icon, a gap, and its word.

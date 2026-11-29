@@ -335,6 +335,9 @@ fn notice_body(ui: &mut Ui, state: &mut AppState, id: &str) {
             message_body(ui, message, name.as_deref());
         }
         "start_blocked_dlg" => blocked_body(ui, state),
+        "feature_unavailable_dlg" => {
+            message_body(ui, state.unavailable_message.clone(), None);
+        }
         "settings_dlg" => settings::body(ui, state),
         "about_dlg" => system::about(ui),
         "publish_running_dlg" => publish::running_body(ui, state),
@@ -522,7 +525,7 @@ fn button_label(state: &AppState, id: &str, button: Button) -> &'static str {
         ("publish_running_dlg" | "sim_running_dlg", Button::Custom("cancel_btn"))
         | (_, Button::Cancel) => "Cancel",
         ("exit_running_dlg", Button::Ok) => "Quit — keep ride running",
-        (_, Button::Ok) => "OK",
+        ("feature_unavailable_dlg", Button::Close) | (_, Button::Ok) => "OK",
         (_, Button::Close) => "Close",
         (_, Button::Delete) => "Delete",
         (_, Button::Custom("continue_btn")) => "Continue",

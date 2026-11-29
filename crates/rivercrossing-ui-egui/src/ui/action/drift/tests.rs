@@ -61,7 +61,7 @@ fn test_ids_drift_every_control_unique_per_window() -> Result<(), String> {
 
     // Assert
     assert_eq!(repeated, Vec::<&str>::new());
-    assert_eq!(windows.len(), 30);
+    assert_eq!(windows.len(), 31);
     Ok(())
 }
 

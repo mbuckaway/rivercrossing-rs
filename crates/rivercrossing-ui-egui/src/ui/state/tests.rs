@@ -4991,3 +4991,24 @@ fn test_saved_dock_sash_given_a_fraction_rounds_it_up() {
     // Assert
     assert_eq!(saved, 851);
 }
+
+// ---------------------------------------------------- the feature-unavailable dialog
+
+#[test]
+fn test_open_unavailable_stores_the_message_and_opens_the_dialog() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    state.open_unavailable("Open a ride first");
+
+    // Assert
+    assert_eq!(
+        state.unavailable_message.as_deref(),
+        Some("Open a ride first")
+    );
+    assert_eq!(
+        state.dialogs.top().map(|dialog| dialog.id),
+        Some("feature_unavailable_dlg")
+    );
+}

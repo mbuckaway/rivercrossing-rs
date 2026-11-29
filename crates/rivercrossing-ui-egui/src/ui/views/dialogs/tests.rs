@@ -5,7 +5,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use craft::egui::{Color32, Rect, Shape, Vec2};
+use craft::egui::{Color32, Key, Modifiers, Rect, Shape, Vec2};
 use craft::theme::{Srgba, Variant};
 use craft::ui::contract::Sizing;
 use craft::ui::fonts::{I18nScripts, UiFonts};
@@ -403,6 +403,76 @@ fn test_button_label_given_the_add_rider_ok_returns_save() {
 
     // Assert
     assert_eq!(label, "Save");
+}
+
+// ------------------------------------------------ the feature-unavailable dialog
+
+/// Return a fixture showing the feature-unavailable dialog with *message*, over its state.
+fn unavailable_fixture(message: &'static str) -> (Rc<RefCell<AppState>>, Fixture) {
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    state.borrow_mut().open_unavailable(message);
+    let shown = Rc::clone(&state);
+    let mut fixture = Fixture::new(move |ui| show(ui, &mut shown.borrow_mut()));
+    fixture.room(Vec2::new(900.0, 700.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(3);
+    (state, fixture)
+}
+
+#[test]
+fn test_button_label_given_the_unavailable_close_returns_ok() {
+    // Arrange
+    let state = AppState::blank();
+
+    // Act
+    let label = button_label(&state, "feature_unavailable_dlg", Button::Close);
+
+    // Assert
+    assert_eq!(label, "OK");
+}
+
+#[test]
+fn test_feature_unavailable_names_the_reason() {
+    // Arrange
+    let (_, fixture) = unavailable_fixture("Open a ride first");
+
+    // Act
+    let texts: Vec<&str> = fixture
+        .texts()
+        .iter()
+        .map(|run| run.text.as_str())
+        .collect();
+
+    // Assert
+    assert!(
+        texts.contains(&"Open a ride first"),
+        "the dialog names the reason: {texts:?}"
+    );
+}
+
+#[test]
+fn test_feature_unavailable_given_ok_closes_the_dialog() {
+    // Arrange
+    let (state, mut fixture) = unavailable_fixture("Open a ride first");
+    let ok = fixture.by_label("OK").expect("the OK button");
+
+    // Act
+    fixture.click(&ok);
+
+    // Assert
+    assert_eq!(state.borrow().dialogs.top().map(|dialog| dialog.id), None);
+}
+
+#[test]
+fn test_feature_unavailable_given_escape_closes_the_dialog() {
+    // Arrange
+    let (state, mut fixture) = unavailable_fixture("Open a ride first");
+
+    // Act
+    fixture.key(Key::Escape, Modifiers::NONE);
+
+    // Assert
+    assert_eq!(state.borrow().dialogs.top().map(|dialog| dialog.id), None);
 }
 
 #[test]

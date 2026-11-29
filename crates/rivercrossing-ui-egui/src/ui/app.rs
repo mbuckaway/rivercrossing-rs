@@ -414,6 +414,11 @@ impl RiverCrossingApp {
         self.state.start_ride();
     }
 
+    /// Open the feature-unavailable dialog with *message* (a headless host and the snapshot tests).
+    pub fn show_feature_unavailable(&mut self, message: &str) {
+        self.state.open_unavailable(message);
+    }
+
     /// Open the rider editor's Add form.
     pub fn show_add_rider(&mut self) {
         self.state.open_rider_editor();

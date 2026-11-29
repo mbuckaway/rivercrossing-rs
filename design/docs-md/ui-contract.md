@@ -11,7 +11,7 @@ Authority: `spec.md` §15 (menu map), §15b (frozen names + naming rules), `gui-
 Rust snapshot), and the Python source tree. The Rust table in `crates/rivercrossing-ui-egui/src/ui/` is
 canonical; the ids-drift test fails if this document's machine block and the compiled registry drift.
 
-Counts: **30 top-level windows**, **52 actions** (49 `mi_*` + `wxID_PREFERENCES`/`wxID_EXIT`/`wxID_ABOUT`),
+Counts: **31 top-level windows** (the Python app's 30 plus the Rust-only `feature_unavailable_dlg`), **52 actions** (49 `mi_*` + `wxID_PREFERENCES`/`wxID_EXIT`/`wxID_ABOUT`),
 **67 settable fields**.
 
 ## Appearance and size

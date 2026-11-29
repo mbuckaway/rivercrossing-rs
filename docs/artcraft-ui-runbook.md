@@ -132,11 +132,11 @@ semantic tokens.
 - `views/*` — one module per screen (to be rebuilt on `craft_ui`).
 - `presenters/*` — UI-free view models/decisions (keep).
 - `dialogs/{spec,stack}.rs` — dialog specs and stack.
-- `ids.rs` — the 30-window/67-field registry (drift-checked).
+- `ids.rs` — the 31-window/67-field registry (drift-checked).
 - `automation/*` — the control channel, selectors, scenario model.
 - `worker.rs`, `sound.rs`, `logging.rs`, `publish_job.rs`, `native.rs`.
 
-Tests: `src/**/tests.rs` (Tier A semantic, `-P unit`) and `tests/ui/main.rs` (30 goldens, `-P ui`).
+Tests: `src/**/tests.rs` (Tier A semantic, `-P unit`) and `tests/ui/main.rs` (31 goldens, `-P ui`).
 
 ## 6. Process — how to produce the ArtCraft UI (phases)
 
@@ -153,7 +153,7 @@ Tests: `src/**/tests.rs` (Tier A semantic, `-P unit`) and `tests/ui/main.rs` (30
    `data-theme="dark"`; user approval gate before code.
 6. **Implement** — fix the activation/repaint contract first, then the native macOS menu, then
    close-hides, then the `RootEnv` theming hook, then rebuild the views on `craft_ui` per the mapping.
-7. **Verify** — re-baseline the 30 goldens on the Linux golden host; run `./scripts/validate-rust.sh`
+7. **Verify** — re-baseline the 31 goldens on the Linux golden host; run `./scripts/validate-rust.sh`
    and the two Tier B smokes.
 
 ## 7. Verification commands

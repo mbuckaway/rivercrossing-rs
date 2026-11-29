@@ -494,6 +494,8 @@ pub(crate) struct AppState {
     pub(crate) quit_message: Option<String>,
     /// The ride name the quit message emphasises.
     pub(crate) quit_ride_name: Option<String>,
+    /// The reason the feature-unavailable dialog names, while it is open.
+    pub(crate) unavailable_message: Option<String>,
     /// The last hour bucket that a backup ran in.
     pub(crate) last_backup_hour: Option<i64>,
     /// Whether the next finished backup was asked for by the operator, so it earns a notice.
@@ -595,6 +597,7 @@ impl AppState {
             launch_ride_name: None,
             quit_message: None,
             quit_ride_name: None,
+            unavailable_message: None,
             last_backup_hour: None,
             announce_backup: false,
             close_requested: false,
@@ -672,6 +675,12 @@ impl AppState {
         let message = message.into();
         self.notice = (!message.is_empty()).then_some(message);
         self.exported_file = None;
+    }
+
+    /// Store why a feature cannot run and open the dialog that names the reason.
+    pub(crate) fn open_unavailable(&mut self, reason: impl Into<String>) {
+        self.unavailable_message = Some(reason.into());
+        let _ = self.dialogs.open("feature_unavailable_dlg", None);
     }
 
     /// Take the export file that the success notice's Open action queued.

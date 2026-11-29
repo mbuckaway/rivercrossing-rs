@@ -18,8 +18,8 @@ use rivercrossing_roster::roster::Roster;
 use rstest::rstest;
 
 use super::{
-    FEED_TABLE, MIXED_RIDES_ONLY, NEEDS_RIDE, NO_AUDIT_ROWS, NOT_AVAILABLE_NOW, dock_widths, docks,
-    feed_columns, header, rail_entry, rail_hint,
+    FEED_TABLE, MIXED_RIDES_ONLY, NEEDS_RIDE, NO_AUDIT_ROWS, NOT_AVAILABLE_NOW, RAIL, dock_widths,
+    docks, feed_columns, header, rail, rail_activate, rail_entry, rail_hint,
 };
 use crate::ui::action::enable::{GateState, RidePhase};
 use crate::ui::action::id::{
@@ -240,6 +240,156 @@ fn test_rail_entry_hover_leaves_a_muted_entry_unfilled() {
 
     // Assert
     assert_eq!(filled_cells(&shapes, fill), Vec::<Rect>::new());
+}
+
+// ------------------------------------------------------------- the rail's click
+
+/// What a click on a rail entry should do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RailClick {
+    /// The entry runs its action, which opens the named window.
+    Window(&'static str),
+    /// The entry cannot run, so it opens the dialog that names the reason.
+    Unavailable(&'static str),
+}
+
+/// Return the blank state over a draft ride in *mode* with *`audit_rows`* audit rows.
+fn state_with_ride(mode: EntryMode, audit_rows: usize) -> AppState {
+    let mut state = AppState::blank();
+    let mut ride = fixture_ride();
+    ride.config.entry_mode = mode;
+    state.ride = Some(ride);
+    state.audit_row_count = audit_rows;
+    state
+}
+
+/// Return a fixture showing the console's rail over *state*.
+fn rail_fixture(state: &Rc<RefCell<AppState>>) -> Fixture {
+    let shown = Rc::clone(state);
+    let mut fixture = Fixture::new(move |ui| rail(ui, &mut shown.borrow_mut()));
+    fixture.room(Vec2::new(240.0, 480.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(1);
+    fixture
+}
+
+#[rstest]
+#[case::library(MI_OPEN_LIBRARY, "Library", RailClick::Window("ride_library_dlg"))]
+#[case::riders(MI_RIDER_EDITOR, "Riders", RailClick::Unavailable(NEEDS_RIDE))]
+#[case::teams(MI_TEAM_EDITOR, "Teams", RailClick::Unavailable(NEEDS_RIDE))]
+#[case::issues(MI_CHECK_RIDER_ISSUES, "Issues", RailClick::Unavailable(NEEDS_RIDE))]
+#[case::standings(MI_STANDINGS, "Standings", RailClick::Window("results_dlg"))]
+#[case::audit(MI_AUDIT_TRAIL, "Audit", RailClick::Unavailable(NEEDS_RIDE))]
+#[case::settings(WX_ID_PREFERENCES, "Settings", RailClick::Window("settings_dlg"))]
+fn test_rail_click_with_no_ride_opens_the_window_or_names_the_reason(
+    #[case] action: ActionId,
+    #[case] label: &'static str,
+    #[case] expected: RailClick,
+) {
+    // Arrange: the launch state, where the ride and the audit rows are missing.
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    let mut fixture = rail_fixture(&state);
+    let entry = fixture.by_label(label).expect("the rail entry");
+
+    // Act
+    fixture.click(&entry);
+
+    // Assert: the case names a real rail entry, and the click reaches its action or its reason.
+    assert_eq!(
+        RAIL.iter()
+            .find(|(id, _, _)| *id == action)
+            .map(|(_, word, _)| *word),
+        Some(label)
+    );
+    let shown = state.borrow();
+    match expected {
+        RailClick::Window(id) => {
+            assert_eq!(shown.dialogs.top().map(|dialog| dialog.id), Some(id));
+            assert_eq!(shown.unavailable_message, None);
+        }
+        RailClick::Unavailable(reason) => {
+            assert_eq!(
+                shown.dialogs.top().map(|dialog| dialog.id),
+                Some("feature_unavailable_dlg")
+            );
+            assert_eq!(shown.unavailable_message.as_deref(), Some(reason));
+        }
+    }
+}
+
+#[test]
+fn test_rail_click_on_teams_on_a_solo_ride_names_mixed_rides_only() {
+    // Arrange: a draft solo ride with an audit row, so only Teams is muted.
+    let state = Rc::new(RefCell::new(state_with_ride(EntryMode::Solo, 1)));
+    let mut fixture = rail_fixture(&state);
+    let entry = fixture.by_label("Teams").expect("the Teams entry");
+
+    // Act
+    fixture.click(&entry);
+
+    // Assert
+    let shown = state.borrow();
+    assert_eq!(shown.unavailable_message.as_deref(), Some(MIXED_RIDES_ONLY));
+    assert_eq!(
+        shown.dialogs.top().map(|dialog| dialog.id),
+        Some("feature_unavailable_dlg")
+    );
+}
+
+#[test]
+fn test_rail_click_on_audit_with_no_audit_rows_names_the_missing_rows() {
+    // Arrange: a draft mixed ride that holds no audit row.
+    let state = Rc::new(RefCell::new(state_with_ride(EntryMode::Mixed, 0)));
+    let mut fixture = rail_fixture(&state);
+    let entry = fixture.by_label("Audit").expect("the Audit entry");
+
+    // Act
+    fixture.click(&entry);
+
+    // Assert
+    let shown = state.borrow();
+    assert_eq!(shown.unavailable_message.as_deref(), Some(NO_AUDIT_ROWS));
+    assert_eq!(
+        shown.dialogs.top().map(|dialog| dialog.id),
+        Some("feature_unavailable_dlg")
+    );
+}
+
+#[test]
+fn test_rail_activate_given_a_muted_entry_without_a_hint_names_not_available_now() {
+    // Arrange
+    let mut state = AppState::blank();
+
+    // Act: an entry that the rail mutes for a reason no sentence explains.
+    rail_activate(&mut state, MI_RIDER_EDITOR, false, None);
+
+    // Assert
+    assert_eq!(
+        state.unavailable_message.as_deref(),
+        Some(NOT_AVAILABLE_NOW)
+    );
+    assert_eq!(
+        state.dialogs.top().map(|dialog| dialog.id),
+        Some("feature_unavailable_dlg")
+    );
+}
+
+#[test]
+fn test_rail_entry_given_a_muted_entry_reports_enabled_with_its_gate_description() {
+    // Arrange: a muted entry that still carries its reason.
+    let mut fixture = Fixture::new(|ui| {
+        let _ = rail_entry(ui, "Riders", "grid", false, Some(NEEDS_RIDE));
+    });
+    fixture.room(Vec2::new(200.0, 100.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(1);
+
+    // Act
+    let target = fixture.by_label("Riders").expect("the muted rail entry");
+
+    // Assert: the cell now acts, so it is not disabled, and it still explains its gate.
+    assert!(!fixture.tree().is_disabled_key(target.node));
+    assert_eq!(fixture.tree().description_of(target.node), Some(NEEDS_RIDE));
 }
 
 // ------------------------------------------------------------------ the ride header
