@@ -35,9 +35,10 @@ use super::{AppPaths, RIDE_UPDATED, RiverCrossingApp};
 use crate::ui::action::effect::{DispatchError, Effect};
 use crate::ui::action::enable::{RidePhase, enabled};
 use crate::ui::action::id::{
-    MI_AUDIT_TRAIL, MI_BACKUP_NOW, MI_DENSITY_COMFORTABLE, MI_DENSITY_COMPACT, MI_NEW_RIDE,
-    MI_OPEN_LIBRARY, MI_RIDER_EDITOR, MI_SHORTCUTS, MI_START_RIDE, MI_TEXT_SIZE_LARGE,
-    MI_TIME_BOARD, MI_UNDO_CROSSING, WX_ID_ABOUT,
+    MI_AUDIT_TRAIL, MI_BACKUP_NOW, MI_DENSITY_COMFORTABLE, MI_DENSITY_COMPACT, MI_LAPS_BOARD,
+    MI_NEW_RIDE, MI_OPEN_LIBRARY, MI_RIDER_EDITOR, MI_SHORTCUTS, MI_SHOW_TIMES,
+    MI_SHOW_TOTAL_TIMES, MI_START_RIDE, MI_TEXT_SIZE_LARGE, MI_TEXT_SIZE_MEDIUM,
+    MI_TEXT_SIZE_SMALL, MI_TEXT_SIZE_TINY, MI_TIME_BOARD, MI_UNDO_CROSSING, WX_ID_ABOUT,
 };
 use crate::ui::action::spec::{ACTIONS, CommandId, NativeDialog, Target as SpecTarget};
 use crate::ui::help::{MockBrowserLauncher, USER_GUIDE, USER_GUIDE_FILE};
@@ -650,6 +651,82 @@ fn test_the_menu_shows_the_saved_checks_and_size_axes() {
     assert_eq!(
         row(MI_TEXT_SIZE_LARGE).and_then(|row| row.radio),
         Some(true)
+    );
+}
+
+/// Return whether a separator stands above the menu row that runs *id*.
+fn separator_before(rows: &[menu::MenuRow], id: crate::ui::action::id::ActionId) -> bool {
+    rows.iter()
+        .find(|row| row.id == id)
+        .is_some_and(|row| row.separator_before)
+}
+
+#[test]
+fn test_the_menu_opens_the_view_density_group_after_a_separator() {
+    // Arrange
+    let state = AppState::blank();
+
+    // Act
+    let rows = menu::rows(&state);
+
+    // Assert
+    assert!(
+        separator_before(&rows, MI_DENSITY_COMPACT),
+        "the density presets open a group"
+    );
+    assert!(
+        !separator_before(&rows, MI_DENSITY_COMFORTABLE),
+        "Comfortable stays inside the density group"
+    );
+    assert!(
+        !separator_before(&rows, MI_SHOW_TOTAL_TIMES),
+        "the time-column checks carry no separator"
+    );
+}
+
+#[test]
+fn test_the_menu_opens_the_view_text_size_group_after_a_separator() {
+    // Arrange
+    let state = AppState::blank();
+
+    // Act
+    let rows = menu::rows(&state);
+
+    // Assert
+    assert!(
+        separator_before(&rows, MI_TEXT_SIZE_TINY),
+        "the text sizes open a group"
+    );
+    assert!(
+        !separator_before(&rows, MI_TEXT_SIZE_SMALL),
+        "Small stays inside the text-size group"
+    );
+    assert!(
+        !separator_before(&rows, MI_TEXT_SIZE_MEDIUM),
+        "Medium stays inside the text-size group"
+    );
+    assert!(
+        !separator_before(&rows, MI_TEXT_SIZE_LARGE),
+        "Large stays inside the text-size group"
+    );
+}
+
+#[test]
+fn test_the_menu_keeps_the_results_publish_group_separator() {
+    // Arrange
+    let state = AppState::blank();
+
+    // Act
+    let rows = menu::rows(&state);
+
+    // Assert
+    assert!(
+        separator_before(&rows, MI_SHOW_TIMES),
+        "the publish checks open a group"
+    );
+    assert!(
+        !separator_before(&rows, MI_LAPS_BOARD),
+        "the publish checks stay one group"
     );
 }
 

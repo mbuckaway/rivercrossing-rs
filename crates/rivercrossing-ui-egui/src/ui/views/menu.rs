@@ -136,8 +136,9 @@ fn check_value(state: &AppState, check: CheckKind) -> bool {
 
 /// Return whether a separator stands above the row.
 ///
-/// The six publish options sit after a separator, and so does the View menu's size block.
+/// The six publish options sit after a separator. The View menu's density block and its text-size
+/// block each open a group, so one separator stands before Compact and another before Tiny.
 fn starts_a_group(id: ActionId) -> bool {
-    use crate::ui::action::id::{MI_DENSITY_COMPACT, MI_SHOW_TIMES};
-    id == MI_SHOW_TIMES || id == MI_DENSITY_COMPACT
+    use crate::ui::action::id::{MI_DENSITY_COMPACT, MI_SHOW_TIMES, MI_TEXT_SIZE_TINY};
+    id == MI_SHOW_TIMES || id == MI_DENSITY_COMPACT || id == MI_TEXT_SIZE_TINY
 }
