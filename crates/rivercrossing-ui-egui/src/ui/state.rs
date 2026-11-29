@@ -32,6 +32,7 @@ use crate::ui::presenters::{
 };
 use crate::ui::sound::Cue;
 use crate::ui::table_fit::{Widths, clamped};
+use crate::ui::views::console::{DEFAULT_SASH, FEED_MIN};
 use crate::ui::worker::StoreCommand;
 
 #[cfg(test)]
@@ -441,6 +442,8 @@ pub(crate) struct AppState {
     pub(crate) console_tab: ConsoleTab,
     /// The widths the user dragged, per table id and column.
     pub(crate) column_widths: HashMap<&'static str, Widths>,
+    /// The main splitter's sash, in points from the workspace's left edge.
+    pub(crate) dock_sash: f32,
     /// The cues that the console queued, until the app plays them.
     pub(crate) pending_cues: Vec<Cue>,
     /// The ride setup the operator submitted, until the app persists it.
@@ -525,6 +528,11 @@ impl AppState {
         reason = "the whole persisted default in one literal, so no field is left at its old value"
     )]
     pub(crate) fn new(settings: AppSettings, settings_path: PathBuf) -> Self {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a sash beyond 2^24 points is far outside any window"
+        )]
+        let dock_sash = settings.splitter_sash.map_or(DEFAULT_SASH, |px| px as f32);
         Self {
             settings,
             settings_path,
@@ -561,6 +569,7 @@ impl AppState {
             held_only: false,
             console_tab: ConsoleTab::Riders,
             column_widths: HashMap::new(),
+            dock_sash,
             pending_cues: Vec::new(),
             pending_create: None,
             setup_edit: None,
@@ -602,6 +611,21 @@ impl AppState {
             .entry(table)
             .or_default()
             .insert(key, clamped(width, min));
+    }
+
+    /// Store the main splitter's sash, floored at the crossings feed's minimum width.
+    pub(crate) fn set_dock_sash(&mut self, value: f32) {
+        self.dock_sash = value.max(FEED_MIN);
+    }
+
+    /// Return the main splitter's sash rounded to whole points, for the settings file.
+    #[must_use]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the saturating float-to-int cast pins a sash beyond the i32 range to its end"
+    )]
+    pub(crate) fn saved_dock_sash(&self) -> i32 {
+        self.dock_sash.round() as i32
     }
 
     /// Return the ride state that the §15 action gates read.
@@ -2898,7 +2922,7 @@ impl AppState {
     }
 
     /// Save the settings, and post the store's message as the notice when the write fails.
-    fn persist_settings(&mut self) {
+    pub(crate) fn persist_settings(&mut self) {
         if let Err(error) = self.save_settings() {
             self.note(error.to_string());
         }

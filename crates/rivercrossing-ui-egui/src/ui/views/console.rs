@@ -13,10 +13,8 @@
 
 use std::borrow::Cow;
 
-use craft::behavior::{
-    Axis, ColumnKey, DisplayOrder, IconId, ItemSource, Selection, SelectionChange,
-};
-use craft::egui::{Align, Color32, Id, Layout, Sense, Ui, UiBuilder, vec2};
+use craft::behavior::{ColumnKey, DisplayOrder, IconId, ItemSource, Selection, SelectionChange};
+use craft::egui::{Align, Color32, Id, Layout, Sense, Ui, UiBuilder, Vec2, vec2};
 use craft::theme::variant::{Emphasis, Tone};
 use craft::theme::{Srgba, TypeRole, Variant};
 use craft::ui::bars::{Bar, BarKind};
@@ -26,7 +24,6 @@ use craft::ui::contract::{
     Bind, CollectionEvent, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
 };
 use craft::ui::display::{Badge, Divider, Progress, Shade, Text};
-use craft::ui::docking::Splitter;
 use craft::ui::list::ListRow;
 use craft::ui::notices::{Notice, NoticeAction};
 use craft::ui::primitives::IconSpec;
@@ -73,8 +70,16 @@ const SEARCH_LABEL: &str = "Search crossings";
 /// The last-crossing line with no crossings yet.
 const NO_CROSSINGS: &str = "No crossings yet";
 
-/// The review dock's share of the workspace width; the feed takes the rest.
-const REVIEW_DOCK_SHARE: f32 = 1.0 / 3.0;
+/// The main splitter's default sash, in points from the workspace's left edge (the Python oracle's
+/// `DEFAULT_SASH`, `design/docs-md/xrc-windows.md`).
+pub(crate) const DEFAULT_SASH: f32 = 850.0;
+
+/// The crossings feed's floor: its six base columns, 80 + 50 + 150 + 130 + 60 + 50.
+pub(crate) const FEED_MIN: f32 = 520.0;
+
+/// The review pane's floor. Its six Needs-Review columns total more than any pane this window
+/// allows (632 points of columns), so the table scrolls inside the dock, as it does today.
+pub(crate) const REVIEW_MIN: f32 = 360.0;
 
 /// The crossings feed's visible rows before it scrolls inside its panel.
 const FEED_ROWS: u16 = 8;
@@ -778,20 +783,69 @@ fn last_crossing_text(row: &FeedRow) -> String {
 
 /// Show the crossings feed and the review notebook as two docked panels split by the main splitter.
 fn docks(ui: &mut Ui, state: &mut AppState) {
-    let split = split_width(ui);
+    let handle = split_width(ui);
     let total = ui.available_width();
-    let review = total * REVIEW_DOCK_SHARE;
-    let feed = (total - review - split).max(0.0);
+    let (feed, review) = dock_widths(total, handle, state.dock_sash);
+    let ceiling = sash_ceiling(total, handle);
     // The room left in the workspace, measured from the allotted rect: `available_height` inside a
     // content-sized parent reports the content's own height, which leaves the docks a strip and a
     // dead band under them (`design/screenshots/current-ui/console-dark-window.jpg`, D13).
     let height = (ui.max_rect().bottom() - ui.cursor().top()).max(0.0);
     ui.horizontal_top(|ui| {
         dock(ui, feed, height, |ui| feed_panel(ui, state, height));
-        ui.push_id("main_splitter", |ui| {
-            let _ = Splitter::new(Axis::X).label("Main splitter").show(ui);
-        });
+        split_handle(ui, state, vec2(handle, height), ceiling);
         dock(ui, review, height, |ui| review_panel(ui, state, height));
+    });
+}
+
+/// Return the sash's upper bound: the room left after the handle and the review pane's floor, and
+/// never below the feed's own floor.
+fn sash_ceiling(total: f32, handle: f32) -> f32 {
+    (total - handle - REVIEW_MIN).max(FEED_MIN)
+}
+
+/// Return the feed and review widths split at *sash* around a *handle*-wide splitter.
+///
+/// The feed takes the room up to the sash, floored at [`FEED_MIN`] and capped so the review pane
+/// keeps [`REVIEW_MIN`]; the review takes the rest of the workspace.
+pub(crate) fn dock_widths(total: f32, handle: f32, sash: f32) -> (f32, f32) {
+    let feed = sash.clamp(FEED_MIN, sash_ceiling(total, handle));
+    let review = (total - feed - handle).max(0.0);
+    (feed, review)
+}
+
+/// Show the main splitter as a draggable handle: the pointer moves the sash, and a release saves it.
+fn split_handle(ui: &mut Ui, state: &mut AppState, room: Vec2, ceiling: f32) {
+    ui.push_id("main_splitter", |ui| {
+        let (rect, response) = ui.allocate_exact_size(room, Sense::drag());
+        let active = response.hovered() || response.dragged();
+        let env = Env::of(ui);
+        let (colour, width) = if active {
+            (env.tokens.color.state.hover, 2.0)
+        } else {
+            (env.tokens.color.line.border, 1.0)
+        };
+        let stroke = craft::egui::Stroke::new(width, Color32::from(Srgba::from(colour)));
+        let x = rect.center().x;
+        ui.painter().line_segment(
+            [
+                craft::egui::pos2(x, rect.top()),
+                craft::egui::pos2(x, rect.bottom()),
+            ],
+            stroke,
+        );
+        response.widget_info(|| {
+            craft::egui::WidgetInfo::labeled(craft::egui::Role::Splitter, true, "Main splitter")
+        });
+        if response.dragged() {
+            state.set_dock_sash(
+                (state.dock_sash + response.drag_delta().x).clamp(FEED_MIN, ceiling),
+            );
+        }
+        if response.drag_stopped() {
+            state.settings.splitter_sash = Some(state.saved_dock_sash());
+            state.persist_settings();
+        }
     });
 }
 

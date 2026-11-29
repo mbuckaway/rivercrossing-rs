@@ -18,8 +18,8 @@ use rivercrossing_roster::roster::Roster;
 use rstest::rstest;
 
 use super::{
-    FEED_TABLE, MIXED_RIDES_ONLY, NEEDS_RIDE, NO_AUDIT_ROWS, NOT_AVAILABLE_NOW, feed_columns,
-    header, rail_entry, rail_hint,
+    FEED_TABLE, MIXED_RIDES_ONLY, NEEDS_RIDE, NO_AUDIT_ROWS, NOT_AVAILABLE_NOW, dock_widths, docks,
+    feed_columns, header, rail_entry, rail_hint,
 };
 use crate::ui::action::enable::{GateState, RidePhase};
 use crate::ui::action::id::{
@@ -446,6 +446,192 @@ fn test_feed_columns_given_both_settings_keep_the_design_widths_weights_and_numb
         numeric,
         vec![true, true, false, false, false, true, true, true]
     );
+}
+
+// -------------------------------------------------------------- the dock widths
+
+#[test]
+fn test_dock_widths_given_a_sash_inside_the_range_honours_it() {
+    // Arrange: a 1500-point workspace whose review floor leaves the sash room.
+    let total: f32 = 1500.0;
+    let handle: f32 = 8.0;
+
+    // Act
+    let (feed, review) = dock_widths(total, handle, 850.0);
+
+    // Assert: the feed takes the sash, the review takes the rest.
+    assert_eq!(feed.to_bits(), 850.0_f32.to_bits());
+    assert_eq!(review.to_bits(), 642.0_f32.to_bits());
+}
+
+#[test]
+fn test_dock_widths_given_a_sash_below_the_feed_floor_clamps_up() {
+    // Arrange: a sash dragged past the feed's six base columns.
+    let total: f32 = 1500.0;
+    let handle: f32 = 8.0;
+
+    // Act
+    let (feed, review) = dock_widths(total, handle, 100.0);
+
+    // Assert: the feed keeps its 520-point floor and the review takes the rest.
+    assert_eq!(feed.to_bits(), 520.0_f32.to_bits());
+    assert_eq!(review.to_bits(), 972.0_f32.to_bits());
+}
+
+#[test]
+fn test_dock_widths_given_a_sash_above_the_ceiling_clamps_down() {
+    // Arrange: a sash dragged past the review pane's floor.
+    let total: f32 = 1500.0;
+    let handle: f32 = 8.0;
+
+    // Act
+    let (feed, review) = dock_widths(total, handle, 2000.0);
+
+    // Assert: the review keeps its 360-point floor and the feed takes the rest.
+    assert_eq!(feed.to_bits(), 1132.0_f32.to_bits());
+    assert_eq!(review.to_bits(), 360.0_f32.to_bits());
+}
+
+#[rstest]
+#[case::at_the_feed_floor(520.0)]
+#[case::at_the_default(850.0)]
+#[case::at_the_ceiling(1132.0)]
+#[case::past_the_ceiling(4000.0)]
+fn test_dock_widths_given_a_sash_keeps_the_widths_summing_to_the_total(#[case] sash: f32) {
+    // Arrange
+    let total: f32 = 1500.0;
+    let handle: f32 = 8.0;
+
+    // Act
+    let (feed, review) = dock_widths(total, handle, sash);
+
+    // Assert: the two panes and the handle fill the workspace exactly.
+    assert_eq!((feed + handle + review).to_bits(), total.to_bits());
+}
+
+#[test]
+fn test_dock_widths_given_a_narrow_window_keeps_the_feed_floor_and_leaves_the_rest_to_review() {
+    // Arrange: a window too narrow for the default sash and the review floor together.
+    let total: f32 = 700.0;
+    let handle: f32 = 8.0;
+
+    // Act
+    let (feed, review) = dock_widths(total, handle, 0.0);
+
+    // Assert: the feed keeps its floor and the review takes the remainder.
+    assert_eq!(feed.to_bits(), 520.0_f32.to_bits());
+    assert_eq!(review.to_bits(), 172.0_f32.to_bits());
+}
+
+#[test]
+fn test_dock_widths_given_a_window_narrower_than_the_feed_floor_never_returns_a_negative_review() {
+    // Arrange: a window narrower than the feed's own floor.
+    let total: f32 = 400.0;
+    let handle: f32 = 8.0;
+
+    // Act
+    let (feed, review) = dock_widths(total, handle, 2600.0);
+
+    // Assert: the feed keeps its floor and the review is empty, never negative.
+    assert_eq!(feed.to_bits(), 520.0_f32.to_bits());
+    assert_eq!(review.to_bits(), 0.0_f32.to_bits());
+}
+
+/// Return the vertical line segments *x* runs down, with their width and colour.
+fn vertical_lines(shapes: &[Shape], x: f32) -> Vec<(f32, Color32)> {
+    shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::LineSegment { points, stroke } => {
+                ((points[0].x - x).abs() < 0.5).then_some((stroke.width, stroke.color))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Return a fixture showing the console's two docks, with the splitter's hover and border colours.
+fn docks_fixture(state: &Rc<RefCell<AppState>>) -> (Fixture, Color32, Color32) {
+    let shown = Rc::clone(state);
+    let hover = Rc::new(Cell::new(Color32::TRANSPARENT));
+    let border = Rc::new(Cell::new(Color32::TRANSPARENT));
+    let (hover_seen, border_seen) = (Rc::clone(&hover), Rc::clone(&border));
+    let mut fixture = Fixture::new(move |ui| {
+        hover_seen.set(Color32::from(Srgba::from(
+            Env::of(ui).tokens.color.state.hover,
+        )));
+        border_seen.set(Color32::from(Srgba::from(
+            Env::of(ui).tokens.color.line.border,
+        )));
+        docks(ui, &mut shown.borrow_mut());
+    });
+    fixture.room(Vec2::new(1500.0, 600.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(2);
+    (fixture, hover.get(), border.get())
+}
+
+#[test]
+fn test_main_splitter_at_rest_paints_a_one_point_border_line() {
+    // Arrange
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    let (mut fixture, _, border) = docks_fixture(&state);
+    let handle = fixture
+        .by_label("Main splitter")
+        .expect("the main splitter");
+
+    // Act
+    let shapes = fixture.frame_shapes_with(Vec::new());
+
+    // Assert: one hairline in the border colour.
+    let lines = vertical_lines(&shapes, handle.center().x);
+    let widths: Vec<u32> = lines.iter().map(|(width, _)| width.to_bits()).collect();
+    assert_eq!(widths, vec![1.0_f32.to_bits()]);
+    assert_eq!(lines.first().map(|(_, colour)| *colour), Some(border));
+}
+
+#[test]
+fn test_main_splitter_hover_paints_a_two_point_hover_line() {
+    // Arrange
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    let (mut fixture, hover, _) = docks_fixture(&state);
+    let handle = fixture
+        .by_label("Main splitter")
+        .expect("the main splitter");
+
+    // Act: the pointer rests on the handle.
+    let shapes = fixture.frame_shapes_with(vec![Event::PointerMoved(handle.center())]);
+
+    // Assert: the line thickens into the hover colour.
+    let lines = vertical_lines(&shapes, handle.center().x);
+    let widths: Vec<u32> = lines.iter().map(|(width, _)| width.to_bits()).collect();
+    assert_eq!(widths, vec![2.0_f32.to_bits()]);
+    assert_eq!(lines.first().map(|(_, colour)| *colour), Some(hover));
+}
+
+#[test]
+fn test_main_splitter_drag_moves_the_sash_and_saves_it() -> Result<(), String> {
+    // Arrange: a state whose settings are written inside a fresh temporary directory.
+    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = directory.path().join("settings.json");
+    let mut app = AppState::blank();
+    app.settings_path = path.clone();
+    let state = Rc::new(RefCell::new(app));
+    let (mut fixture, _, _) = docks_fixture(&state);
+    let handle = fixture
+        .by_label("Main splitter")
+        .expect("the main splitter");
+
+    // Act: the pointer drags the handle 80 points right and releases.
+    fixture.drag(&handle, Vec2::new(80.0, 0.0));
+
+    // Assert: the sash moved and the release saved it.
+    assert_eq!(state.borrow().dock_sash.to_bits(), 930.0_f32.to_bits());
+    assert_eq!(state.borrow().settings.splitter_sash, Some(930));
+    let (stored, warnings) = rivercrossing_store::load_settings(&path);
+    assert_eq!(stored.splitter_sash, Some(930));
+    assert_eq!(warnings.len(), 0);
+    Ok(())
 }
 
 #[test]

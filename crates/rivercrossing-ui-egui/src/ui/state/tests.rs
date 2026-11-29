@@ -4902,3 +4902,92 @@ fn test_resized_keeps_each_tables_widths_apart() {
     assert_eq!(audit, Some(180.0));
     assert_eq!(issues, Some(136.0));
 }
+
+// ------------------------------------------------------------ the dock sash
+
+#[test]
+fn test_new_given_a_saved_sash_restores_it() {
+    // Arrange: a settings file that saved the sash at 700 points.
+    let mut settings = rivercrossing_store::default_settings();
+    settings.splitter_sash = Some(700);
+
+    // Act
+    let state = AppState::new(settings, PathBuf::new());
+
+    // Assert
+    assert_eq!(state.dock_sash.to_bits(), 700.0_f32.to_bits());
+}
+
+#[test]
+fn test_new_given_no_saved_sash_uses_the_eight_fifty_default() {
+    // Arrange: the launch settings, with no sash saved.
+    let settings = rivercrossing_store::default_settings();
+
+    // Act
+    let state = AppState::new(settings, PathBuf::new());
+
+    // Assert: the Python oracle's default sash.
+    assert_eq!(state.dock_sash.to_bits(), 850.0_f32.to_bits());
+}
+
+#[test]
+fn test_set_dock_sash_given_a_sash_above_the_feed_floor_stores_it() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    state.set_dock_sash(620.0);
+
+    // Assert
+    assert_eq!(state.dock_sash.to_bits(), 620.0_f32.to_bits());
+}
+
+#[test]
+fn test_set_dock_sash_given_the_feed_floor_stores_it() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    state.set_dock_sash(520.0);
+
+    // Assert
+    assert_eq!(state.dock_sash.to_bits(), 520.0_f32.to_bits());
+}
+
+#[test]
+fn test_set_dock_sash_given_a_sash_below_the_feed_floor_clamps_it_up() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    state.set_dock_sash(100.0);
+
+    // Assert
+    assert_eq!(state.dock_sash.to_bits(), 520.0_f32.to_bits());
+}
+
+#[test]
+fn test_saved_dock_sash_given_a_fraction_rounds_it_down() {
+    // Arrange
+    let mut state = empty_state();
+    state.set_dock_sash(850.4);
+
+    // Act
+    let saved = state.saved_dock_sash();
+
+    // Assert
+    assert_eq!(saved, 850);
+}
+
+#[test]
+fn test_saved_dock_sash_given_a_fraction_rounds_it_up() {
+    // Arrange
+    let mut state = empty_state();
+    state.set_dock_sash(850.6);
+
+    // Act
+    let saved = state.saved_dock_sash();
+
+    // Assert
+    assert_eq!(saved, 851);
+}
