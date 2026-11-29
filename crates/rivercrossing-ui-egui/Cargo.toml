@@ -7,6 +7,10 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 
+[lib]
+# RS-21: no doctests; the rule applies to every crate with src/lib.rs.
+doctest = false
+
 [dependencies]
 craft = { workspace = true, features = ["automation", "dialogs", "ipc", "menu", "platform", "window"] }
 eframe = { workspace = true }
