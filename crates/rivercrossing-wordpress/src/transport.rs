@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use zeroize::Zeroizing;
 
-use crate::http::{HttpRequest, HttpResponse, Method, Transport};
+use crate::http::{HttpRequest, HttpResponse, Method, Transport, TransportError};
 
 /// The response cap: larger than any `WordPress` page, and 64 times the
 /// `ureq` default of 10 MiB.
@@ -50,8 +50,18 @@ impl std::fmt::Debug for UreqTransport {
     }
 }
 
+impl From<ureq::Error> for TransportError {
+    fn from(error: ureq::Error) -> Self {
+        match error {
+            ureq::Error::StatusCode(status) => Self::Status { status },
+            ureq::Error::Io(cause) => Self::Io(cause),
+            other => Self::Other(other.to_string()),
+        }
+    }
+}
+
 impl Transport for UreqTransport {
-    fn send(&self, request: &HttpRequest) -> Result<HttpResponse, String> {
+    fn send(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError> {
         let answer = match request.method {
             Method::Get => {
                 with_headers(self.agent.get(request.url.as_str()), &request.headers).call()
@@ -61,14 +71,13 @@ impl Transport for UreqTransport {
                 with_headers(self.agent.post(request.url.as_str()), &request.headers).send(payload)
             }
         };
-        let mut response = answer.map_err(|error| error.to_string())?;
+        let mut response = answer?;
         let status = response.status().as_u16();
         let body = response
             .body_mut()
             .with_config()
             .limit(MAX_RESPONSE_BYTES)
-            .read_to_vec()
-            .map_err(|error| error.to_string())?;
+            .read_to_vec()?;
         Ok(HttpResponse { status, body })
     }
 }

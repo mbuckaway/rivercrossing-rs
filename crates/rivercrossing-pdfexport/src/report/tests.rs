@@ -8,6 +8,7 @@ use std::path::Path;
 use pretty_assertions::assert_eq;
 use rivercrossing_cards::Card;
 use rivercrossing_hands::best_hand;
+use rivercrossing_htmlexport::error::ExportError;
 use rivercrossing_htmlexport::types::{ExportInput, ExportOptions, RideInfo};
 use rivercrossing_ride::EntryId;
 use rivercrossing_standings::{EntryResult, Placed, SnapshotKind};
@@ -261,7 +262,7 @@ fn test_render_with_non_png_logo_returns_logo_error() {
 }
 
 #[test]
-fn test_render_with_non_numeric_plate_returns_layout_error() {
+fn test_render_with_non_numeric_plate_returns_export_error() {
     // Arrange
     let dir = TempDir::new().expect("the fixture directory");
     let path = dir.path().join("report.pdf");
@@ -270,8 +271,12 @@ fn test_render_with_non_numeric_plate_returns_layout_error() {
     // Act
     let result = render(&input, &path);
 
-    // Assert
-    assert!(matches!(result, Err(PdfError::Layout(_))));
+    // Assert: the payload stage and its exact cause survive.
+    assert!(matches!(
+        result,
+        Err(PdfError::Export(ExportError::PlateNotNumeric { ref plate }))
+            if plate == "not-a-number"
+    ));
 }
 
 #[test]
@@ -307,7 +312,7 @@ fn test_write_bytes_atomic_replaces_the_existing_file() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn test_write_bytes_atomic_keeps_destination_when_rename_fails()
+fn test_write_bytes_atomic_given_a_refused_rename_removes_the_temporary_file()
 -> Result<(), Box<dyn std::error::Error>> {
     // Arrange
     let dir = TempDir::new()?;
@@ -319,13 +324,13 @@ fn test_write_bytes_atomic_keeps_destination_when_rename_fails()
         Err(std::io::Error::other("the rename is refused"))
     });
 
-    // Assert
+    // Assert: the previous report survives and the temporary sibling is gone.
     assert_eq!(
         result.map_err(|error| error.kind()),
         Err(std::io::ErrorKind::Other)
     );
     assert_eq!(std::fs::read(&path)?, b"old");
-    assert_eq!(std::fs::read(temp_path(&path)?)?, b"new");
+    assert!(!temp_path(&path)?.exists());
     Ok(())
 }
 

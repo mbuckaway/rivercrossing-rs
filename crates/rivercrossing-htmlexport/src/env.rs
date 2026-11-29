@@ -13,7 +13,7 @@
 //! carry the poster's own plan instead.
 
 use minijinja::value::{Serde, Value, ValueKind};
-use minijinja::{AutoEscape, Environment, Error, Output, State, UndefinedBehavior};
+use minijinja::{AutoEscape, Environment, Error, ErrorKind, Output, State, UndefinedBehavior};
 
 use crate::record;
 use crate::sections::poster_sections;
@@ -64,15 +64,18 @@ fn template(name: &str) -> Result<Option<&'static str>, Error> {
 ///
 /// A safe string passes through verbatim; an integral number loses its
 /// fraction (`8`, not `8.0`); a plain string is escaped as `MarkupSafe` escapes
-/// it when the template auto-escapes as `HTML`; every other kind reads as its
-/// own display text.
+/// it when the template auto-escapes as `HTML`; a bool and a none read as their
+/// Python spelling (`True`, `False`, `None`), and an undefined writes nothing,
+/// which the vendored templates rely on. Any other kind — a sequence, a map,
+/// bytes or an opaque object — refuses with a template error, because its own
+/// display text would put nested strings on the page without the escape table.
 fn format_value(out: &mut Output, state: &mut State<'_, '_>, value: &Value) -> Result<(), Error> {
     if value.is_safe()
         && let Some(text) = value.as_str()
     {
         return out.write_str(text).map_err(Error::from);
     }
-    match value.kind() {
+    let written = match value.kind() {
         ValueKind::Number => match value.as_i64() {
             Some(number) => write!(out, "{number}"),
             None => write!(out, "{value}"),
@@ -81,9 +84,18 @@ fn format_value(out: &mut Output, state: &mut State<'_, '_>, value: &Value) -> R
             AutoEscape::Html => write_escaped(out, value.as_str().unwrap_or_default()),
             _ => out.write_str(value.as_str().unwrap_or_default()),
         },
-        _ => write!(out, "{value}"),
-    }
-    .map_err(Error::from)
+        ValueKind::Bool | ValueKind::None | ValueKind::Undefined => write!(out, "{value}"),
+        _ => {
+            return Err(Error::new(
+                ErrorKind::InvalidOperation,
+                format!(
+                    "cannot render a {} as text; iterate it instead",
+                    value.kind()
+                ),
+            ));
+        }
+    };
+    written.map_err(Error::from)
 }
 
 /// Append *text* to *out* with the `MarkupSafe` escape table.

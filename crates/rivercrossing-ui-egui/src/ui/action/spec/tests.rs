@@ -401,7 +401,7 @@ fn test_menu_sections_hold_the_section_15_rows(
     // Act
     let rows = ACTIONS
         .iter()
-        .filter(|row| super::section(row.id) == section)
+        .filter(|row| super::section(row.id) == Some(section))
         .count();
 
     // Assert
@@ -411,7 +411,10 @@ fn test_menu_sections_hold_the_section_15_rows(
 #[test]
 fn test_every_action_maps_to_one_of_the_seven_sections() {
     // Act
-    let sections: Vec<MenuSection> = ACTIONS.iter().map(|row| super::section(row.id)).collect();
+    let sections: Vec<MenuSection> = ACTIONS
+        .iter()
+        .map(|row| super::section(row.id).expect("the table row names its section"))
+        .collect();
 
     // Assert
     assert_eq!(sections.len(), 52);
@@ -422,6 +425,19 @@ fn test_every_action_maps_to_one_of_the_seven_sections() {
             .sum::<usize>(),
         52
     );
+}
+
+#[test]
+fn test_every_action_in_the_table_names_its_section() {
+    // Act: a table row with no explicit arm would hide behind the Help fallback.
+    let unclassified: Vec<&'static str> = ACTIONS
+        .iter()
+        .filter(|row| super::section(row.id).is_none())
+        .map(|row| row.id.as_str())
+        .collect();
+
+    // Assert
+    assert_eq!(unclassified, Vec::<&'static str>::new());
 }
 
 /// Return *ordered* with each run of one section collapsed to its first entry.
@@ -438,7 +454,10 @@ fn section_runs(ordered: &[MenuSection]) -> Vec<MenuSection> {
 #[test]
 fn test_the_menu_sections_follow_table_order() {
     // Act
-    let ordered: Vec<MenuSection> = ACTIONS.iter().map(|row| super::section(row.id)).collect();
+    let ordered: Vec<MenuSection> = ACTIONS
+        .iter()
+        .map(|row| super::section(row.id).expect("the table row names its section"))
+        .collect();
 
     // Assert: a section's rows are contiguous, in the §15 menu order.
     assert_eq!(section_runs(&ordered), MenuSection::ALL.to_vec());

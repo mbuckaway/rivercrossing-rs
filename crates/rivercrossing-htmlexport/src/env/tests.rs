@@ -113,6 +113,33 @@ fn test_format_value_given_no_auto_escape_writes_the_string_verbatim() {
 }
 
 #[test]
+fn test_format_value_given_a_sequence_of_strings_raises_the_operation_error() {
+    // Arrange
+    let env = environment();
+
+    // Act
+    let result = env.render_str("{{ v }}", context! { v => ["<b>", "&"] });
+
+    // Assert: a collection must never reach the page as its own raw text.
+    let error = result.expect_err("a collection is not text");
+    assert_eq!(error.kind(), ErrorKind::InvalidOperation);
+}
+
+#[test]
+fn test_format_value_given_none_writes_the_python_spelling() {
+    // Arrange
+    let env = environment();
+
+    // Act
+    let rendered = env
+        .render_str("{{ v }}", context! { v => None::<u8> })
+        .expect("the inline template renders");
+
+    // Assert
+    assert_eq!(rendered, "None");
+}
+
+#[test]
 fn test_environment_given_a_missing_attribute_raises_the_undefined_error() {
     // Arrange
     let env = environment();

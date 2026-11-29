@@ -7,8 +7,8 @@ use serde_json::json;
 use zeroize::Zeroizing;
 
 use super::{
-    HttpRequest, Method, Transport, build_request, request_json_with, require_https, rest_url,
-    scheme_is_https,
+    HttpRequest, Method, Transport, TransportError, build_request, request_json_with,
+    require_https, rest_url, scheme_is_https,
 };
 use crate::auth::BasicAuth;
 use crate::error::WordPressError;
@@ -214,7 +214,7 @@ fn test_mock_transport_debug_redacts_the_authorization_value() {
     let rendered = format!("{transport:?}");
 
     // Assert
-    assert_eq!(answer.map(|response| response.status), Ok(200));
+    assert_eq!(answer.map(|response| response.status).ok(), Some(200));
     assert_eq!(
         (
             rendered.contains("<redacted>"),
@@ -328,6 +328,26 @@ fn test_request_json_maps_a_transport_failure() {
         result,
         Err(
             "WordPress site https://example.test/wp-json/ is unavailable: connection refused"
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn test_request_json_maps_a_transport_status_failure() {
+    // Arrange
+    let auth = BasicAuth::new("user", "password");
+    let transport = MockTransport::failing_with(TransportError::Status { status: 503 });
+
+    // Act
+    let result = request_json_with(&transport, "https://example.test/wp-json/", &auth, None)
+        .map_err(|error| error.to_string());
+
+    // Assert: the caller sees the status that the transport carried.
+    assert_eq!(
+        result,
+        Err(
+            "WordPress site https://example.test/wp-json/ is unavailable: http status 503"
                 .to_owned()
         )
     );

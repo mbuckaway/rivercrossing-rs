@@ -1140,17 +1140,17 @@ pub(crate) fn decimal_value(
 ) {
     let mut number = Some(*value);
     ui.push_id(id, |ui| {
-        // A row gives the fill-width field exactly the cell's room; in a stacked column it would
-        // take the whole form column instead.
+        // A fixed cell plus a fill-width leaf, the same pattern the plate field
+        // uses: the leaf then measures against the cell instead of its text.
         let cell = craft::egui::vec2(width, ui.spacing().interact_size.y);
         let _ = ui.allocate_ui_with_layout(
             cell,
-            craft::egui::Layout::left_to_right(craft::egui::Align::Center),
+            craft::egui::Layout::top_down(craft::egui::Align::Min),
             |ui| {
                 let _ = NumberField::new(label, Bind::bound(&mut number))
                     .range(range)
                     .step(0.1)
-                    .sizing(CONTROL_SIZING)
+                    .sizing(Sizing::FillWidth)
                     .show(ui);
             },
         );

@@ -3095,10 +3095,12 @@ fn edit_crossing_outcome(
             fields.reason,
         );
     }
-    let seq = target.seq.unwrap_or(0);
     let entry = target
         .entry
         .clone()
+        .ok_or_else(|| "Select a crossing first".to_owned())?;
+    let seq = target
+        .seq
         .ok_or_else(|| "Select a crossing first".to_owned())?;
     corrections::edit_crossing(&mut ride.engine, &entry, seq, fields.time, fields.reason)
 }

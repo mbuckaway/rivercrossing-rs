@@ -1106,6 +1106,48 @@ fn test_migrations_run_from_version_zero_returns_unknown_migration() -> Result<(
 }
 
 #[test]
+fn test_migrations_run_mid_chain_failure_stamps_the_completed_step() -> Result<(), Box<dyn Error>> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("v1.db");
+    let seed: Vec<&str> = [V1_RIDE_ROW]
+        .into_iter()
+        .chain(V1_ENTRY_ROWS)
+        .chain(V1_CHILD_ROWS)
+        .chain([V1_CROSSING_AUDIT_ROW])
+        .collect();
+    write_v1_file(&path, &seed)?;
+    Connection::open(&path)?.execute_batch(
+        "CREATE TRIGGER audit_payload_frozen BEFORE UPDATE ON audit
+         BEGIN SELECT RAISE(ABORT, 'audit payload frozen'); END",
+    )?;
+
+    // Act: v1 to v2 commits, then v2 to v3 aborts.
+    let error = match ensure_current(&path) {
+        Ok(()) => panic!("the frozen trigger must abort the rewrite"),
+        Err(error) => error,
+    };
+
+    // Assert: the ledger holds the one step that finished, and the next open
+    // resumes at v2 instead of re-running v1 to v2 over v2 data.
+    let key_before: String = scalar(&path, "SELECT key FROM entry WHERE id = 1")?;
+    assert_eq!(
+        (
+            error.to_string().contains("audit payload frozen"),
+            version(&path)?,
+        ),
+        (true, 2)
+    );
+    Connection::open(&path)?.execute_batch("DROP TRIGGER audit_payload_frozen")?;
+    ensure_current(&path)?;
+    let key_after: String = scalar(&path, "SELECT key FROM entry WHERE id = 1")?;
+    assert_eq!(
+        (version(&path)?, key_after),
+        (i64::from(SCHEMA_VERSION), key_before)
+    );
+    Ok(())
+}
+
+#[test]
 fn test_migrations_cover_every_version_below_the_current_one() {
     let versions: Vec<u32> = MIGRATIONS.iter().map(|(version, _)| *version).collect();
 

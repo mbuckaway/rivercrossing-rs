@@ -69,6 +69,27 @@ pub(crate) struct HttpResponse {
     pub(crate) body: Vec<u8>,
 }
 
+/// A failure at the HTTP boundary.
+///
+/// The variant names the cause so a caller can tell a status answer from an
+/// I/O failure; the text is rendered through `Display`, and no separate
+/// `source()` repeats it.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum TransportError {
+    /// The agent answered with an HTTP error status.
+    #[error("http status {status}")]
+    Status {
+        /// The status that the agent reported.
+        status: u16,
+    },
+    /// The connection, TLS session or body read failed.
+    #[error("io: {0}")]
+    Io(std::io::Error),
+    /// The agent raised a failure with no status or I/O cause.
+    #[error("{0}")]
+    Other(String),
+}
+
 /// The HTTP boundary.
 ///
 /// The unit tests substitute a recording mock; the production implementation
@@ -78,9 +99,9 @@ pub(crate) trait Transport {
     ///
     /// # Errors
     ///
-    /// Return `Err` with the transport's failure reason when no response
-    /// arrived: a connection, TLS, timeout or body-limit failure.
-    fn send(&self, request: &HttpRequest) -> Result<HttpResponse, String>;
+    /// Return [`TransportError`] when no response arrived: a connection, TLS,
+    /// timeout or body-limit failure.
+    fn send(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError>;
 }
 
 /// Return true when the URL's scheme is `https`, case-insensitively.
@@ -201,8 +222,8 @@ pub(crate) fn request_json_with(
     body: Option<Vec<u8>>,
 ) -> Result<Value, WordPressError> {
     let request = build_request(url, auth, body)?;
-    let response = transport.send(&request).map_err(|reason| {
-        WordPressError::unavailable(format!("WordPress site {url} is unavailable: {reason}"))
+    let response = transport.send(&request).map_err(|error| {
+        WordPressError::unavailable(format!("WordPress site {url} is unavailable: {error}"))
     })?;
     if response.status >= 400 {
         return Err(status_error(url, response.status, &response.body));

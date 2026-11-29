@@ -218,6 +218,43 @@ fn test_settings_defaults_match_the_python_table() {
 }
 
 #[test]
+fn test_settings_debug_given_a_stored_password_redacts_it() {
+    // Arrange
+    let settings = non_default_settings();
+
+    // Act
+    let rendered = format!("{settings:?}");
+
+    // Assert
+    assert_eq!(
+        (
+            rendered.contains("secret"),
+            rendered.contains("wp_password: \"<redacted>\""),
+            rendered.contains("wp_username: \"ada\""),
+        ),
+        (false, true, true)
+    );
+}
+
+#[test]
+fn test_settings_debug_given_an_empty_password_shows_it_empty() {
+    // Arrange
+    let settings = default_settings();
+
+    // Act
+    let rendered = format!("{settings:?}");
+
+    // Assert
+    assert_eq!(
+        (
+            rendered.contains("wp_password: \"\""),
+            rendered.contains("<redacted>"),
+        ),
+        (true, false)
+    );
+}
+
+#[test]
 fn test_settings_round_trip_every_field() -> Result<(), Box<dyn std::error::Error>> {
     // Arrange
     let directory = TempDir::new()?;

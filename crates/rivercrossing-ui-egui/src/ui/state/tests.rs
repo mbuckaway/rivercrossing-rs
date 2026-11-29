@@ -3604,6 +3604,56 @@ fn test_submit_edit_crossing_given_a_blank_reason_refuses() -> Result<(), String
 }
 
 #[test]
+fn test_submit_edit_crossing_given_no_selected_lap_refuses() -> Result<(), String> {
+    // Arrange: the entry is selected but the lap is missing, so lap 0 — the
+    // engine's sentinel — must not be edited.
+    let mut state = running_with_crossing()?;
+    state.open_crossing_detail(&EntryId("k-ada".to_owned()), 1);
+    state.open_edit_crossing();
+    state.correction.seq = None;
+    set_fields(
+        &mut state,
+        &[
+            ("plate_input", "101"),
+            ("time_picker", "10:30:00"),
+            ("reason_input", "fix the time"),
+        ],
+    )?;
+
+    // Act
+    let result = state.submit_edit_crossing();
+
+    // Assert
+    assert_eq!(result, Err("Select a crossing first".to_owned()));
+    assert_eq!(state.notice, Some("Select a crossing first".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn test_submit_edit_crossing_given_no_selected_entry_refuses() -> Result<(), String> {
+    // Arrange: the lap is selected but the entry is missing.
+    let mut state = running_with_crossing()?;
+    state.open_crossing_detail(&EntryId("k-ada".to_owned()), 1);
+    state.open_edit_crossing();
+    state.correction.entry = None;
+    set_fields(
+        &mut state,
+        &[
+            ("plate_input", "101"),
+            ("time_picker", "10:30:00"),
+            ("reason_input", "fix the time"),
+        ],
+    )?;
+
+    // Act
+    let result = state.submit_edit_crossing();
+
+    // Assert
+    assert_eq!(result, Err("Select a crossing first".to_owned()));
+    Ok(())
+}
+
+#[test]
 fn test_open_crossing_detail_renders_and_gates() -> Result<(), String> {
     // Arrange
     let mut state = running_with_crossing()?;

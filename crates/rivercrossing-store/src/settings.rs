@@ -59,12 +59,19 @@ const MIN_AVG_SPEED_KMH: f64 = 1.0;
 /// The suffix of the temporary file a save renames over the target.
 const TEMP_SUFFIX: &str = ".tmp";
 
+/// The text that `Debug` prints in place of a stored Application Password.
+const REDACTED_PASSWORD: &str = "<redacted>";
+
 /// The settings dialog's fields, persisted schema-compatibly with Python.
+///
+/// The settings file stores `wp_password` in the clear, exactly as the Python
+/// app did, because the file is the product's persistence contract. `Debug`
+/// redacts the field, so a log line never prints the Application Password.
 #[expect(
     clippy::struct_excessive_bools,
     reason = "mirrors the Python settings table, one named field per stored preference"
 )]
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct AppSettings {
     /// The appearance mode spelling: `system`, `light` or `dark`.
     pub appearance: String,
@@ -130,6 +137,51 @@ pub struct AppSettings {
     pub wp_kind: String,
     /// Whether a finished ride shows its did-not-start riders.
     pub show_dns_riders: bool,
+}
+
+impl std::fmt::Debug for AppSettings {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let password = if self.wp_password.is_empty() {
+            ""
+        } else {
+            REDACTED_PASSWORD
+        };
+        formatter
+            .debug_struct("AppSettings")
+            .field("appearance", &self.appearance)
+            .field("contrast", &self.contrast)
+            .field("density", &self.density)
+            .field("text_size", &self.text_size)
+            .field("theme", &self.theme)
+            .field("sound_on", &self.sound_on)
+            .field("show_total_times", &self.show_total_times)
+            .field("show_lap_time", &self.show_lap_time)
+            .field("splitter_sash", &self.splitter_sash)
+            .field("window_geometry", &self.window_geometry)
+            .field("verbose_logging", &self.verbose_logging)
+            .field("sim_riders", &self.sim_riders)
+            .field("sim_teams", &self.sim_teams)
+            .field("sim_solo", &self.sim_solo)
+            .field("sim_laps", &self.sim_laps)
+            .field("sim_interval", &self.sim_interval)
+            .field("sim_short_laps", &self.sim_short_laps)
+            .field("sim_lapped", &self.sim_lapped)
+            .field("sim_team_stop", &self.sim_team_stop)
+            .field("avg_speed_kmh", &self.avg_speed_kmh)
+            .field("publish_show_times", &self.publish_show_times)
+            .field("publish_laps_board", &self.publish_laps_board)
+            .field("publish_time_board", &self.publish_time_board)
+            .field("publish_full_field", &self.publish_full_field)
+            .field("publish_all_cards", &self.publish_all_cards)
+            .field("wp_url", &self.wp_url)
+            .field("wp_username", &self.wp_username)
+            .field("wp_password", &password)
+            .field("wp_parent", &self.wp_parent)
+            .field("wp_status", &self.wp_status)
+            .field("wp_kind", &self.wp_kind)
+            .field("show_dns_riders", &self.show_dns_riders)
+            .finish()
+    }
 }
 
 impl Default for AppSettings {

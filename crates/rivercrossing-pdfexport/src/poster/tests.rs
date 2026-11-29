@@ -7,6 +7,7 @@
 //! [`crate::pdf_read`].
 
 use pretty_assertions::assert_eq;
+use rivercrossing_htmlexport::error::ExportError;
 use rivercrossing_htmlexport::payload::build_payload;
 use tempfile::TempDir;
 
@@ -165,7 +166,7 @@ fn test_podium_poster_with_non_png_logo_returns_logo_error() {
 }
 
 #[test]
-fn test_podium_poster_with_non_numeric_plate_returns_layout_error() {
+fn test_podium_poster_with_non_numeric_plate_returns_export_error() {
     // Arrange
     let dir = TempDir::new().expect("the fixture directory");
     let path = dir.path().join("poster.pdf");
@@ -175,7 +176,11 @@ fn test_podium_poster_with_non_numeric_plate_returns_layout_error() {
     let result = podium_poster(&input, &path);
 
     // Assert
-    assert!(matches!(result, Err(PdfError::Layout(_))));
+    assert!(matches!(
+        result,
+        Err(PdfError::Export(ExportError::PlateNotNumeric { ref plate }))
+            if plate == "not-a-number"
+    ));
 }
 
 #[test]

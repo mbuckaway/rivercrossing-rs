@@ -62,7 +62,7 @@ pub(crate) fn rows(state: &AppState) -> Vec<MenuRow> {
                 _ => (None, None),
             };
             MenuRow {
-                section: section(row.id),
+                section: section(row.id).unwrap_or(MenuSection::Help),
                 id: row.id,
                 label: row.label,
                 shortcut: row.shortcut,

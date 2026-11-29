@@ -43,6 +43,25 @@ fn test_pdf_error_write_display_names_the_write_problem() {
 }
 
 #[test]
+fn test_pdf_error_export_display_preserves_the_payload_stage_and_cause() {
+    // Arrange
+    use rivercrossing_htmlexport::error::ExportError;
+
+    let error = PdfError::from(ExportError::PlateNotNumeric {
+        plate: "X1".to_owned(),
+    });
+
+    // Act
+    let message = error.to_string();
+
+    // Assert
+    assert_eq!(
+        message,
+        "plate 'X1' is not numeric; htmlexport.render() emits plates as integers"
+    );
+}
+
+#[test]
 fn test_pdf_error_from_io_wraps_the_message() {
     // Arrange
     let io = std::io::Error::new(std::io::ErrorKind::NotFound, "missing");

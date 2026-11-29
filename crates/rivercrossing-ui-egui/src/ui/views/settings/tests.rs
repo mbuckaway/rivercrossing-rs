@@ -80,15 +80,15 @@ fn test_settings_avg_speed_given_its_field_stays_in_the_designs_narrow_cell() {
         .copied()
         .expect("the average-speed spin shows");
 
-    // Assert: the rendered field, not a mirror of its constant, stays inside the 220-point cell
-    // the design gives it. Craft content-sizes the leaf, so it is never wider than the cell.
+    // Assert: the rendered field, not a mirror of its constant, fills the 220-point cell
+    // the design gives it.
     assert_eq!(
         fixture.tree().name_of(spinner.node),
         Some("Avg Lap Time (kmh)")
     );
     assert!(
-        spinner.rect.width() > 0.0 && spinner.rect.width() <= 220.0,
-        "the average-speed spin stays inside its 220-point cell: {:?}",
+        (spinner.rect.width() - 220.0).abs() <= 4.0,
+        "the average-speed spin fills its 220-point cell: {:?}",
         spinner.rect
     );
 }

@@ -713,10 +713,10 @@ fn test_decimal_value_given_a_width_stays_inside_its_cell() {
         .map(|target| target.rect)
         .expect("the number field shows");
 
-    // Assert
+    // Assert: the fill-width leaf takes the fixed cell, not its own text width.
     assert!(
-        field.width() <= 220.0,
-        "the number field stays inside its cell: {field:?}"
+        (field.width() - 220.0).abs() <= 4.0,
+        "the number field fills its 220-point cell: {field:?}"
     );
 }
 

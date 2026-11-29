@@ -21,12 +21,12 @@ use crate::writer;
 /// # Errors
 ///
 /// Return [`PdfError::Logo`] when the logo is set but is not a PNG,
-/// [`PdfError::Layout`] when the export input cannot become a payload or the
-/// engine refuses an operation's geometry, [`PdfError::Write`] when
-/// serialization fails, and [`PdfError::Io`] when the file cannot be written.
+/// [`PdfError::Export`] when the export input cannot become a payload,
+/// [`PdfError::Layout`] when the engine refuses an operation's geometry,
+/// [`PdfError::Write`] when serialization fails, and [`PdfError::Io`] when the
+/// file cannot be written.
 pub fn podium_poster(input: &PdfInput, path: &Path) -> Result<(), PdfError> {
-    let payload =
-        build_payload(&input.export).map_err(|error| PdfError::Layout(error.to_string()))?;
+    let payload = build_payload(&input.export)?;
     let pages = poster_pages(&payload, input.letter, input.logo_png.as_deref())?;
     let bytes = writer::write(&pages, &payload.event.title, input.created_at)?;
     write_bytes_atomic(path, &bytes)?;
