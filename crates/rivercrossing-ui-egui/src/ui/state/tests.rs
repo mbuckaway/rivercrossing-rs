@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
+use craft::behavior::ColumnKey;
 use pretty_assertions::assert_eq;
 use rivercrossing_ride::{
     EntryId, EntryMode, PlateModel, RideConfig, RideConfigParams, RideEngine, SystemClock, TieBreak,
@@ -18,7 +19,7 @@ use rstest::rstest;
 use super::exports::ExportKind;
 use super::{
     AppState, ExportPresence, LoadedRide, NativeTask, PendingNative, RiderSelection, SetupRadios,
-    new_ride_seed,
+    new_ride_seed, open_failure,
 };
 use crate::ui::action::effect::{DispatchError, Effect};
 use crate::ui::action::enable::{GateState, RidePhase};
@@ -31,6 +32,7 @@ use crate::ui::action::id::{
     MI_UNDO_CROSSING, WX_ID_ABOUT, WX_ID_EXIT,
 };
 use crate::ui::action::spec::{CheckKind, CommandId, NativeDialog};
+use crate::ui::dialogs::stack::DialogError;
 use crate::ui::dialogs::stack::Focus;
 use crate::ui::presenters::console::RIDE_STARTED;
 use crate::ui::presenters::rider_issues;
@@ -4675,4 +4677,389 @@ fn test_open_set_start_given_an_event_date_seeds_the_picker() -> Result<(), Stri
     // Assert
     assert_eq!(state.dialogs.field("start_date_picker"), Some("2026-09-20"));
     Ok(())
+}
+
+// -------------------------------------------------------- review control
+
+#[test]
+fn test_review_dialog_given_csv_preview_opens_the_preview() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../rivercrossing-csvio/fixtures/dup_plate.csv");
+
+    // Act
+    let result = state.review_dialog("csv_preview_dlg", Some(path.as_path()));
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        state.dialogs.top().map(|dialog| dialog.id),
+        Some("csv_preview_dlg")
+    );
+    assert_eq!(
+        state
+            .csv_preview
+            .preview
+            .as_ref()
+            .map(|preview| preview.entries.len()),
+        Some(2)
+    );
+    Ok(())
+}
+
+#[test]
+fn test_review_dialog_given_csv_preview_without_a_path_refuses() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.review_dialog("csv_preview_dlg", None);
+
+    // Assert
+    assert_eq!(result, Err("the csv preview needs a `path`".to_owned()));
+    assert_eq!(state.dialogs.top(), None);
+}
+
+#[test]
+fn test_review_dialog_given_csv_preview_without_a_ride_refuses() {
+    // Arrange
+    let mut state = empty_state();
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../rivercrossing-csvio/fixtures/dup_plate.csv");
+
+    // Act
+    let result = state.review_dialog("csv_preview_dlg", Some(path.as_path()));
+
+    // Assert
+    assert_eq!(result, Err("Open a ride first".to_owned()));
+    assert_eq!(state.dialogs.top(), None);
+}
+
+#[test]
+fn test_review_dialog_given_resume_opens_the_resume_dialog() -> Result<(), String> {
+    // Arrange
+    let mut state = empty_state();
+    state.ride = loaded_ride(RidePhase::Running)?;
+
+    // Act
+    let result = state.review_dialog("resume_dlg", None);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        state.dialogs.top().map(|dialog| dialog.id),
+        Some("resume_dlg")
+    );
+    let message = state.launch_message.as_deref().unwrap_or_default();
+    assert!(message.contains(RIDE_NAME), "{message}");
+    Ok(())
+}
+
+#[test]
+fn test_review_dialog_given_resume_without_a_ride_refuses() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.review_dialog("resume_dlg", None);
+
+    // Assert
+    assert_eq!(result, Err("Open a ride first".to_owned()));
+}
+
+#[test]
+fn test_review_dialog_given_start_blocked_opens_the_blocked_dialog() -> Result<(), String> {
+    // Arrange
+    let mut state = empty_state();
+    let mut ride =
+        loaded_ride(RidePhase::Draft)?.ok_or_else(|| "the draft ride is not built".to_owned())?;
+    ride.engine
+        .update_config(
+            RideConfig::new(RideConfigParams {
+                lap_km: 8.0,
+                planned_duration_s: 21_600,
+                min_lap_s: 1_200,
+                ..RideConfigParams::default()
+            })
+            .map_err(|error| error.to_string())?,
+        )
+        .map_err(|error| error.to_string())?;
+    state.ride = Some(ride);
+
+    // Act
+    let result = state.review_dialog("start_blocked_dlg", None);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        state.dialogs.top().map(|dialog| dialog.id),
+        Some("start_blocked_dlg")
+    );
+    Ok(())
+}
+
+#[test]
+fn test_review_dialog_given_start_blocked_without_a_ride_refuses() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.review_dialog("start_blocked_dlg", None);
+
+    // Assert
+    assert_eq!(result, Err("Open a ride first".to_owned()));
+    assert_eq!(state.notice, None);
+}
+
+#[test]
+fn test_review_dialog_given_publish_running_opens_the_dialog() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.review_dialog("publish_running_dlg", None);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        state.dialogs.top().map(|dialog| dialog.id),
+        Some("publish_running_dlg")
+    );
+    assert_eq!(state.publish_status, "Publishing to https://example.test…");
+}
+
+#[test]
+fn test_review_dialog_given_publish_running_names_the_configured_site() {
+    // Arrange
+    let mut state = empty_state();
+    "https://club.test".clone_into(&mut state.settings.wp_url);
+
+    // Act
+    let result = state.review_dialog("publish_running_dlg", None);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(state.publish_status, "Publishing to https://club.test…");
+}
+
+#[test]
+fn test_review_dialog_given_an_unknown_dialog_refuses() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.review_dialog("no_such_dlg", None);
+
+    // Assert
+    assert_eq!(result, Err("no review scenario for no_such_dlg".to_owned()));
+    assert_eq!(state.dialogs.top(), None);
+}
+
+// ---------------------------------------------------------- column widths
+
+#[test]
+fn test_resized_given_a_width_below_the_min_stores_the_min() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    state.resized("crossings_list", ColumnKey::new("time"), 40.0, 80.0);
+
+    // Assert
+    let stored = state
+        .column_widths
+        .get("crossings_list")
+        .and_then(|widths| widths.get(&ColumnKey::new("time")))
+        .copied();
+    assert_eq!(stored, Some(80.0));
+}
+
+#[test]
+fn test_resized_given_a_second_width_replaces_the_first() {
+    // Arrange
+    let mut state = empty_state();
+    state.resized("audit_list", ColumnKey::new("when"), 90.0, 50.0);
+
+    // Act
+    state.resized("audit_list", ColumnKey::new("when"), 120.0, 50.0);
+
+    // Assert
+    let stored = state
+        .column_widths
+        .get("audit_list")
+        .and_then(|widths| widths.get(&ColumnKey::new("when")))
+        .copied();
+    assert_eq!(stored, Some(120.0));
+}
+
+#[test]
+fn test_resized_keeps_each_tables_widths_apart() {
+    // Arrange
+    let mut state = empty_state();
+    state.resized("audit_list", ColumnKey::new("action"), 180.0, 50.0);
+
+    // Act
+    state.resized("issues_list", ColumnKey::new("issue"), 136.0, 50.0);
+
+    // Assert
+    let audit = state
+        .column_widths
+        .get("audit_list")
+        .and_then(|widths| widths.get(&ColumnKey::new("action")))
+        .copied();
+    let issues = state
+        .column_widths
+        .get("issues_list")
+        .and_then(|widths| widths.get(&ColumnKey::new("issue")))
+        .copied();
+    assert_eq!(audit, Some(180.0));
+    assert_eq!(issues, Some(136.0));
+}
+
+// ------------------------------------------------------------ the dock sash
+
+#[test]
+fn test_new_given_a_saved_sash_restores_it() {
+    // Arrange: a settings file that saved the sash at 700 points.
+    let mut settings = rivercrossing_store::default_settings();
+    settings.splitter_sash = Some(700);
+
+    // Act
+    let state = AppState::new(settings, PathBuf::new());
+
+    // Assert
+    assert_eq!(state.dock_sash.to_bits(), 700.0_f32.to_bits());
+}
+
+#[test]
+fn test_new_given_no_saved_sash_uses_the_eight_fifty_default() {
+    // Arrange: the launch settings, with no sash saved.
+    let settings = rivercrossing_store::default_settings();
+
+    // Act
+    let state = AppState::new(settings, PathBuf::new());
+
+    // Assert: the Python oracle's default sash.
+    assert_eq!(state.dock_sash.to_bits(), 850.0_f32.to_bits());
+}
+
+#[test]
+fn test_saved_dock_sash_given_a_fraction_rounds_it_down() {
+    // Arrange
+    let mut state = empty_state();
+    state.dock_sash = 850.4;
+
+    // Act
+    let saved = state.saved_dock_sash();
+
+    // Assert
+    assert_eq!(saved, 850);
+}
+
+#[test]
+fn test_saved_dock_sash_given_a_fraction_rounds_it_up() {
+    // Arrange
+    let mut state = empty_state();
+    state.dock_sash = 850.6;
+
+    // Act
+    let saved = state.saved_dock_sash();
+
+    // Assert
+    assert_eq!(saved, 851);
+}
+
+#[test]
+fn test_saved_dock_sash_given_a_half_point_rounds_away_from_zero() {
+    // Arrange: `f32::round` takes a half point up, away from zero.
+    let mut state = empty_state();
+    state.dock_sash = 850.5;
+
+    // Act
+    let saved = state.saved_dock_sash();
+
+    // Assert
+    assert_eq!(saved, 851);
+}
+
+#[test]
+fn test_saved_dock_sash_given_a_sash_above_the_i32_max_saturates() {
+    // Arrange: a sash beyond the i32 range, past every representable window.
+    let mut state = empty_state();
+    state.dock_sash = 3.0e9;
+
+    // Act
+    let saved = state.saved_dock_sash();
+
+    // Assert: the saturating cast pins it to the i32 maximum.
+    assert_eq!(saved, i32::MAX);
+}
+
+// ---------------------------------------------------- the feature-unavailable dialog
+
+#[test]
+fn test_open_unavailable_stores_the_message_and_opens_the_dialog() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    state.open_unavailable("Open a ride first");
+
+    // Assert
+    assert_eq!(
+        state.unavailable_message.as_deref(),
+        Some("Open a ride first")
+    );
+    assert_eq!(
+        state.dialogs.top().map(|dialog| dialog.id),
+        Some("feature_unavailable_dlg")
+    );
+}
+
+#[test]
+fn test_open_unavailable_given_a_refused_dialog_leaves_the_note() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    state.show_unavailable("no_such_dlg", "Open a ride first");
+
+    // Assert
+    assert_eq!(
+        state.notice.as_deref(),
+        Some("the notice could not open: the dialog is not in the frozen contract")
+    );
+    assert_eq!(state.dialogs.top(), None);
+    assert_eq!(
+        state.unavailable_message.as_deref(),
+        Some("Open a ride first")
+    );
+}
+
+#[test]
+fn test_open_failure_given_an_unknown_field_names_it() {
+    // Arrange
+    let error = DialogError::UnknownField;
+
+    // Act
+    let note = open_failure(error);
+
+    // Assert
+    assert_eq!(
+        note,
+        "the notice could not open: the dialog has no such field"
+    );
+}
+
+#[test]
+fn test_open_failure_given_no_dialog_names_it() {
+    // Arrange
+    let error = DialogError::NotOpen;
+
+    // Act
+    let note = open_failure(error);
+
+    // Assert
+    assert_eq!(note, "the notice could not open: no dialog is open");
 }

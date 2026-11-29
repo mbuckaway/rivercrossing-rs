@@ -11,7 +11,7 @@ use rivercrossing_roster::roster::{Roster, TeamFields};
 use rivercrossing_roster::types::{Entry, Rider};
 use rstest::rstest;
 
-use super::{compare_plates, next_plate, preview, preview_bytes};
+use super::{MAX_PREVIEW_BYTES, check_size, compare_plates, next_plate, preview, preview_bytes};
 use crate::error::CsvIoError;
 use crate::model::{
     ImportOptions, ImportPreview, ImportProblem, ParsedEntry, ParsedRider, PreviewFingerprint,
@@ -1630,4 +1630,84 @@ fn test_preview_compare_plates_given_different_lengths_orders_by_value() {
 fn test_preview_compare_plates_given_a_numeric_tie_orders_lexicographically() {
     assert_eq!(compare_plates("07", "7"), Ordering::Less);
     assert_eq!(compare_plates("7", "7"), Ordering::Equal);
+}
+
+// ============================================================== the size cap
+
+#[test]
+fn test_preview_check_size_given_an_empty_file_is_under_the_cap() {
+    // Arrange
+    let size = 0;
+
+    // Act
+    let checked = check_size(size);
+
+    // Assert
+    assert!(matches!(checked, Ok(())));
+}
+
+#[test]
+fn test_preview_check_size_given_a_file_at_the_cap_is_accepted() {
+    // Arrange
+    let size = MAX_PREVIEW_BYTES;
+
+    // Act
+    let checked = check_size(size);
+
+    // Assert
+    assert!(matches!(checked, Ok(())));
+}
+
+#[test]
+fn test_preview_check_size_given_a_file_over_the_cap_refuses_it() {
+    // Arrange
+    let size = MAX_PREVIEW_BYTES + 1;
+
+    // Act
+    let checked = check_size(size);
+
+    // Assert
+    assert!(matches!(
+        checked,
+        Err(CsvIoError::TooLarge { size: found, limit })
+            if found == MAX_PREVIEW_BYTES + 1 && limit == MAX_PREVIEW_BYTES
+    ));
+}
+
+#[test]
+fn test_preview_given_an_oversized_file_refuses_it() -> Result<(), Box<dyn std::error::Error>> {
+    // Arrange: a sparse file one byte over the cap needs no disk blocks.
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("huge.csv");
+    let file = std::fs::File::create(&path)?;
+    file.set_len(MAX_PREVIEW_BYTES + 1)?;
+    drop(file);
+
+    // Act
+    let outcome = preview(&path, &relay_roster(), options());
+
+    // Assert
+    let error = outcome.expect_err("the oversized file is refused");
+    assert!(matches!(
+        error,
+        CsvIoError::TooLarge { size, limit }
+            if size == MAX_PREVIEW_BYTES + 1 && limit == MAX_PREVIEW_BYTES
+    ));
+    Ok(())
+}
+
+#[test]
+fn test_preview_given_a_small_file_reads_it() -> Result<(), Box<dyn std::error::Error>> {
+    // Arrange
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("riders.csv");
+    std::fs::write(&path, csv("Ada,Lovelace,,,1,,\n"))?;
+
+    // Act
+    let parsed = preview(&path, &relay_roster(), options())?;
+
+    // Assert
+    assert_eq!(parsed.riders, 1);
+    assert_eq!(parsed.source_path, path);
+    Ok(())
 }

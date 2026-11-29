@@ -2,16 +2,16 @@
 
 //! The ride library's list and the typed delete confirmation.
 
-use craft::behavior::ColumnWidth;
 use craft::egui::Ui;
 use craft::theme::variant::Tone;
-use craft::ui::contract::{ColumnSpec, Show as _};
+use craft::ui::contract::Show as _;
 use craft::ui::display::Text;
 
 use super::dialogs::{
-    BadgeCell, COUNT, DATE, NAME, STATUS, TableData, TableRow, stack_text_field, table,
+    BadgeCell, COUNT, DATE, NAME, STATUS, TableData, TableRow, stack_text_field_filled, table,
 };
 use crate::ui::state::AppState;
+use crate::ui::table_fit::FitColumn;
 
 #[cfg(test)]
 mod tests;
@@ -22,12 +22,12 @@ const VISIBLE_ROWS: u16 = 6;
 /// Show the library's rows.
 pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
     let data = TableData {
-        columns: vec![
-            ColumnSpec::new(NAME, "Ride", ColumnWidth::Content),
-            ColumnSpec::new(DATE, "Date", ColumnWidth::Content),
-            // The badge must fit "FINISHED"; a content column measures the badge short and clips it.
-            ColumnSpec::new(STATUS, "Status", ColumnWidth::Fixed(110.0)),
-            ColumnSpec::new(COUNT, "Entries", ColumnWidth::Content),
+        fit: vec![
+            FitColumn::new(NAME, "Ride", 240.0).weight(1.0),
+            FitColumn::new(DATE, "Date", 110.0),
+            // The badge must fit "FINISHED"; the design pins the status width.
+            FitColumn::new(STATUS, "Status", 110.0),
+            FitColumn::new(COUNT, "Entries", 70.0),
         ],
         rows: state
             .library
@@ -50,6 +50,7 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
     };
     if let Some(index) = table(
         ui,
+        state,
         "rides_list",
         &data,
         VISIBLE_ROWS,
@@ -80,7 +81,7 @@ pub(crate) fn delete_body(ui: &mut Ui, state: &mut AppState) {
     ui.push_id("message_lbl", |ui| {
         let _ = Text::new(message).show(ui);
     });
-    stack_text_field(
+    stack_text_field_filled(
         ui,
         state,
         "confirm_name_input",

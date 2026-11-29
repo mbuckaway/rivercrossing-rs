@@ -521,7 +521,7 @@ fn test_activate_given_no_dialog_errors() {
 #[test]
 #[expect(
     clippy::too_many_lines,
-    reason = "one table over all 29 dialog specs keeps each dialog's four assertions together"
+    reason = "one table over all 30 dialog specs keeps each dialog's four assertions together"
 )]
 fn test_every_dialog_esc_enter_focus_and_opener_follow_its_spec() {
     use crate::ui::dialogs::spec::DIALOGS;

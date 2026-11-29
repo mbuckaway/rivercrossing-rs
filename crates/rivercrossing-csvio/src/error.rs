@@ -18,6 +18,14 @@ pub enum CsvIoError {
     /// The payload is not valid `UTF-8`.
     #[error("csv data is not valid utf-8")]
     NotUtf8,
+    /// A CSV file is larger than the preview reads.
+    #[error("the file is {size} bytes, larger than the {limit}-byte preview limit")]
+    TooLarge {
+        /// The file's size in bytes.
+        size: u64,
+        /// The largest file the preview accepts.
+        limit: u64,
+    },
     /// The CSV reader rejected a record.
     #[error("{message}")]
     Malformed {

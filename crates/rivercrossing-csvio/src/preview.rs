@@ -41,26 +41,43 @@ const MISSING_NAME_PROBLEM: &str = "missing name";
 /// The conflict text for a team row on a solo-only ride (R-11).
 const SOLO_ONLY_TEAM_PROBLEM: &str = "team entries are not allowed on a solo-only ride";
 
+/// The largest CSV file the preview reads: 16 MiB.
+pub(crate) const MAX_PREVIEW_BYTES: u64 = 16 * 1024 * 1024;
+
 // ----------------------------------------------------------- public seams
 
 /// Preview a roster CSV file against *roster* without writing anything.
 ///
 /// The file's own header decides where each canonical field lives; a header
 /// that names no first or last name column reports one row-1 problem and
-/// parses no rows (spec §7).
+/// parses no rows (spec §7). A file larger than 16 MiB is refused before it is
+/// read.
 ///
 /// # Errors
 ///
-/// Return [`CsvIoError::Io`] when *path* cannot be read, [`CsvIoError::NotUtf8`]
-/// when the payload is not valid `UTF-8`, and [`CsvIoError::Malformed`] when the
-/// CSV reader refuses the payload.
+/// Return [`CsvIoError::Io`] when *path* cannot be read, [`CsvIoError::TooLarge`]
+/// when the file is larger than 16 MiB, [`CsvIoError::NotUtf8`] when the payload
+/// is not valid `UTF-8`, and [`CsvIoError::Malformed`] when the CSV reader
+/// refuses the payload.
 pub fn preview(
     path: &Path,
     roster: &Roster,
     options: ImportOptions,
 ) -> Result<ImportPreview, CsvIoError> {
+    check_size(std::fs::metadata(path)?.len())?;
     let bytes = std::fs::read(path)?;
     preview_bytes(path, &bytes, roster, options)
+}
+
+/// Return the refusal when *size* is over the preview limit.
+fn check_size(size: u64) -> Result<(), CsvIoError> {
+    if size > MAX_PREVIEW_BYTES {
+        return Err(CsvIoError::TooLarge {
+            size,
+            limit: MAX_PREVIEW_BYTES,
+        });
+    }
+    Ok(())
 }
 
 /// Preview an in-memory payload under the name *source*.

@@ -132,11 +132,11 @@ semantic tokens.
 - `views/*` — one module per screen (to be rebuilt on `craft_ui`).
 - `presenters/*` — UI-free view models/decisions (keep).
 - `dialogs/{spec,stack}.rs` — dialog specs and stack.
-- `ids.rs` — the 30-window/67-field registry (drift-checked).
+- `ids.rs` — the 31-window/67-field registry (drift-checked).
 - `automation/*` — the control channel, selectors, scenario model.
 - `worker.rs`, `sound.rs`, `logging.rs`, `publish_job.rs`, `native.rs`.
 
-Tests: `src/**/tests.rs` (Tier A semantic, `-P unit`) and `tests/ui/main.rs` (30 goldens, `-P ui`).
+Tests: `src/**/tests.rs` (Tier A semantic, `-P unit`) and `tests/ui/main.rs` (31 goldens, `-P ui`).
 
 ## 6. Process — how to produce the ArtCraft UI (phases)
 
@@ -153,7 +153,7 @@ Tests: `src/**/tests.rs` (Tier A semantic, `-P unit`) and `tests/ui/main.rs` (30
    `data-theme="dark"`; user approval gate before code.
 6. **Implement** — fix the activation/repaint contract first, then the native macOS menu, then
    close-hides, then the `RootEnv` theming hook, then rebuild the views on `craft_ui` per the mapping.
-7. **Verify** — re-baseline the 30 goldens on the Linux golden host; run `./scripts/validate-rust.sh`
+7. **Verify** — re-baseline the 31 goldens on the Linux golden host; run `./scripts/validate-rust.sh`
    and the two Tier B smokes.
 
 ## 7. Verification commands
@@ -195,6 +195,34 @@ layer check (`cargo xtask layers`) fails if any crate below `ui-egui` depends on
   golden host, never skip or bump the threshold there.
 - **No literal sizes/colors** — craft's `design-lint` rules and `CODINGSTANDARDS-UX-DESKTOP.md` forbid
   magic numbers and named color constants; use semantic tokens.
+
+## 8b. Round-2 additions (dialog tiers, columns, docks, captures)
+
+- **Dialog width tiers live in the body, not the overlay.** `views/dialogs.rs::show` pins the
+  dialog body to `tier(spec)` less the frame chrome, and widens the overlay's
+  `ContentCapped` fit to 96 % (`OverlayFit::ContentCapped(ViewportShare::new(0.96, 0.9))`).
+  Two craft behaviours forced this: a floating dialog is capped at 80 % of the window (which
+  holds a 980 pt dialog to 880 at the 1100 pt minimum), and `Overlay::min_width` alone does
+  not widen a content-sized dialog. `tier(&DialogSpec)` is guarded by a test that every
+  frozen dialog is classified once.
+- **Table columns are app-owned.** craft has no per-column minimum and its drag floor is two
+  control heights, so `ui/table_fit.rs` fits every column each frame: a measured title
+  minimum, the design default, the user's stored width, and the slack shared over the elastic
+  columns. The resize events are consumed into `AppState::column_widths`; hidden columns keep
+  their stored width. Measure the room at the `show_items` call site — the docks nest twice.
+- **The crossings divider is hand-rolled.** craft's `Splitter` is paint-only; the app draws a
+  `Sense::drag()` handle labelled `Role::Splitter` and splits at `AppState::dock_sash`, whose
+  geometry (`DEFAULT_SASH`, `FEED_MIN`, `dock_widths`) lives in `ui/layout.rs`. The sash is
+  written to `splitter_sash` on drag end only, because the app does not save settings on exit.
+- **Captures.** `tools/ui-review/capture.py --theme light` seeds the run's own settings file
+  and writes `<out>/light/`; each recipe runs in its own process and home, so no ride leaks
+  between screens. Use `await_dialog` before setting fields and `await_present` after a
+  create (a queued `ui.dialog.set` lands on the app's next pass, so `settle` forces it). The
+  debug-only `ui.review` method opens the four dialogs the channel cannot otherwise reach
+  (CSV preview, resume, blocked start, publish progress).
+- **31 goldens**, not 30: the `feature_unavailable` notice is the new one.
+- **Review capture scale.** The committed round-2 captures are half-scale (1480×890) so the
+  evidence stays reviewable without bloating the tree; regenerate at full size locally.
 
 ## 9. References
 

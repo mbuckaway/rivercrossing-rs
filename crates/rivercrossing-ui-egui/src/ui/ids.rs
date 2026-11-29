@@ -19,7 +19,7 @@ pub(crate) struct WindowControls {
 /// The automation-only command id that quits the app (replaces the removed `probe_quit`).
 pub(crate) const APP_QUIT: &str = "app_quit";
 
-/// The 30 top-level windows and their frozen control ids.
+/// The 31 top-level windows and their frozen control ids.
 pub(crate) const WINDOWS: &[WindowControls] = &[
     WindowControls {
         window: "main_frame",
@@ -314,6 +314,10 @@ pub(crate) const WINDOWS: &[WindowControls] = &[
     WindowControls {
         window: "publish_running_dlg",
         controls: &["publish_status_lbl", "progress_gauge", "cancel_btn"],
+    },
+    WindowControls {
+        window: "feature_unavailable_dlg",
+        controls: &["message_lbl"],
     },
 ];
 

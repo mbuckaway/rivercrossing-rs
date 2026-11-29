@@ -13,21 +13,17 @@
 
 use std::borrow::Cow;
 
-use craft::behavior::{
-    Axis, ColumnKey, ColumnWidth, DisplayOrder, IconId, ItemSource, Selection, SelectionChange,
-};
-use craft::egui::{Align, Color32, Id, Layout, Sense, Ui, UiBuilder, vec2};
+use craft::behavior::{ColumnKey, DisplayOrder, IconId, ItemSource, Selection, SelectionChange};
+use craft::egui::{Align, Color32, Id, Layout, Sense, Ui, UiBuilder, Vec2, vec2};
 use craft::theme::variant::{Emphasis, Tone};
 use craft::theme::{Srgba, TypeRole, Variant};
 use craft::ui::bars::{Bar, BarKind};
 use craft::ui::buttons::Button;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{
-    Bind, CollectionEvent, ColumnSpec, Props as _, Show as _, ShowCollection as _,
-    ShowContainer as _, Sizing,
+    Bind, CollectionEvent, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
 };
 use craft::ui::display::{Badge, Divider, Progress, Shade, Text};
-use craft::ui::docking::Splitter;
 use craft::ui::list::ListRow;
 use craft::ui::notices::{Notice, NoticeAction};
 use craft::ui::primitives::IconSpec;
@@ -45,11 +41,13 @@ use crate::ui::action::id::{
     ActionId, MI_AUDIT_TRAIL, MI_CHECK_RIDER_ISSUES, MI_OPEN_LIBRARY, MI_RIDER_EDITOR,
     MI_STANDINGS, MI_START_RIDE, MI_STOP_RIDE, MI_TEAM_EDITOR, MI_UNDO_CROSSING, WX_ID_PREFERENCES,
 };
+use crate::ui::layout;
 use crate::ui::presenters::console as labels;
 use crate::ui::presenters::data_source::{
     self, Counters, FeedRow, ReviewRow, StopLight, format_duration,
 };
 use crate::ui::state::{AppState, ConsoleTab};
+use crate::ui::table_fit::{FitColumn, TableFit, fitted_table};
 use crate::ui::window::APP_NAME;
 
 #[cfg(test)]
@@ -72,9 +70,6 @@ const SEARCH_LABEL: &str = "Search crossings";
 
 /// The last-crossing line with no crossings yet.
 const NO_CROSSINGS: &str = "No crossings yet";
-
-/// The review dock's share of the workspace width; the feed takes the rest.
-const REVIEW_DOCK_SHARE: f32 = 1.0 / 3.0;
 
 /// The crossings feed's visible rows before it scrolls inside its panel.
 const FEED_ROWS: u16 = 8;
@@ -121,6 +116,13 @@ const LAP_TIME: ColumnKey = ColumnKey::new("lap_time");
 const TOTAL: ColumnKey = ColumnKey::new("total");
 /// The review-issue column.
 const ISSUE: ColumnKey = ColumnKey::new("issue");
+
+/// The crossings feed's stored widths, keyed by this table id.
+const FEED_TABLE: &str = "crossings_list";
+/// The review roster's stored widths.
+const RIDERS_TABLE: &str = "console_riders_list";
+/// The flagged-crossings table's stored widths.
+const FLAGGED_TABLE: &str = "flagged_list";
 
 /// Show the whole console on the docked shell.
 pub(crate) fn show(ui: &mut Ui, state: &mut AppState, menu_bar: bool) {
@@ -209,11 +211,25 @@ fn rail(ui: &mut Ui, state: &mut AppState) {
             let hint = rail_hint(id, gate);
             ui.push_id(id.as_str(), |ui| {
                 if rail_entry(ui, label, icon, on, hint) {
-                    let _ = state.act(id);
+                    rail_activate(state, id, on, hint);
                 }
             });
         }
     });
+}
+
+/// Run a clicked rail entry, or name why it cannot run.
+///
+/// The rail mutes an entry it cannot run but never swallows its click: a muted click opens the
+/// feature-unavailable dialog with the entry's hint, so the operator sees the reason instead of a
+/// dead cell (`CODINGSTANDARDS-UX.md` §5: never fail silently). An entry with no hint falls back to
+/// the generic sentence.
+fn rail_activate(state: &mut AppState, id: ActionId, enabled: bool, hint: Option<&'static str>) {
+    if enabled {
+        let _ = state.act(id);
+        return;
+    }
+    state.open_unavailable(hint.unwrap_or(NOT_AVAILABLE_NOW));
 }
 
 /// Return why a rail entry is muted, or `None` when it can run.
@@ -244,8 +260,12 @@ fn rail_hint(action: ActionId, gate: GateState) -> Option<&'static str> {
 /// The design stacks them (`design/mockups/index.html`, `.app-rail`), which a craft `Button` cannot
 /// do — it puts the icon beside the label. The cell keeps the button's contract by hand: it senses
 /// a click, fills under the pointer, and reports itself to assistive technology as a button named
-/// by its word. A muted cell carries *hint* as its tooltip and its accessible description, so the
-/// reason it is muted is never hover-only for the pointer and never silent for a screen reader.
+/// by its word.
+///
+/// A muted cell still acts: its click opens the feature-unavailable dialog, so the cell senses
+/// clicks and reports itself enabled. Only its fill and its ink shade stay muted. It also carries
+/// *hint* as its tooltip and its accessible description, so the reason it is muted is never
+/// hover-only for the pointer and never silent for a screen reader.
 ///
 /// Each cell's id comes from the [`Ui::push_id`] scope that [`rail`] opens, so the hover belongs to
 /// one entry and the fill never lights a neighbour.
@@ -258,12 +278,8 @@ fn rail_entry(
 ) -> bool {
     let env = Env::of(ui);
     let pad = env.tokens.space.pad.regular;
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let (rect, response) = ui.allocate_exact_size(vec2(RAIL_WIDTH, RAIL_ENTRY_HEIGHT), sense);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(RAIL_WIDTH, RAIL_ENTRY_HEIGHT), Sense::click());
     if enabled && response.hovered() {
         let fill = Color32::from(Srgba::from(env.tokens.color.state.hover));
         let corners = UiTokens::corner(env.tokens.shape.radius.control);
@@ -292,14 +308,15 @@ fn rail_entry(
                 .show(ui);
         },
     );
-    response.widget_info(|| {
-        craft::egui::WidgetInfo::labeled(craft::egui::Role::Button, enabled, label)
-    });
+    // The cell acts whether or not the gate lets it run, so it is enabled for assistive
+    // technology; the gate reason rides in the description below.
+    response
+        .widget_info(|| craft::egui::WidgetInfo::labeled(craft::egui::Role::Button, true, label));
     let response = match hint {
         Some(hint) => response.on_hover_text(hint),
         None => response,
     };
-    enabled && response.clicked()
+    response.clicked()
 }
 
 /// The height of one rail entry: the icon, a gap, and its word.
@@ -771,20 +788,52 @@ fn last_crossing_text(row: &FeedRow) -> String {
 
 /// Show the crossings feed and the review notebook as two docked panels split by the main splitter.
 fn docks(ui: &mut Ui, state: &mut AppState) {
-    let split = split_width(ui);
+    let handle = split_width(ui);
     let total = ui.available_width();
-    let review = total * REVIEW_DOCK_SHARE;
-    let feed = (total - review - split).max(0.0);
+    let (feed, review) = layout::dock_widths(total, handle, state.dock_sash);
+    let ceiling = layout::sash_ceiling(total, handle);
     // The room left in the workspace, measured from the allotted rect: `available_height` inside a
     // content-sized parent reports the content's own height, which leaves the docks a strip and a
     // dead band under them (`design/screenshots/current-ui/console-dark-window.jpg`, D13).
     let height = (ui.max_rect().bottom() - ui.cursor().top()).max(0.0);
     ui.horizontal_top(|ui| {
         dock(ui, feed, height, |ui| feed_panel(ui, state, height));
-        ui.push_id("main_splitter", |ui| {
-            let _ = Splitter::new(Axis::X).label("Main splitter").show(ui);
-        });
+        split_handle(ui, state, vec2(handle, height), ceiling);
         dock(ui, review, height, |ui| review_panel(ui, state, height));
+    });
+}
+
+/// Show the main splitter as a draggable handle: the pointer moves the sash, and a release saves it.
+fn split_handle(ui: &mut Ui, state: &mut AppState, room: Vec2, ceiling: f32) {
+    ui.push_id("main_splitter", |ui| {
+        let (rect, response) = ui.allocate_exact_size(room, Sense::drag());
+        let active = response.hovered() || response.dragged();
+        let env = Env::of(ui);
+        let (colour, width) = if active {
+            (env.tokens.color.state.hover, 2.0)
+        } else {
+            (env.tokens.color.line.border, 1.0)
+        };
+        let stroke = craft::egui::Stroke::new(width, Color32::from(Srgba::from(colour)));
+        let x = rect.center().x;
+        ui.painter().line_segment(
+            [
+                craft::egui::pos2(x, rect.top()),
+                craft::egui::pos2(x, rect.bottom()),
+            ],
+            stroke,
+        );
+        response.widget_info(|| {
+            craft::egui::WidgetInfo::labeled(craft::egui::Role::Splitter, true, "Main splitter")
+        });
+        if response.dragged() {
+            state.dock_sash =
+                (state.dock_sash + response.drag_delta().x).clamp(layout::FEED_MIN, ceiling);
+        }
+        if response.drag_stopped() {
+            state.settings.splitter_sash = Some(state.saved_dock_sash());
+            state.persist_settings();
+        }
     });
 }
 
@@ -873,31 +922,44 @@ fn feed_panel(ui: &mut Ui, state: &mut AppState, room: f32) {
             });
         });
         let mut selection = Selection::<usize>::default();
-        let _ = Table::<usize>::new("Crossings", columns.clone())
-            .striped(true)
-            .max_rows(FEED_ROWS)
-            .empty(NO_CROSSINGS)
-            .selection(Bind::bound(&mut selection))
-            .show_items(ui, &FeedSource(&visible), &mut |key, icx| {
-                let mut row = ListRow::new(feed_time(&visible, *key))
-                    .cells(icx.cells())
-                    .striped(icx.row.striped);
-                if let Some(feed) = visible.get(*key) {
-                    row = row
-                        .cell(PLATE, feed.plate.clone())
-                        .cell(NAME, feed.name.clone())
-                        .cell(TEAM, feed.team.clone())
-                        .cell(CARD, feed.card.clone().unwrap_or_default())
-                        .cell(LAP, feed.lap.to_string());
-                    if show_lap_time {
-                        row = row.cell(LAP_TIME, format_duration(feed.lap_time));
-                    }
-                    if show_total {
-                        row = row.cell(TOTAL, format_duration(feed.total_time));
-                    }
-                }
-                row
-            });
+        // The room is measured at the table's own call site: the docks nest twice, so an outer
+        // measurement is wider than the feed gets.
+        fitted_table(
+            ui,
+            state,
+            TableFit {
+                table: FEED_TABLE,
+                columns: &columns,
+                show: |ui: &mut Ui, specs| {
+                    Table::<usize>::new("Crossings", specs)
+                        .striped(true)
+                        .max_rows(FEED_ROWS)
+                        .empty(NO_CROSSINGS)
+                        .selection(Bind::bound(&mut selection))
+                        .show_items(ui, &FeedSource(&visible), &mut |key, icx| {
+                            let mut row = ListRow::new(feed_time(&visible, *key))
+                                .cells(icx.cells())
+                                .striped(icx.row.striped);
+                            if let Some(feed) = visible.get(*key) {
+                                row = row
+                                    .cell(PLATE, feed.plate.clone())
+                                    .cell(NAME, feed.name.clone())
+                                    .cell(TEAM, feed.team.clone())
+                                    .cell(CARD, feed.card.clone().unwrap_or_default())
+                                    .cell(LAP, feed.lap.to_string());
+                                if show_lap_time {
+                                    row = row.cell(LAP_TIME, format_duration(feed.lap_time));
+                                }
+                                if show_total {
+                                    row = row.cell(TOTAL, format_duration(feed.total_time));
+                                }
+                            }
+                            row
+                        })
+                        .events
+                },
+            },
+        );
         open_crossing(state, &visible, selection.lead);
     });
 }
@@ -927,23 +989,25 @@ fn feed_time(rows: &[FeedRow], key: usize) -> String {
 }
 
 /// Return the feed's columns, with the two optional time columns when their settings are on.
-fn feed_columns(show_lap_time: bool, show_total: bool) -> Vec<ColumnSpec> {
+fn feed_columns(show_lap_time: bool, show_total: bool) -> Vec<FitColumn> {
     // The design's feed: `Time · Plate · Name · Team · Card · Lap`, with the two time columns
-    // behind the View settings (`design/mockups/index.html`, the console).
+    // behind the View settings (`design/mockups/index.html`, the console). Name and team take the
+    // slack, so a long generated name is not clipped to `FIRST…`. The six base widths also sum to
+    // the feed's floor (`layout::FEED_MIN`), so one edit keeps the floor and the design in step.
+    let [time, plate, name, team, card, lap] = layout::FEED_BASE_WIDTHS;
     let mut columns = vec![
-        ColumnSpec::new(TIME, "Time", ColumnWidth::Content).numeric(),
-        ColumnSpec::new(PLATE, "Plate", ColumnWidth::Content).numeric(),
-        // Name and team take the slack, so a long generated name is not clipped to `FIRST…`.
-        ColumnSpec::new(NAME, "Name", ColumnWidth::fill(2.0)),
-        ColumnSpec::new(TEAM, "Team", ColumnWidth::fill(1.0)),
-        ColumnSpec::new(CARD, "Card", ColumnWidth::Content),
-        ColumnSpec::new(LAP, "Lap", ColumnWidth::Content).numeric(),
+        FitColumn::new(TIME, "Time", time).numeric(),
+        FitColumn::new(PLATE, "Plate", plate).numeric(),
+        FitColumn::new(NAME, "Name", name).weight(2.0),
+        FitColumn::new(TEAM, "Team", team).weight(1.0),
+        FitColumn::new(CARD, "Card", card),
+        FitColumn::new(LAP, "Lap", lap).numeric(),
     ];
     if show_lap_time {
-        columns.push(ColumnSpec::new(LAP_TIME, "Lap time", ColumnWidth::Content).numeric());
+        columns.push(FitColumn::new(LAP_TIME, "Lap time", 80.0).numeric());
     }
     if show_total {
-        columns.push(ColumnSpec::new(TOTAL, "Total", ColumnWidth::Content).numeric());
+        columns.push(FitColumn::new(TOTAL, "Total", 80.0).numeric());
     }
     columns
 }
@@ -1019,23 +1083,35 @@ fn tab_title(key: u8) -> &'static str {
 fn riders_tab(ui: &mut Ui, state: &mut AppState) {
     let rows = rider_rows(state);
     let mut selection = Selection::<usize>::default();
-    ui.push_id("console_riders_list", |ui| {
-        let _ = Table::<usize>::new("Riders", rider_columns())
-            .striped(true)
-            .max_rows(REVIEW_ROWS)
-            .empty("No riders")
-            .selection(Bind::bound(&mut selection))
-            .show_items(ui, &RiderSource(&rows), &mut |key, icx| {
-                let mut row = ListRow::new(rider_name(&rows, *key))
-                    .cells(icx.cells())
-                    .striped(icx.row.striped);
-                if let Some(rider) = rows.get(*key) {
-                    row = row
-                        .cell(PLATE, rider.plate.clone())
-                        .cell(LAP, rider.laps.to_string());
-                }
-                row
-            });
+    ui.push_id(RIDERS_TABLE, |ui| {
+        let columns = rider_columns();
+        fitted_table(
+            ui,
+            state,
+            TableFit {
+                table: RIDERS_TABLE,
+                columns: &columns,
+                show: |ui: &mut Ui, specs| {
+                    Table::<usize>::new("Riders", specs)
+                        .striped(true)
+                        .max_rows(REVIEW_ROWS)
+                        .empty("No riders")
+                        .selection(Bind::bound(&mut selection))
+                        .show_items(ui, &RiderSource(&rows), &mut |key, icx| {
+                            let mut row = ListRow::new(rider_name(&rows, *key))
+                                .cells(icx.cells())
+                                .striped(icx.row.striped);
+                            if let Some(rider) = rows.get(*key) {
+                                row = row
+                                    .cell(PLATE, rider.plate.clone())
+                                    .cell(LAP, rider.laps.to_string());
+                            }
+                            row
+                        })
+                        .events
+                },
+            },
+        );
     });
     if let Some(key) = selection.lead
         && let Some(rider) = rows.get(key)
@@ -1085,13 +1161,13 @@ fn rider_rows(state: &AppState) -> Vec<RiderRow> {
 }
 
 /// Return the roster table's columns.
-fn rider_columns() -> Vec<ColumnSpec> {
+fn rider_columns() -> Vec<FitColumn> {
     // The design's review table is `Plate · Name`; a third content column ran past the dock and
     // cut the team name (D22).
     vec![
-        ColumnSpec::new(PLATE, "Plate", ColumnWidth::Content).numeric(),
-        ColumnSpec::new(NAME, "Name", ColumnWidth::Content),
-        ColumnSpec::new(LAP, "Laps", ColumnWidth::Content).numeric(),
+        FitColumn::new(PLATE, "Plate", 80.0).numeric(),
+        FitColumn::new(NAME, "Name", 160.0).weight(1.0),
+        FitColumn::new(LAP, "Laps", 80.0).numeric(),
     ]
 }
 
@@ -1126,26 +1202,38 @@ fn review_tab(ui: &mut Ui, state: &mut AppState) {
             open_plate = Some(plate);
         }
     });
-    ui.push_id("flagged_list", |ui| {
-        let _ = Table::<usize>::new("Needs review", flagged_columns())
-            .striped(true)
-            .max_rows(REVIEW_ROWS)
-            .empty("No crossings need review")
-            .selection(Bind::bound(&mut selection))
-            .show_items(ui, &ReviewSource(&rows), &mut |key, icx| {
-                let mut row = ListRow::new(flagged_name(&rows, *key))
-                    .cells(icx.cells())
-                    .striped(icx.row.striped);
-                if let Some(review) = rows.get(*key) {
-                    row = row
-                        .cell(ISSUE, review.issue.clone())
-                        .cell(CARD, review.card.clone())
-                        .cell(PLATE, review.plate.clone())
-                        .cell(LAP, review.lap.to_string())
-                        .cell(LAP_TIME, format_duration(review.lap_time));
-                }
-                row
-            });
+    ui.push_id(FLAGGED_TABLE, |ui| {
+        let columns = flagged_columns();
+        fitted_table(
+            ui,
+            state,
+            TableFit {
+                table: FLAGGED_TABLE,
+                columns: &columns,
+                show: |ui: &mut Ui, specs| {
+                    Table::<usize>::new("Needs review", specs)
+                        .striped(true)
+                        .max_rows(REVIEW_ROWS)
+                        .empty("No crossings need review")
+                        .selection(Bind::bound(&mut selection))
+                        .show_items(ui, &ReviewSource(&rows), &mut |key, icx| {
+                            let mut row = ListRow::new(flagged_name(&rows, *key))
+                                .cells(icx.cells())
+                                .striped(icx.row.striped);
+                            if let Some(review) = rows.get(*key) {
+                                row = row
+                                    .cell(ISSUE, review.issue.clone())
+                                    .cell(CARD, review.card.clone())
+                                    .cell(PLATE, review.plate.clone())
+                                    .cell(LAP, review.lap.to_string())
+                                    .cell(LAP_TIME, format_duration(review.lap_time));
+                            }
+                            row
+                        })
+                        .events
+                },
+            },
+        );
     });
     if let Some(key) = selection.lead
         && let Some(review) = rows.get(key)
@@ -1166,14 +1254,14 @@ fn flagged_rows(state: &AppState) -> Vec<ReviewRow> {
 }
 
 /// Return the flagged table's columns.
-fn flagged_columns() -> Vec<ColumnSpec> {
+fn flagged_columns() -> Vec<FitColumn> {
     vec![
-        ColumnSpec::new(NAME, "Rider", ColumnWidth::Content),
-        ColumnSpec::new(ISSUE, "Issue", ColumnWidth::Content),
-        ColumnSpec::new(CARD, "Card", ColumnWidth::Content),
-        ColumnSpec::new(PLATE, "Plate", ColumnWidth::Content),
-        ColumnSpec::new(LAP, "Lap", ColumnWidth::Content),
-        ColumnSpec::new(LAP_TIME, "Lap time", ColumnWidth::Content),
+        FitColumn::new(NAME, "Rider", 256.0).weight(1.0),
+        FitColumn::new(ISSUE, "Issue", 136.0),
+        FitColumn::new(CARD, "Card", 76.0),
+        FitColumn::new(PLATE, "Plate", 64.0),
+        FitColumn::new(LAP, "Lap", 52.0),
+        FitColumn::new(LAP_TIME, "Lap time", 48.0),
     ]
 }
 

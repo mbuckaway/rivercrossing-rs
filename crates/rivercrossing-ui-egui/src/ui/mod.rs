@@ -9,6 +9,7 @@ pub mod automation;
 pub(crate) mod dialogs;
 pub(crate) mod help;
 pub(crate) mod ids;
+pub(crate) mod layout;
 pub(crate) mod logging;
 pub(crate) mod logo;
 #[cfg(target_os = "macos")]
@@ -17,6 +18,7 @@ pub(crate) mod native;
 pub(crate) mod native_menu;
 pub(crate) mod presenters;
 pub(crate) mod publish_job;
+pub(crate) mod single_instance;
 #[cfg_attr(
     test,
     expect(
@@ -26,6 +28,7 @@ pub(crate) mod publish_job;
 )]
 pub(crate) mod sound;
 pub(crate) mod state;
+pub(crate) mod table_fit;
 #[expect(
     clippy::excessive_nesting,
     clippy::too_many_arguments,

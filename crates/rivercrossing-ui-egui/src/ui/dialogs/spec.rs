@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The frozen dialog contracts: the eight dialogs EPIC-12 Phase 3 opens, and their button rules.
+//! The frozen dialog contracts: the 30 dialogs EPIC-12 Phase 3 opens, and their button rules.
 
 /// The stock buttons a dialog can carry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -342,6 +342,17 @@ pub(crate) const DIALOGS: &[DialogSpec] = &[
         destructive: false,
         first_field: None,
         buttons: &[Button::Custom("cancel_btn")],
+    },
+    // A rail entry that cannot run raises this one-button notice instead of doing nothing; the
+    // stock Close id keeps the safe Esc and Enter path, and the host labels it OK.
+    DialogSpec {
+        id: "feature_unavailable_dlg",
+        title: "Feature Not Available",
+        default: Button::Close,
+        cancel: Button::Close,
+        destructive: false,
+        first_field: None,
+        buttons: &[Button::Close],
     },
 ];
 

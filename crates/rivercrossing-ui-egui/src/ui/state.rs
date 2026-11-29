@@ -2,9 +2,10 @@
 
 //! The app state that the views render and the §15 action gates read.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
+use craft::behavior::ColumnKey;
 use rivercrossing_cards::{Card, JokersMode};
 use rivercrossing_csvio::ImportPreview;
 use rivercrossing_ride::{
@@ -14,7 +15,7 @@ use rivercrossing_roster::enums::EntryType;
 use rivercrossing_roster::roster::Roster;
 use rivercrossing_roster::types::Rider;
 use rivercrossing_store::settings::AppSettings;
-use rivercrossing_store::{AuditRow, PreviousSession, RideRow, StoreError};
+use rivercrossing_store::{AuditRow, PreviousSession, RideRow, SessionState, StoreError};
 use uuid::Uuid;
 
 use time::{Date, OffsetDateTime, Time};
@@ -24,12 +25,17 @@ use crate::ui::action::effect::{DispatchError, Effect};
 use crate::ui::action::enable::{GateState, RidePhase};
 use crate::ui::action::id::ActionId;
 use crate::ui::action::spec::{CheckKind, CommandId, NativeDialog, Target, spec};
-use crate::ui::dialogs::{self, stack::DialogStack};
+use crate::ui::dialogs::{
+    self,
+    stack::{DialogError, DialogStack},
+};
+use crate::ui::layout::DEFAULT_SASH;
 use crate::ui::presenters::{
     audit, console, corrections, library, publish_wordpress, quit_resume, rider_issues, riders,
     selftest, settings_form, setup, teams,
 };
 use crate::ui::sound::Cue;
+use crate::ui::table_fit::{Widths, clamped};
 use crate::ui::worker::StoreCommand;
 
 #[cfg(test)]
@@ -48,6 +54,9 @@ const DEFAULT_MIN_LAP_S: i64 = 20 * 60;
 
 /// The refusal when no ride is open.
 const NO_RIDE: &str = "Open a ride first";
+
+/// The dialog that names why a feature cannot run.
+const UNAVAILABLE_DIALOG: &str = "feature_unavailable_dlg";
 
 /// The refusal when the editor has no selected rider.
 const SELECT_RIDER: &str = "Select a rider first";
@@ -437,6 +446,10 @@ pub(crate) struct AppState {
     pub(crate) held_only: bool,
     /// The review notebook's selected tab.
     pub(crate) console_tab: ConsoleTab,
+    /// The widths the user dragged, per table id and column.
+    pub(crate) column_widths: HashMap<&'static str, Widths>,
+    /// The main splitter's sash, in points from the workspace's left edge.
+    pub(crate) dock_sash: f32,
     /// The cues that the console queued, until the app plays them.
     pub(crate) pending_cues: Vec<Cue>,
     /// The ride setup the operator submitted, until the app persists it.
@@ -487,6 +500,8 @@ pub(crate) struct AppState {
     pub(crate) quit_message: Option<String>,
     /// The ride name the quit message emphasises.
     pub(crate) quit_ride_name: Option<String>,
+    /// The reason the feature-unavailable dialog names, while it is open.
+    pub(crate) unavailable_message: Option<String>,
     /// The last hour bucket that a backup ran in.
     pub(crate) last_backup_hour: Option<i64>,
     /// Whether the next finished backup was asked for by the operator, so it earns a notice.
@@ -521,6 +536,11 @@ impl AppState {
         reason = "the whole persisted default in one literal, so no field is left at its old value"
     )]
     pub(crate) fn new(settings: AppSettings, settings_path: PathBuf) -> Self {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a sash beyond 2^24 points is far outside any window"
+        )]
+        let dock_sash = settings.splitter_sash.map_or(DEFAULT_SASH, |px| px as f32);
         Self {
             settings,
             settings_path,
@@ -556,6 +576,8 @@ impl AppState {
             search: String::new(),
             held_only: false,
             console_tab: ConsoleTab::Riders,
+            column_widths: HashMap::new(),
+            dock_sash,
             pending_cues: Vec::new(),
             pending_create: None,
             setup_edit: None,
@@ -581,10 +603,33 @@ impl AppState {
             launch_ride_name: None,
             quit_message: None,
             quit_ride_name: None,
+            unavailable_message: None,
             last_backup_hour: None,
             announce_backup: false,
             close_requested: false,
         }
+    }
+
+    /// Store the width the user dragged for *key* of *table*, floor at *min*.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the resize carries the table id, the column key, the width and its floor"
+    )]
+    pub(crate) fn resized(&mut self, table: &'static str, key: ColumnKey, width: f32, min: f32) {
+        self.column_widths
+            .entry(table)
+            .or_default()
+            .insert(key, clamped(width, min));
+    }
+
+    /// Return the main splitter's sash rounded to whole points, for the settings file.
+    #[must_use]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the saturating float-to-int cast pins a sash beyond the i32 range to its end"
+    )]
+    pub(crate) fn saved_dock_sash(&self) -> i32 {
+        self.dock_sash.round() as i32
     }
 
     /// Return the ride state that the §15 action gates read.
@@ -631,6 +676,19 @@ impl AppState {
         let message = message.into();
         self.notice = (!message.is_empty()).then_some(message);
         self.exported_file = None;
+    }
+
+    /// Store why a feature cannot run and open the dialog that names the reason.
+    pub(crate) fn open_unavailable(&mut self, reason: impl Into<String>) {
+        self.show_unavailable(UNAVAILABLE_DIALOG, reason);
+    }
+
+    /// Open dialog *id* over the reason, and note the refusal when the stack will not open it.
+    fn show_unavailable(&mut self, id: &'static str, reason: impl Into<String>) {
+        self.unavailable_message = Some(reason.into());
+        if let Err(error) = self.dialogs.open(id, None) {
+            self.note(open_failure(error));
+        }
     }
 
     /// Take the export file that the success notice's Open action queued.
@@ -2881,11 +2939,84 @@ impl AppState {
     }
 
     /// Save the settings, and post the store's message as the notice when the write fails.
-    fn persist_settings(&mut self) {
+    pub(crate) fn persist_settings(&mut self) {
         if let Err(error) = self.save_settings() {
             self.note(error.to_string());
         }
     }
+
+    // -------------------------------------------------------- review control
+
+    /// Open one dialog that a UI-review recipe cannot otherwise reach.
+    ///
+    /// The debug control channel calls this so a review capture can show every dialog. The resume
+    /// and publish dialogs normally follow the process's first store reply or a real job, so the
+    /// state seeds those preconditions here.
+    ///
+    /// # Errors
+    ///
+    /// Return the missing-path refusal for the preview, the no-ride refusal, the CSV reader's
+    /// refusal, or an unknown-scenario message.
+    pub(crate) fn review_dialog(&mut self, id: &str, path: Option<&Path>) -> Result<(), String> {
+        match id {
+            "csv_preview_dlg" => {
+                let path = path.ok_or_else(|| "the csv preview needs a `path`".to_owned())?;
+                self.preview_csv(path)
+            }
+            "resume_dlg" => {
+                let Some(ride) = self.ride.as_ref() else {
+                    return Err(NO_RIDE.to_owned());
+                };
+                let row = RideRow {
+                    id: ride.ride_id,
+                    name: ride.config.name.clone(),
+                    event_date: ride.config.event_date,
+                    status: ride.engine.state(),
+                    entries: u32::try_from(ride.roster.entries().len()).unwrap_or(0),
+                };
+                let session = PreviousSession {
+                    state: SessionState::RunningAtExit,
+                    ride_id: Some(ride.ride_id),
+                    ended_at: Some(OffsetDateTime::UNIX_EPOCH),
+                };
+                self.set_library_rows(vec![row]);
+                self.previous_session = Some(session);
+                self.launch_resolved = false;
+                self.reconcile_launch();
+                Ok(())
+            }
+            "start_blocked_dlg" => {
+                if self.ride.is_none() {
+                    return Err(NO_RIDE.to_owned());
+                }
+                self.start_ride();
+                Ok(())
+            }
+            "publish_running_dlg" => {
+                let url = if self.settings.wp_url.is_empty() {
+                    "https://example.test"
+                } else {
+                    self.settings.wp_url.as_str()
+                };
+                self.publish_status = format!("Publishing to {url}…");
+                self.dialogs
+                    .open("publish_running_dlg", None)
+                    .map_err(|_| "the publish progress window refuses to open".to_owned())?;
+                Ok(())
+            }
+            other => Err(format!("no review scenario for {other}")),
+        }
+    }
+}
+
+/// Return the status-bar note for a dialog that refused to open.
+fn open_failure(error: DialogError) -> String {
+    let reason = match error {
+        DialogError::UnknownDialog => "the dialog is not in the frozen contract",
+        DialogError::UnknownField => "the dialog has no such field",
+        DialogError::NotOpen => "no dialog is open",
+    };
+    format!("the notice could not open: {reason}")
 }
 
 /// Return every rider-editor row. The presenter's rows and the roster walk the same order, so the

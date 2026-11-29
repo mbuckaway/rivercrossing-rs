@@ -211,16 +211,6 @@ impl AppState {
         }
     }
 
-    /// Return the results window's headline: the ride's name and status.
-    #[must_use]
-    pub(crate) fn results_headline(&self) -> String {
-        let Some(ride) = self.ride.as_ref() else {
-            return "Standings".to_owned();
-        };
-        let status = ride.engine.state().as_str().to_uppercase();
-        format!("Standings — {} ({status})", ride.config.name)
-    }
-
     /// Mark the ride's current event count as the last export.
     pub(crate) fn mark_exported(&mut self) {
         let Some(ride) = self.ride.as_ref() else {

@@ -73,6 +73,7 @@ Before writing or editing code, read the relevant standard(s) at the repo root a
 
 ```
 IF editing .rs                        → read ./CODINGSTANDARDS-RUST.md
+IF editing .py                        → read ./CODINGSTANDARDS-PYTHON.md
 IF editing .sh                        → read ./CODINGSTANDARDS-SHELL.md
 IF writing/editing any code           → also read ./CODINGSTANDARDS-SIMPLECODE.md
 IF designing/editing user-facing UI   → read ./CODINGSTANDARDS-UX.md

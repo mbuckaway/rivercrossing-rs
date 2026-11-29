@@ -137,7 +137,7 @@ harness it lands.
 - **R-ids:** R-86.
 
 ### EPIC-12 — egui UI + Action registry (`rivercrossing-ui-egui`)
-- **Scope:** reproduce the Python *screens and behaviour* (30 windows) from `ui-contract.md`; the
+- **Scope:** reproduce the Python *screens and behaviour* (31 windows) from `ui-contract.md`; the
   `Action`/command registry (§15 menu map + §15b frozen ids, 52 unique actions); presenters' decision
   logic; console, riders/teams editors, results, audit, settings, dialogs; sound (rodio). The wx visual
   layer (`design/screenshots/`, the XRC canvas prose) is retired; the ArtCraft look is defined by
@@ -149,7 +149,7 @@ harness it lands.
   audit, self-test, settings/about/shortcuts, native-dialog mapping, session/backups; **12d**
   results/standings, exports + previews, WordPress publish (R-86), simulator; **12e** close-out.
 - **Delivered:** PRs #20 (12a), #21 (12b), #22 (12c), #23 (12d) and the close-out branch (12e). All
-  30 windows render with one golden each, the 52-action registry drives menus and buttons, and the
+  31 windows render with one golden each, the 52-action registry drives menus and buttons, and the
   gate holds at Tier A unit + Tier A-snapshot + the two Tier B smokes. 12e adds the R-73 route×state
   sweep (52 actions × six ride states), the R-76 per-dialog Esc/Enter/focus/opener assertions, the
   window→`DialogSpec` drift check and 13 more goldens. The sweep exposed a command-id collision: the
@@ -199,7 +199,7 @@ harness it lands.
     labels.
 - **Method:** TDD via `tdd-rust-writer`, sequential; functional fixes first (red→green), then the shell
   and screens. Frozen ids/labels/roles preserved; goldens re-baselined on the Linux golden host.
-- **Acceptance:** `./scripts/validate-rust.sh` green; both Tier B smokes; all 30 goldens re-baselined;
+- **Acceptance:** `./scripts/validate-rust.sh` green; both Tier B smokes; all 31 goldens re-baselined;
   the activation fix proven by a red→green test; macOS menu/close verified by a real-window run;
   drift/spec tests green; coverage ≥90/90 on the enforced crates.
 - **R-ids:** R-02..R-05, R-30..R-38, R-73, R-76, R-81..R-85, R-87..R-92 (unchanged behaviour); no new

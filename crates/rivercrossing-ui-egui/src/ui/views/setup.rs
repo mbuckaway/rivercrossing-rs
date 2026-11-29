@@ -13,17 +13,15 @@ use craft::egui::{Key, Response, Role, Sense, Ui, WidgetInfo};
 use craft::theme::TypeRole;
 use craft::theme::Variant;
 use craft::theme::variant::Tone;
-use craft::ui::contract::{Props as _, Show as _, ShowContainer as _};
+use craft::ui::contract::{Props as _, Show as _};
 use craft::ui::display::{Badge, Shade, Text};
 use craft::ui::runtime::env::{Env, Label};
-use craft::ui::sections::Section;
 use rivercrossing_cards::JokersMode;
 use rivercrossing_ride::{EntryMode, PlateModel};
 
 use super::dialogs::{
     field_caption, focus_ring, iso_date_field, notice, pair, radio_group, small_button,
-    stack_decimal_field, stack_select, stack_text_field, stack_text_field_wide, stack_whole_field,
-    triple,
+    stack_decimal_field, stack_select, stack_text_field, stack_whole_field, triple,
 };
 use crate::ui::state::AppState;
 
@@ -77,19 +75,23 @@ const STATUS_READY: &str = "Ready";
 const BROWSE_LABEL: &str = "Browse…";
 
 /// Show the ride-setup form.
+///
+/// The mockup's body is flat (`design/mockups/index.html`, `#s-setup`): a notice, the identity grid,
+/// a quiet "Format" caption over the format grid, and the short-lap, tie-break and logo rows. There
+/// is no ruled section heading, so this body draws no fill-width `Section`.
 pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
     notice(ui, "setup_lock_notice", Tone::Info, LOCK_NOTICE);
     infobar(ui, state);
-    let _ = Section::fixed("Ride").show(ui, |ui, _| ride_group(ui, state));
-    let _ = Section::fixed("Format").show(ui, |ui, _| format_group(ui, state));
-    let _ = Section::fixed("Cards").show(ui, |ui, _| cards_group(ui, state));
-    let _ = Section::fixed("Tie-break").show(ui, |ui, _| tiebreak_group(ui, state));
-    let _ = Section::fixed("Organizer logo").show(ui, |ui, _| logo_group(ui, state));
+    identity_group(ui, state);
+    field_caption(ui, "Format");
+    format_group(ui, state);
+    tiebreak_group(ui, state);
+    logo_group(ui, state);
 }
 
-/// Show the event identity fields, two to a row as the design lays them out, and the short-lap
-/// floor under them.
-fn ride_group(ui: &mut Ui, state: &mut AppState) {
+/// Show the event identity fields, two to a row as the design's `.grid2` lays them out, ending with
+/// the card cap.
+fn identity_group(ui: &mut Ui, state: &mut AppState) {
     pair(ui, |left, right| {
         stack_text_field(left, state, "name_input", "Ride name");
         // The mockup writes the date as `2026-06-13`, the field's own ISO spelling.
@@ -114,8 +116,10 @@ fn ride_group(ui: &mut Ui, state: &mut AppState) {
         );
         stack_text_field(right, state, "duration_input", "Duration (H:MM)");
     });
-    // The cap stands in the Cards group, where §15b places it, so the ride's last row runs full.
-    stack_text_field_wide(ui, state, "min_lap_input", "Min lap (M:SS)");
+    pair(ui, |left, right| {
+        stack_text_field(left, state, "min_lap_input", "Min lap (M:SS)");
+        stack_select(right, state, "cap_choice", "Card cap", &CAP_CHOICES);
+    });
 }
 
 /// Show the entry and plate-model choices and the card counts as the design's three-column grid.
@@ -341,6 +345,7 @@ fn logo_group(ui: &mut Ui, state: &mut AppState) {
     let stored = state.setup_logo.clone();
     let picking = !stored.trim().is_empty();
     let path = picking.then(|| PathBuf::from(stored.trim()));
+    field_caption(ui, "Organizer logo");
     ui.horizontal(|ui| {
         let tile_path = path.as_deref();
         ui.push_id("logo_preview_bmp", |ui| {
@@ -374,12 +379,6 @@ fn logo_group(ui: &mut Ui, state: &mut AppState) {
             }
         });
     });
-}
-
-/// Show the card cap, the Cards group's one choice: the deck and joker counts stand in the Format
-/// grid, where the mockup places them.
-fn cards_group(ui: &mut Ui, state: &mut AppState) {
-    stack_select(ui, state, "cap_choice", "Card cap", &CAP_CHOICES);
 }
 
 /// Show the jokers-counted radios over the live choice.

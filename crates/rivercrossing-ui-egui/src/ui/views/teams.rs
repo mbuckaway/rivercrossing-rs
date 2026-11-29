@@ -15,10 +15,11 @@ use craft::ui::contract::{Props as _, Show as _};
 use craft::ui::display::{Badge, Shade, Text};
 
 use super::dialogs::{
-    COUNT, NAME, TableData, TableRow, columns, field_caption, notice, small_button, split,
-    stack_flag, stack_text_field, stack_text_field_lines, table, value,
+    COUNT, NAME, TableData, TableRow, field_caption, notice, small_button, split, stack_flag,
+    stack_text_field_filled, stack_text_field_lines_filled, table, value,
 };
 use crate::ui::state::AppState;
+use crate::ui::table_fit::FitColumn;
 
 #[cfg(test)]
 mod tests;
@@ -31,10 +32,6 @@ const MEMBER_ROWS: u16 = 4;
 
 /// The record pane's width (`design/mockups/index.html`, `.panel` `width:250px`).
 const RECORD_PANE: f32 = 250.0;
-
-/// The list-and-record area's least height (`design/mockups/index.html`, `.split`
-/// `min-height:260px`), so the dialog cannot collapse to the fields' own height.
-const LIST_MIN_HEIGHT: f32 = 260.0;
 
 /// The relay plate's help line (`design/mockups/index.html`, `#s-add-team` `.help`).
 const RELAY_HELP: &str = "Relay rides only.";
@@ -61,9 +58,10 @@ pub(crate) fn editor_body(ui: &mut Ui, state: &mut AppState) {
             .iter()
             .position(|row| &row.entry == entry)
     });
-    split(ui, RECORD_PANE, LIST_MIN_HEIGHT, |list, record| {
+    split(ui, RECORD_PANE, |list, record| {
         if let Some(key) = table(
             list,
+            state,
             "teams_list",
             &rows,
             VISIBLE_ROWS,
@@ -97,7 +95,10 @@ fn team_rows(state: &AppState) -> TableData {
         })
         .collect();
     TableData {
-        columns: columns(&[(NAME, "Team"), (COUNT, "Riders")]),
+        fit: vec![
+            FitColumn::new(NAME, "Team", 160.0).weight(1.0),
+            FitColumn::new(COUNT, "Riders", 80.0),
+        ],
         rows,
     }
 }
@@ -167,10 +168,18 @@ fn record_panel(ui: &mut Ui, state: &mut AppState) {
         })
         .collect();
     let data = TableData {
-        columns: columns(&[(NAME, "Members")]),
+        fit: vec![FitColumn::new(NAME, "Members", 120.0).weight(1.0)],
         rows,
     };
-    let _ = table(ui, "members_list", &data, MEMBER_ROWS, "No members", None);
+    let _ = table(
+        ui,
+        state,
+        "members_list",
+        &data,
+        MEMBER_ROWS,
+        "No members",
+        None,
+    );
 }
 
 /// Show the filter and the Add, Edit and Remove buttons, all on one row above the list (§15b).
@@ -219,17 +228,18 @@ fn actions_row(ui: &mut Ui, state: &mut AppState) {
     });
 }
 
-/// Show the Add/Edit team form.
+/// Show the Add/Edit team form: every field fills the dialog body
+/// (`design/mockups/index.html`, `#s-add-team`).
 pub(crate) fn form_body(ui: &mut Ui, state: &mut AppState) {
-    stack_text_field(ui, state, "name_input", "Team name");
+    stack_text_field_filled(ui, state, "name_input", "Team name");
     if relay_ride(state) {
-        stack_text_field(ui, state, "relay_plate_input", "Relay plate");
+        stack_text_field_filled(ui, state, "relay_plate_input", "Relay plate");
         let _ = Text::new(RELAY_HELP)
             .role(TypeRole::Caption)
             .shade(Shade::Faint)
             .show(ui);
     }
-    stack_text_field_lines(ui, state, "notes_input", "Notes", NOTES_LINES);
+    stack_text_field_lines_filled(ui, state, "notes_input", "Notes", NOTES_LINES);
     logo_row(ui, state);
     if let Some(errors) = &state.team_editor.errors {
         notice(ui, "add_team_infobar", Tone::Bad, errors.clone());

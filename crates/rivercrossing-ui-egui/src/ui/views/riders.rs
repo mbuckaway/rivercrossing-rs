@@ -2,23 +2,24 @@
 
 //! The rider editor and the Add/Edit rider form.
 //!
-//! The editor is the design's two-pane split: the roster and its search on the left, a 250 pt
-//! read-only record panel on the right, and the Add, Edit and Delete buttons at the panes' feet.
-//! The form is the one window in two modes: Add prefills the next free plate, Edit preloads the
-//! selected record, and its Save commits through the presenter before the dialog closes.
+//! The editor is the design's two-pane split: the search and its Add, Edit and Delete row above
+//! it, the roster on the left and a 250 pt read-only record panel on the right. The form is the
+//! one window in two modes: Add prefills the next free plate, Edit preloads the selected record,
+//! and its Save commits through the presenter before the dialog closes.
 
-use craft::egui::{Align, Layout, Ui};
+use craft::egui::{Align, Layout, Ui, vec2};
 use craft::theme::Variant;
 use craft::theme::variant::Tone;
 use craft::ui::buttons::Button;
-use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
+use craft::ui::contract::{Bind, Props as _, Show as _};
 use craft::ui::text::TextField;
 
 use super::dialogs::{
-    NAME, PLATE, SEX, TEAM, TableData, TableRow, columns, field_caption, notice, pair,
-    select_owned, split, stack_select, stack_text_field, table, value,
+    NAME, PLATE, SEX, TEAM, TableData, TableRow, field_caption, notice, pair, select_owned, split,
+    stack_select, stack_text_field, table, value,
 };
 use crate::ui::state::{AppState, RiderEditorRow, RiderSelection};
+use crate::ui::table_fit::FitColumn;
 
 #[cfg(test)]
 mod tests;
@@ -28,10 +29,6 @@ const VISIBLE_ROWS: u16 = 8;
 
 /// The record pane's width (`design/mockups/index.html`, `.panel` `width:250px`).
 const RECORD_PANE: f32 = 250.0;
-
-/// The list-and-record area's least height (`design/mockups/index.html`, `.split`
-/// `min-height:300px`), so the dialog cannot collapse to the fields' own height.
-const LIST_MIN_HEIGHT: f32 = 300.0;
 
 /// The team choice's `solo` item.
 const SOLO: &str = "solo";
@@ -48,20 +45,16 @@ const DELETE_NOTICE: &str = "Delete is available only for a DRAFT entry with no 
 /// The plate rule in the Add/Edit form (`design/mockups/index.html`, `#s-add-rider`).
 const PLATE_NOTICE: &str = "Plate can be changed only while the ride is DRAFT.";
 
-/// Show the rider editor's split, notices and action buttons.
+/// Show the rider editor's search and actions row, split, notices and refusals.
 pub(crate) fn editor_body(ui: &mut Ui, state: &mut AppState) {
-    ui.push_id("rider_search", |ui| {
-        let _ = TextField::search("Search", Bind::bound(&mut state.rider_editor.search))
-            .placeholder(SEARCH_HINT)
-            .sizing(Sizing::FillWidth)
-            .show(ui);
-    });
+    actions_row(ui, state);
     let visible = state.rider_editor.visible();
     let rows = roster_rows(state, &visible);
     let selected = visible.iter().position(|index| selection_at(state, *index));
-    split(ui, RECORD_PANE, LIST_MIN_HEIGHT, |list, record| {
+    split(ui, RECORD_PANE, |list, record| {
         let picked = table(
             list,
+            state,
             "riders_list",
             &rows,
             VISIBLE_ROWS,
@@ -77,9 +70,7 @@ pub(crate) fn editor_body(ui: &mut Ui, state: &mut AppState) {
                 rider_index: row.rider_index,
             });
         }
-        list_actions(list, state);
         record_panel(record, state);
-        form_actions(record, state);
     });
     if let Some(errors) = &state.rider_editor.errors {
         notice(ui, "roster_infobar", Tone::Bad, errors.clone());
@@ -106,12 +97,12 @@ fn roster_rows(state: &AppState, visible: &[usize]) -> TableData {
         });
     }
     TableData {
-        columns: columns(&[
-            (PLATE, "Plate"),
-            (NAME, "Name"),
-            (TEAM, "Team"),
-            (SEX, "Sex"),
-        ]),
+        fit: vec![
+            FitColumn::new(PLATE, "Plate", 80.0),
+            FitColumn::new(NAME, "Name", 160.0).weight(1.0),
+            FitColumn::new(TEAM, "Team", 80.0),
+            FitColumn::new(SEX, "Sex", 80.0),
+        ],
         rows,
     }
 }
@@ -201,20 +192,12 @@ fn record_panel(ui: &mut Ui, state: &mut AppState) {
     );
 }
 
-/// Show the Add and Delete buttons at the list pane's foot (§15b: `add_btn`, `delete_btn`).
-fn list_actions(ui: &mut Ui, state: &mut AppState) {
+/// Show the search and the Add, Edit and Delete buttons on one row above the split (§15b:
+/// `add_btn`, `edit_btn`, `delete_btn`).
+fn actions_row(ui: &mut Ui, state: &mut AppState) {
     let selected = state.rider_editor.selected.is_some();
-    ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-        ui.horizontal(|ui| {
-            ui.push_id("add_btn", |ui| {
-                if Button::new("Add rider…")
-                    .variant(Variant::PRIMARY)
-                    .show(ui)
-                    .clicked()
-                {
-                    state.open_add_rider();
-                }
-            });
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.push_id("delete_btn", |ui| {
                 let clicked = Button::new("Delete")
                     .variant(Variant::DANGER)
@@ -225,40 +208,57 @@ fn list_actions(ui: &mut Ui, state: &mut AppState) {
                     let _ = state.raise_delete_rider();
                 }
             });
+            ui.push_id("edit_btn", |ui| {
+                let clicked = Button::new("Edit Rider…")
+                    .variant(Variant::SECONDARY)
+                    .enabled(selected)
+                    .show(ui)
+                    .clicked();
+                if clicked {
+                    state.open_edit_rider();
+                }
+            });
+            ui.push_id("add_btn", |ui| {
+                if Button::new("Add rider…")
+                    .variant(Variant::PRIMARY)
+                    .show(ui)
+                    .clicked()
+                {
+                    state.open_add_rider();
+                }
+            });
+            // The mockup lets the search take the room the buttons leave (`flex:1`).
+            let room = ui.available_width().max(0.0);
+            ui.allocate_ui_with_layout(
+                vec2(room, ui.spacing().interact_size.y),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.push_id("rider_search", |ui| {
+                        let _ = TextField::search(
+                            "Search",
+                            Bind::bound(&mut state.rider_editor.search),
+                        )
+                        .placeholder(SEARCH_HINT)
+                        .show(ui);
+                    });
+                },
+            );
         });
     });
 }
 
-/// Show the Edit button at the form pane's foot (§15b: `edit_btn` acts on the record above it).
-fn form_actions(ui: &mut Ui, state: &mut AppState) {
-    let selected = state.rider_editor.selected.is_some();
-    ui.with_layout(Layout::bottom_up(Align::Max), |ui| {
-        ui.push_id("edit_btn", |ui| {
-            let clicked = Button::new("Edit Rider…")
-                .variant(Variant::SECONDARY)
-                .enabled(selected)
-                .show(ui)
-                .clicked();
-            if clicked {
-                state.open_edit_rider();
-            }
-        });
-    });
-}
-
-/// Show the Add/Edit rider form.
+/// Show the Add/Edit rider form: the mockup's `.grid2` pairs Plate with Sex and First name with Last
+/// name, then Team on its own row (`design/mockups/index.html`, `#s-add-rider`).
 pub(crate) fn form_body(ui: &mut Ui, state: &mut AppState) {
     pair(ui, |left, right| {
         stack_text_field(left, state, "plate_input", "Plate");
-        stack_text_field(right, state, "first_name_input", "First name");
+        stack_select(right, state, "sex_choice", "Sex", &SEX_CHOICES);
     });
     pair(ui, |left, right| {
-        stack_text_field(left, state, "last_name_input", "Last name");
-        team_choice(right, state);
+        stack_text_field(left, state, "first_name_input", "First name");
+        stack_text_field(right, state, "last_name_input", "Last name");
     });
-    pair(ui, |left, _| {
-        stack_select(left, state, "sex_choice", "Sex", &SEX_CHOICES);
-    });
+    team_choice(ui, state);
     notice(ui, "add_rider_plate_note", Tone::Info, PLATE_NOTICE);
     if let Some(errors) = &state.rider_editor.errors {
         notice(ui, "add_rider_infobar", Tone::Bad, errors.clone());

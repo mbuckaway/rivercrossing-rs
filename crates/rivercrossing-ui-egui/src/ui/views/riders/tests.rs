@@ -133,8 +133,8 @@ fn test_editor_puts_the_record_form_right_of_the_roster() {
 }
 
 #[test]
-fn test_editor_reserves_the_mockups_list_height() {
-    // Arrange
+fn test_editor_lets_the_split_hug_its_content() {
+    // Arrange: two roster rows, so the old fixed 300 pt allocation would leave a dead band.
     let state = editor_state();
 
     // Act
@@ -142,58 +142,40 @@ fn test_editor_reserves_the_mockups_list_height() {
     let header = text_rect(&fixture, "Name");
     let notice = text_rect(&fixture, DELETE_NOTICE);
 
-    // Assert: `.split` reserves 300 pt, so the notice lands past it.
+    // Assert: the notice follows the panes' content instead of a fixed-height allocation.
     assert!(
-        notice.min.y - header.min.y >= 280.0,
-        "the list keeps its 300 pt floor: {notice:?} {header:?}"
+        notice.min.y - header.min.y < 280.0,
+        "the split hugs its rows: {notice:?} {header:?}"
     );
 }
 
 #[test]
-fn test_editor_puts_add_and_delete_at_the_list_panes_bottom() {
+fn test_editor_puts_the_search_and_actions_above_the_split() {
     // Arrange
     let state = editor_state();
 
     // Act
     let fixture = editor_fixture(&state);
+    let search = text_rect(&fixture, "Search plate, name or team");
     let add = fixture.by_label("Add rider…").expect("the Add button").rect;
-    let delete = fixture.by_label("Delete").expect("the Delete button").rect;
-    let record = text_rect(&fixture, "First name");
-    let notice = text_rect(&fixture, DELETE_NOTICE);
-
-    // Assert: both sit at the list pane's foot, left of the record pane.
-    assert!(add.max.x < record.min.x, "Add stays in the list: {add:?}");
-    assert!(
-        delete.max.x < record.min.x,
-        "Delete stays in the list: {delete:?}"
-    );
-    assert!(notice.min.y - add.max.y < 40.0, "Add sits at the bottom");
-    assert!(
-        notice.min.y - delete.max.y < 40.0,
-        "Delete sits at the bottom"
-    );
-}
-
-#[test]
-fn test_editor_puts_edit_at_the_form_panes_bottom() {
-    // Arrange
-    let state = editor_state();
-
-    // Act
-    let fixture = editor_fixture(&state);
     let edit = fixture
         .by_label("Edit Rider…")
         .expect("the Edit button")
         .rect;
-    let record = text_rect(&fixture, "First name");
-    let notice = text_rect(&fixture, DELETE_NOTICE);
+    let delete = fixture.by_label("Delete").expect("the Delete button").rect;
+    let header = text_rect(&fixture, "Name");
 
-    // Assert: the edit acts on the record above it, at the form pane's foot.
+    // Assert: the mockup's one row, the search leading and the actions at its end.
+    assert!(same_row(search, add), "the search shares the actions' row");
+    assert!(same_row(add, edit), "Add and Edit share one row");
+    assert!(same_row(edit, delete), "Edit and Delete share one row");
+    assert!(search.min.x < add.min.x, "the search leads the row");
+    assert!(add.max.x <= edit.min.x, "Add leads Edit");
+    assert!(edit.max.x <= delete.min.x, "Edit leads Delete");
     assert!(
-        edit.min.x >= record.min.x,
-        "Edit stays in the record pane: {edit:?} {record:?}"
+        delete.max.y <= header.min.y,
+        "the row stands above the table: {delete:?} {header:?}"
     );
-    assert!(notice.min.y - edit.max.y < 40.0, "Edit sits at the bottom");
 }
 
 #[test]
@@ -246,7 +228,22 @@ fn test_editor_search_has_the_mockups_placeholder() {
 // -------------------------------------------------------------------- the form
 
 #[test]
-fn test_form_puts_plate_beside_first_name() {
+fn test_form_puts_sex_beside_plate() {
+    // Arrange
+    let state = add_state();
+
+    // Act
+    let fixture = form_fixture(&state);
+    let plate = text_rect(&fixture, "Plate");
+    let sex = text_rect(&fixture, "Sex");
+
+    // Assert: the mockup's `.grid2` first row, split across the two columns.
+    assert!(same_row(plate, sex), "Sex shares Plate's row");
+    assert!(sex.min.x > plate.max.x, "Sex takes the right cell");
+}
+
+#[test]
+fn test_form_puts_last_name_beside_first_name() {
     // Arrange
     let state = add_state();
 
@@ -254,47 +251,36 @@ fn test_form_puts_plate_beside_first_name() {
     let fixture = form_fixture(&state);
     let plate = text_rect(&fixture, "Plate");
     let first = text_rect(&fixture, "First name");
+    let last = text_rect(&fixture, "Last name");
 
-    // Assert: the mockup's `.grid2` first row, split across the two columns.
-    assert!(same_row(plate, first), "Plate shares First name's row");
-    assert!(first.min.x > plate.max.x, "First name takes the right cell");
+    // Assert: the grid's second row, under the first.
+    assert!(same_row(first, last), "Last name shares First name's row");
+    assert!(last.min.x > first.max.x, "Last name takes the right cell");
+    assert!(
+        first.min.y >= plate.max.y,
+        "the second row sits under the first"
+    );
 }
 
 #[test]
-fn test_form_puts_last_name_beside_team_under_them() {
+fn test_form_puts_team_alone_on_its_row() {
     // Arrange
     let state = add_state();
 
     // Act
     let fixture = form_fixture(&state);
     let plate = text_rect(&fixture, "Plate");
+    let sex = text_rect(&fixture, "Sex");
+    let first = text_rect(&fixture, "First name");
     let last = text_rect(&fixture, "Last name");
     let team = text_rect(&fixture, "Team");
 
-    // Assert: the grid's second row, under the first.
-    assert!(same_row(last, team), "Last name shares Team's row");
-    assert!(
-        last.min.y >= plate.max.y,
-        "the second row sits under the first"
-    );
-}
-
-#[test]
-fn test_form_puts_sex_under_last_name() {
-    // Arrange
-    let state = add_state();
-
-    // Act
-    let fixture = form_fixture(&state);
-    let last = text_rect(&fixture, "Last name");
-    let sex = text_rect(&fixture, "Sex");
-
-    // Assert: the third row's left cell.
-    assert!(sex.min.y >= last.max.y, "Sex sits under Last name");
-    assert!(
-        (sex.min.x - last.min.x).abs() < 2.0,
-        "Sex keeps the left column: {sex:?} {last:?}"
-    );
+    // Assert: the third row holds Team alone, under the first two rows.
+    assert!(team.min.y >= first.max.y, "Team sits under the grid");
+    assert!(!same_row(team, plate), "no field shares Team's row");
+    assert!(!same_row(team, sex), "no field shares Team's row");
+    assert!(!same_row(team, first), "no field shares Team's row");
+    assert!(!same_row(team, last), "no field shares Team's row");
 }
 
 #[test]
@@ -311,7 +297,7 @@ fn test_form_select_fills_its_cell() {
         .expect("the Plate field");
     let sex = fixture
         .by_role(Role::COMBO_BOX)
-        .last()
+        .first()
         .map(|target| target.rect)
         .expect("the Sex select");
 

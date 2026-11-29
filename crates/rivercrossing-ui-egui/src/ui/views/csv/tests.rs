@@ -5,7 +5,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use craft::behavior::ColumnWidth;
 use craft::egui::{Rect, Vec2};
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::testing::Fixture;
@@ -70,16 +69,11 @@ fn test_conflict_table_given_conflicts_shows_row_and_problem_columns() {
     let data = conflict_table(&conflicts);
 
     // Assert
-    let headers: Vec<&str> = data
-        .columns
-        .iter()
-        .map(|column| column.header.as_str())
-        .collect();
+    let headers: Vec<&str> = data.fit.iter().map(|column| column.header).collect();
     assert_eq!(headers, ["Row", "Problem"]);
-    assert_eq!(
-        data.columns.first().map(|column| column.width),
-        Some(ColumnWidth::Fixed(super::ROW_WIDTH))
-    );
+    let row = data.fit.first().expect("the row column");
+    assert_eq!(row.default, super::ROW_WIDTH);
+    assert!(row.numeric, "the row number is numeric");
 }
 
 #[test]
@@ -91,10 +85,9 @@ fn test_conflict_table_given_a_problem_fills_the_remaining_width() {
     let data = conflict_table(&conflicts);
 
     // Assert
-    assert_eq!(
-        data.columns.get(1).map(|column| column.width),
-        Some(ColumnWidth::fill(1.0))
-    );
+    let problem = data.fit.get(1).expect("the problem column");
+    assert_eq!(problem.default, 240.0);
+    assert_eq!(problem.weight, 1.0);
 }
 
 #[test]
@@ -112,20 +105,53 @@ fn test_conflict_table_given_a_conflict_puts_the_row_beside_the_problem() {
 }
 
 #[test]
-fn test_csv_body_given_a_conflict_puts_the_warning_above_the_table() {
+fn test_csv_body_given_a_conflict_puts_the_warning_under_the_options() {
     // Arrange
     let state = preview_state(conflicts());
 
     // Act
     let fixture = preview_fixture(&state);
     let warning = text_rect(&fixture, "Import is disabled while conflicts remain.");
-    let header = text_rect(&fixture, "Problem");
+    let option = text_rect(&fixture, "Convert teams of one to solo");
+
+    // Assert: the design puts the warning under the options, next to the Import it disables.
+    assert!(
+        warning.min.y >= option.max.y,
+        "the warning sits under the options: {warning:?} {option:?}"
+    );
+}
+
+#[test]
+fn test_csv_body_given_a_refusal_shows_the_infobar() {
+    // Arrange
+    let state = preview_state(conflicts());
+    state.borrow_mut().csv_preview.errors = Some("Import refused".to_owned());
+
+    // Act
+    let fixture = preview_fixture(&state);
+    let shown = fixture
+        .texts()
+        .iter()
+        .any(|run| run.text.contains("Import refused"));
 
     // Assert
-    assert!(
-        warning.max.y <= header.min.y,
-        "the warning sits above the table: {warning:?} {header:?}"
-    );
+    assert!(shown, "the dialog reports the refusal on its infobar");
+}
+
+#[test]
+fn test_csv_body_given_no_conflict_shows_no_warning() {
+    // Arrange
+    let state = preview_state(Vec::new());
+
+    // Act
+    let fixture = preview_fixture(&state);
+    let warning = fixture
+        .texts()
+        .iter()
+        .any(|run| run.text == "Import is disabled while conflicts remain.");
+
+    // Assert: a clean preview needs no warning above the Import.
+    assert!(!warning, "a clean preview shows no conflict warning");
 }
 
 #[test]

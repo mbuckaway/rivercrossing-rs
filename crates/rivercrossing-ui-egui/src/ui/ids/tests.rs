@@ -7,13 +7,13 @@ use std::collections::BTreeSet;
 use super::{APP_QUIT, FieldKind, FieldSpec, WINDOWS, controls, fields};
 
 #[test]
-fn test_the_window_table_has_30_windows() {
+fn test_the_window_table_has_31_windows() {
     // Act
     let names: Vec<&'static str> = WINDOWS.iter().map(|entry| entry.window).collect();
     let unique: BTreeSet<&'static str> = names.iter().copied().collect();
 
     // Assert
-    assert_eq!(names.len(), 30);
+    assert_eq!(names.len(), 31);
     assert_eq!(unique.len(), names.len());
 }
 

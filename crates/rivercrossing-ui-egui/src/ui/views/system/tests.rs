@@ -2,12 +2,16 @@
 
 //! Unit tests for the About box's stat rows and the registry-generated shortcut table.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use craft::egui::{Rect, Vec2};
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::testing::Fixture;
 
 use super::{AUTHOR, COPYRIGHT, GORBA_URL, LICENSE, VERSION, about, shortcut_table, shortcuts};
 use crate::ui::action::spec::ACTIONS;
+use crate::ui::state::AppState;
 use crate::ui::views::dialogs::{SHORTCUT, TableData};
 
 /// Return the rect of the first painted run whose text is exactly *text*.
@@ -92,7 +96,9 @@ fn test_shortcut_table_given_the_crossing_commands_lists_their_keys() {
 #[test]
 fn test_shortcuts_given_the_registry_shows_every_command_in_the_dialog() {
     // Arrange
-    let mut fixture = Fixture::new(shortcuts);
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    let shown = Rc::clone(&state);
+    let mut fixture = Fixture::new(move |ui| shortcuts(ui, &mut shown.borrow_mut()));
     fixture.room(Vec2::new(600.0, 500.0));
     UiFonts::new(&I18nScripts).install(fixture.ctx());
     fixture.idle(2);
@@ -124,11 +130,7 @@ fn test_shortcut_table_given_the_registry_keeps_its_two_columns() {
     let table = shortcut_table();
 
     // Assert
-    let headers: Vec<&str> = table
-        .columns
-        .iter()
-        .map(|column| column.header.as_str())
-        .collect();
+    let headers: Vec<&str> = table.fit.iter().map(|column| column.header).collect();
     assert_eq!(headers, ["Command", "Shortcut"]);
 }
 
@@ -142,6 +144,17 @@ fn test_shortcut_table_given_the_registry_drops_the_rows_without_a_shortcut() {
 
     // Assert: the Ride Library action has no shortcut row.
     assert!(!has_library, "a row without a shortcut never shows");
+}
+
+#[test]
+fn test_shortcut_table_given_the_mockup_lists_its_seven_commands() {
+    // Arrange: the design draws seven rows (`design/mockups/index.html`, `#s-shortcuts`).
+
+    // Act
+    let table = shortcut_table();
+
+    // Assert
+    assert_eq!(table.rows.len(), 7);
 }
 
 /// Assert that *value* sits under *caption*, on the caption's edge.
@@ -172,4 +185,36 @@ fn test_about_given_its_metadata_puts_each_value_under_its_caption() {
     assert_stat_row(&fixture, "Copyright", COPYRIGHT);
     assert_stat_row(&fixture, "License", LICENSE);
     assert_stat_row(&fixture, "URL", GORBA_URL);
+}
+
+#[test]
+fn test_about_given_r_82_shows_the_five_attribution_rows_and_no_description() {
+    // Arrange: R-82 fixes the attribution as "Mark Buckaway · © 2026 Mark Buckaway ·
+    // Licensed under GPL-3.0-only", and the design draws no product-description line.
+    let mut fixture = Fixture::new(about);
+    fixture.room(Vec2::new(500.0, 420.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(2);
+    let expected = [
+        "Version",
+        VERSION,
+        "Author",
+        "Mark Buckaway",
+        "Copyright",
+        "© 2026 Mark Buckaway",
+        "License",
+        "GPL-3.0-only",
+        "URL",
+        GORBA_URL,
+    ];
+
+    // Act
+    let texts: Vec<&str> = fixture
+        .texts()
+        .iter()
+        .map(|run| run.text.as_str())
+        .collect();
+
+    // Assert: exactly the five rows, so no description line rides between them.
+    assert_eq!(texts, expected);
 }

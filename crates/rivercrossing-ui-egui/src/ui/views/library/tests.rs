@@ -8,6 +8,7 @@ use std::rc::Rc;
 use craft::egui::Vec2;
 use craft::ui::display::Badge;
 use craft::ui::fonts::{I18nScripts, UiFonts};
+use craft::ui::runtime::access::Role;
 use craft::ui::testing::Fixture;
 
 use super::body;
@@ -134,5 +135,41 @@ fn test_delete_body_caption_names_the_confirmation_the_contract_requires() {
     assert!(
         !texts.contains(&"Ride name"),
         "the field caption no longer reads Ride name"
+    );
+}
+
+#[test]
+fn test_delete_body_confirm_field_fills_the_body_width() {
+    // Arrange: the 440 pt narrow dialog, pinned to its own body width.
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    state
+        .borrow_mut()
+        .dialogs
+        .open("delete_ride_dlg", None)
+        .expect("the delete dialog opens");
+    let spec = crate::ui::dialogs::spec::spec("delete_ride_dlg").expect("the frozen delete dialog");
+    let expected = Rc::new(RefCell::new(0.0_f32));
+    let sink = Rc::clone(&expected);
+    let shown = Rc::clone(&state);
+    let mut fixture = Fixture::new(move |ui| {
+        *sink.borrow_mut() = crate::ui::views::dialogs::body_min_width(ui, spec);
+        crate::ui::views::dialogs::show(ui, &mut shown.borrow_mut());
+    });
+    fixture.room(Vec2::new(520.0, 400.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(3);
+
+    // Act
+    let field = fixture
+        .by_role(Role::TEXT_INPUT)
+        .first()
+        .map(|target| target.rect)
+        .expect("the typed confirm field shows");
+    let expected = *expected.borrow();
+
+    // Assert: the field spans the body, within a few points of its body width.
+    assert!(
+        (field.width() - expected).abs() <= 4.0,
+        "the confirm field fills the {expected}-point body: {field:?}"
     );
 }

@@ -198,6 +198,33 @@ fn test_results_given_the_teams_tab_lists_the_best5_after_the_hand() {
 }
 
 #[test]
+fn test_results_given_the_teams_tab_does_not_elide_a_header() {
+    // Arrange
+    let model = StandingsModel {
+        teams: vec![row(1, "River Rats", SnapshotKind::Team)],
+        solo: Vec::new(),
+        stale: false,
+        self_test_unverified: false,
+    };
+    let state = results_state(model, ResultsTab::Teams);
+    let headers = [
+        "Place", "Plate", "Entry", "Type", "Laps", "Hand", "Best 5", "Total",
+    ];
+
+    // Act
+    let fixture = results_fixture(&state);
+    let elided: Vec<&str> = fixture
+        .texts()
+        .iter()
+        .filter(|run| headers.contains(&run.text.as_str()) && run.elided)
+        .map(|run| run.text.as_str())
+        .collect();
+
+    // Assert: each column is at least as wide as its header.
+    assert_eq!(elided, Vec::<&str>::new());
+}
+
+#[test]
 fn test_results_given_a_hand_shows_its_best5_cards() {
     // Arrange
     let model = StandingsModel {
@@ -214,6 +241,37 @@ fn test_results_given_a_hand_shows_its_best5_cards() {
 
     // Assert: the cell draws the five cards, not the prose hand name.
     assert!(cards.width() > 1.0, "the best5 cell shows: {cards:?}");
+}
+
+#[test]
+fn test_results_given_an_open_ride_draws_no_headline_line() {
+    // Arrange: the design's body opens on the notice or the notebook (`#s-results`), never a title
+    // line; the dialog's own title already names the window.
+    let model = StandingsModel {
+        teams: vec![row(1, "River Rats", SnapshotKind::Team)],
+        solo: Vec::new(),
+        stale: false,
+        self_test_unverified: false,
+    };
+    let state = results_state(model, ResultsTab::Teams);
+
+    // Act
+    let fixture = results_fixture(&state);
+    let headline = fixture
+        .texts()
+        .iter()
+        .any(|run| run.text.starts_with("Standings —"));
+    let headers = shown_headers(&fixture);
+
+    // Assert: the table headers paint, and no headline does above them.
+    assert_eq!(
+        headers,
+        [
+            "Place", "Plate", "Entry", "Type", "Laps", "Hand", "Best 5", "Total"
+        ],
+        "the Teams table headers paint"
+    );
+    assert!(!headline, "the dialog draws no headline above the notebook");
 }
 
 /// Return the column headers the fixture paints, left to right.

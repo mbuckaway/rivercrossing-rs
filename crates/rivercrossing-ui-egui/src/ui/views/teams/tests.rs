@@ -232,6 +232,52 @@ fn test_form_notes_field_is_two_lines() {
     assert_eq!(named, Some("Notes"));
 }
 
+/// Return the widths of the form's text fields, the notes area included.
+fn field_widths(fixture: &Fixture) -> Vec<f32> {
+    let single = fixture
+        .by_role(Role::TEXT_INPUT)
+        .into_iter()
+        .map(|target| target.rect.width());
+    let multi = fixture
+        .by_role(Role::MULTILINE_TEXT_INPUT)
+        .into_iter()
+        .map(|target| target.rect.width());
+    single.chain(multi).collect()
+}
+
+#[test]
+fn test_form_fields_fill_the_body_width() {
+    // Arrange: a relay ride, so Name, Relay plate and Notes all show, inside the dialog frame.
+    let state = form_state(PlateModel::TeamRelay);
+    let spec = crate::ui::dialogs::spec::spec("add_team_dlg").expect("the frozen add-team dialog");
+    let expected = Rc::new(RefCell::new(0.0_f32));
+    let sink = Rc::clone(&expected);
+    let shown = Rc::clone(&state);
+    let mut fixture = Fixture::new(move |ui| {
+        *sink.borrow_mut() = crate::ui::views::dialogs::body_min_width(ui, spec);
+        crate::ui::views::dialogs::show(ui, &mut shown.borrow_mut());
+    });
+    fixture.room(Vec2::new(1100.0, 900.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(3);
+
+    // Act
+    let widths = field_widths(&fixture);
+    let expected = *expected.borrow();
+    let off: Vec<f32> = widths
+        .iter()
+        .copied()
+        .filter(|width| (width - expected).abs() > 4.0)
+        .collect();
+
+    // Assert: no field leaves a dead band; each is within a few points of the body width.
+    assert_eq!(widths.len(), 3, "the form has three text fields");
+    assert!(
+        off.is_empty(),
+        "every field fills the {expected}-point body: {widths:?}"
+    );
+}
+
 #[test]
 fn test_form_shows_the_logo_card_row_with_browse() {
     // Arrange

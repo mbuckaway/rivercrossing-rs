@@ -36,6 +36,19 @@ fn test_error_not_utf8_display_names_the_encoding_failure() {
 }
 
 #[test]
+fn test_error_too_large_display_names_both_sizes() {
+    let error = CsvIoError::TooLarge {
+        size: 20_000_000,
+        limit: 16_777_216,
+    };
+
+    assert_eq!(
+        error.to_string(),
+        "the file is 20000000 bytes, larger than the 16777216-byte preview limit"
+    );
+}
+
+#[test]
 fn test_error_malformed_display_passes_the_reader_message() {
     let error = CsvIoError::Malformed {
         message: "malformed CSV data: field too large".to_owned(),

@@ -7,11 +7,13 @@ use std::rc::Rc;
 
 use craft::egui::{Rect, Ui, Vec2};
 use craft::ui::fonts::{I18nScripts, UiFonts};
+use craft::ui::runtime::access::Role;
+use craft::ui::runtime::env::Env;
 use craft::ui::testing::Fixture;
 use rivercrossing_cards::Card;
 use rivercrossing_ride::EntryId;
 
-use super::{detail, dnf, edit_crossing, set_start};
+use super::{crossing_number, detail, dnf, edit_crossing, set_start};
 use crate::ui::presenters::corrections::{CorrectionActions, CrossingDetailModel};
 use crate::ui::state::{AppState, CorrectionTarget, CrossingDetailState};
 
@@ -85,7 +87,53 @@ fn assert_column(fixture: &Fixture, origin: f32, captions: &[&str]) {
 }
 
 #[test]
-fn test_detail_given_nine_values_aligns_the_right_column() {
+fn test_detail_given_no_crossing_draws_nothing() {
+    // Arrange: the dialog may show before its crossing is set, as any other report body.
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    state
+        .borrow_mut()
+        .dialogs
+        .open("crossing_detail_dlg", None)
+        .expect("the detail dialog opens");
+    let shown = Rc::clone(&state);
+    let mut fixture = Fixture::new(move |ui| {
+        crate::ui::views::dialogs::show(ui, &mut shown.borrow_mut());
+    });
+    fixture.room(Vec2::new(760.0, 600.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(3);
+
+    // Act
+    let texts: Vec<&str> = fixture
+        .texts()
+        .iter()
+        .map(|run| run.text.as_str())
+        .collect();
+
+    // Assert: the dialog's own title paints, but the body draws no field caption.
+    assert!(
+        texts.contains(&"Crossing Detail"),
+        "the dialog title paints: {texts:?}"
+    );
+    let captions: Vec<&str> = texts
+        .iter()
+        .copied()
+        .filter(|text| {
+            [
+                "Rider", "Plate", "Time", "Total", "Team", "Lap", "Lap time", "Card",
+            ]
+            .contains(text)
+        })
+        .collect();
+    assert_eq!(
+        captions,
+        Vec::<&str>::new(),
+        "no crossing means no field grid"
+    );
+}
+
+#[test]
+fn test_detail_given_eight_values_aligns_the_right_column() {
     // Arrange
     let state = detail_state();
 
@@ -98,7 +146,7 @@ fn test_detail_given_nine_values_aligns_the_right_column() {
 }
 
 #[test]
-fn test_detail_given_nine_values_aligns_the_left_column() {
+fn test_detail_given_eight_values_aligns_the_left_column() {
     // Arrange
     let state = detail_state();
 
@@ -107,7 +155,7 @@ fn test_detail_given_nine_values_aligns_the_left_column() {
     let rider = text_rect(&fixture, "Rider").min.x;
 
     // Assert
-    assert_column(&fixture, rider, &["Plate", "Time", "Total", "Status"]);
+    assert_column(&fixture, rider, &["Plate", "Time", "Total"]);
 }
 
 /// Assert that each of *captions* sits one pane's width right of *origin*.
@@ -123,7 +171,7 @@ fn assert_second_column(fixture: &Fixture, origin: f32, pane: f32, captions: &[&
 }
 
 #[test]
-fn test_detail_given_nine_values_gives_both_columns_the_same_width() {
+fn test_detail_given_eight_values_gives_both_columns_the_same_width() {
     // Arrange
     let state = detail_state();
 
@@ -139,6 +187,84 @@ fn test_detail_given_nine_values_gives_both_columns_the_same_width() {
         "the right column stands clear of the left: {rider} {team}"
     );
     assert_second_column(&fixture, rider, pane, &["Lap", "Lap time", "Card"]);
+}
+
+#[test]
+fn test_detail_given_the_held_status_puts_the_notice_under_the_grid() {
+    // Arrange
+    let state = detail_state();
+
+    // Act
+    let fixture = detail_fixture(&state);
+    let card = text_rect(&fixture, "9♥");
+    let notice = text_rect(&fixture, "Held card: No — credited");
+
+    // Assert: the design puts the held card's notice below the grid (`#s-crossing-detail`).
+    assert!(
+        notice.min.y >= card.max.y,
+        "the notice follows the grid: {notice:?} {card:?}"
+    );
+}
+
+#[test]
+fn test_detail_given_the_dialog_keeps_the_grid_inside_its_body() {
+    // Arrange: a room wide enough that stretchy columns once pulled the dialog to its 80 % cap.
+    let state = detail_state();
+    state
+        .borrow_mut()
+        .dialogs
+        .open("crossing_detail_dlg", None)
+        .expect("the detail dialog opens");
+    let spec = crate::ui::dialogs::spec::spec("crossing_detail_dlg").expect("the detail spec");
+    let pad = Rc::new(RefCell::new(0.0_f32));
+    let sink = Rc::clone(&pad);
+    let shown = Rc::clone(&state);
+    let mut fixture = Fixture::new(move |ui| {
+        *sink.borrow_mut() = Env::of(ui).tokens.space.pad.regular;
+        crate::ui::views::dialogs::show(ui, &mut shown.borrow_mut());
+    });
+    fixture.room(Vec2::new(1600.0, 1000.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(3);
+    let dialog = fixture
+        .by_role(Role::DIALOG)
+        .first()
+        .map(|target| target.rect)
+        .expect("the detail dialog shows");
+
+    // Act
+    let inner = dialog.shrink(*pad.borrow());
+    let rider = text_rect(&fixture, "Rider");
+    let team = text_rect(&fixture, "Team");
+    let notice = text_rect(&fixture, "Held card: No — credited");
+
+    // Assert: the dialog renders its tier exactly, each caption sits inside the padded body, and
+    // the notice sits below the grid.
+    assert!(
+        (dialog.width() - crate::ui::views::dialogs::tier(spec)).abs() <= 4.0,
+        "the dialog renders its tier: {dialog:?}"
+    );
+    let captions = [
+        "Rider", "Plate", "Time", "Total", "Team", "Lap", "Lap time", "Card",
+    ];
+    let outside: Vec<&str> = captions
+        .iter()
+        .copied()
+        .filter(|caption| !inner.contains_rect(text_rect(&fixture, caption)))
+        .collect();
+    assert_eq!(
+        outside,
+        Vec::<&str>::new(),
+        "every caption sits inside the padded dialog: {inner:?}"
+    );
+    assert!(
+        team.min.x > rider.min.x,
+        "the columns read left to right: {rider:?} {team:?}"
+    );
+    assert!(
+        notice.min.y > team.max.y,
+        "the notice follows the columns: {notice:?} {team:?}"
+    );
 }
 
 // --------------------------------------------------- correction dialogs
@@ -346,5 +472,77 @@ fn test_set_start_given_a_non_iso_date_is_rejected_by_the_presenter() {
     assert_eq!(
         rejected,
         Err("Date must be YYYY-MM-DD, got '13/06/2026'".to_owned())
+    );
+}
+
+/// Return the widths of the form's single-line text fields.
+fn text_widths(fixture: &Fixture) -> Vec<f32> {
+    fixture
+        .by_role(Role::TEXT_INPUT)
+        .into_iter()
+        .map(|target| target.rect.width())
+        .collect()
+}
+
+#[test]
+fn test_set_start_fields_fill_the_body_width() {
+    // Arrange: the dialog frame pins its body to the set-start tier's body width.
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    state
+        .borrow_mut()
+        .dialogs
+        .open("set_start_dlg", None)
+        .expect("the start dialog opens");
+    let spec = crate::ui::dialogs::spec::spec("set_start_dlg").expect("the frozen start dialog");
+    let expected = Rc::new(RefCell::new(0.0_f32));
+    let sink = Rc::clone(&expected);
+    let shown = Rc::clone(&state);
+    let mut fixture = Fixture::new(move |ui| {
+        *sink.borrow_mut() = crate::ui::views::dialogs::body_min_width(ui, spec);
+        crate::ui::views::dialogs::show(ui, &mut shown.borrow_mut());
+    });
+    fixture.room(Vec2::new(520.0, 600.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(3);
+
+    // Act
+    let widths = text_widths(&fixture);
+    let expected = *expected.borrow();
+    let off: Vec<f32> = widths
+        .iter()
+        .copied()
+        .filter(|width| (width - expected).abs() > 4.0)
+        .collect();
+
+    // Assert: both fields fill the narrow body, within a few points of its body width.
+    assert_eq!(widths.len(), 2, "the dialog has two text fields");
+    assert!(
+        off.is_empty(),
+        "both fields fill the {expected}-point body: {widths:?}"
+    );
+}
+
+#[test]
+fn test_crossing_number_field_is_the_mockups_plate_width() {
+    // Arrange
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    state
+        .borrow_mut()
+        .dialogs
+        .open("crossing_number_dlg", None)
+        .expect("the plate dialog opens");
+
+    // Act
+    let fixture = body_fixture(&state, crossing_number);
+    let field = fixture
+        .by_role(Role::TEXT_INPUT)
+        .first()
+        .map(|target| target.rect)
+        .expect("the plate field shows");
+
+    // Assert: the mockup's narrow `width:140px` plate input, not the body width.
+    assert!(
+        (field.width() - 140.0).abs() <= 8.0,
+        "the plate field is the mockup's 140 pt: {field:?}"
     );
 }

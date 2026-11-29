@@ -2,12 +2,12 @@
 
 //! Unit tests for the dialog host's button roles and close mapping.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use craft::egui::{Color32, Shape, Vec2};
+use craft::egui::{Color32, Key, Modifiers, Rect, Shape, Vec2};
 use craft::theme::{Srgba, Variant};
-use craft::ui::contract::{LeastWidth, Sizing};
+use craft::ui::contract::Sizing;
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::runtime::access::Role;
 use craft::ui::runtime::env::Env;
@@ -15,11 +15,12 @@ use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::sections::DialogRole;
 use craft::ui::testing::Fixture;
 use craft::ui::testing::focus::AccessActionKind;
+use rstest::rstest;
 
 use super::{
-    Activation, CONTROL_SIZING, SMALL_BUTTON_HEIGHT, SmallState, activation, button_label,
-    button_role, decimal_value, dialog_title, field_caption, least_width, message_body,
-    message_spans, radio_group, select_value, small_button, small_look, triple,
+    Activation, CONTROL_SIZING, DEFAULT, NARROW, SMALL_BUTTON_HEIGHT, SmallState, WIDE, activation,
+    button_label, button_role, decimal_value, dialog_title, field_caption, message_body,
+    message_spans, radio_group, select_value, show, small_button, small_look, split, tier, triple,
 };
 use crate::ui::dialogs::spec::{Button, DialogSpec, spec};
 use crate::ui::state::AppState;
@@ -211,27 +212,90 @@ fn test_dialog_title_given_an_edit_setup_returns_edit_ride() {
 }
 
 #[test]
-fn test_least_width_given_a_table_dialog_returns_the_wide_role() {
-    // Arrange
-    let dialog = dialog("ride_library_dlg");
+fn test_tier_given_a_narrow_dialog_returns_440() {
+    // Arrange: the mockup draws About at the narrow tier (`design/mockups/chrome.css`,
+    // `.dialog.narrow`).
+    let id = "about_dlg";
 
     // Act
-    let least = least_width(dialog);
+    let width = tier(dialog(id));
 
     // Assert
-    assert_eq!(least, LeastWidth::WideDialog);
+    assert_eq!(width, 440.0);
 }
 
 #[test]
-fn test_least_width_given_a_narrow_dialog_returns_the_dialog_role() {
+fn test_tier_given_a_default_dialog_returns_760() {
     // Arrange
-    let dialog = dialog("about_dlg");
+    let id = "settings_dlg";
 
     // Act
-    let least = least_width(dialog);
+    let width = tier(dialog(id));
 
     // Assert
-    assert_eq!(least, LeastWidth::Dialog);
+    assert_eq!(width, 760.0);
+}
+
+#[test]
+fn test_tier_given_a_wide_dialog_returns_980() {
+    // Arrange
+    let id = "rider_editor_dlg";
+
+    // Act
+    let width = tier(dialog(id));
+
+    // Assert
+    assert_eq!(width, 980.0);
+}
+
+#[test]
+fn test_tier_given_a_spec_outside_the_lists_returns_the_default_tier() {
+    // Arrange: a spec that names no tier.
+    let spec = DialogSpec {
+        id: "not_a_dialog",
+        title: "Not A Dialog",
+        default: Button::Ok,
+        cancel: Button::Cancel,
+        destructive: false,
+        first_field: None,
+        buttons: &[],
+    };
+
+    // Act
+    let width = tier(&spec);
+
+    // Assert
+    assert_eq!(width, 760.0);
+}
+
+/// Return the ids of the dialogs that name a number of tiers other than exactly one.
+///
+/// A new dialog that names none silently takes the default; one that names two is ambiguous.
+fn dialogs_off_a_tier() -> Vec<&'static str> {
+    crate::ui::dialogs::spec::DIALOGS
+        .iter()
+        .filter(|dialog| {
+            [
+                NARROW.contains(&dialog.id),
+                DEFAULT.contains(&dialog.id),
+                WIDE.contains(&dialog.id),
+            ]
+            .iter()
+            .filter(|named| **named)
+            .count()
+                != 1
+        })
+        .map(|dialog| dialog.id)
+        .collect()
+}
+
+#[test]
+fn test_tier_covers_every_dialog_exactly_once() {
+    // Act
+    let off = dialogs_off_a_tier();
+
+    // Assert: every dialog in the registry names exactly one tier.
+    assert_eq!(off.len(), 0, "dialogs with no tier or two: {off:?}");
 }
 
 #[test]
@@ -380,16 +444,99 @@ fn test_button_label_given_the_add_rider_ok_returns_save() {
     assert_eq!(label, "Save");
 }
 
+// ------------------------------------------------ the feature-unavailable dialog
+
+/// Return a fixture showing the feature-unavailable dialog with *message*, over its state.
+fn unavailable_fixture(message: &'static str) -> (Rc<RefCell<AppState>>, Fixture) {
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    state.borrow_mut().open_unavailable(message);
+    let shown = Rc::clone(&state);
+    let mut fixture = Fixture::new(move |ui| show(ui, &mut shown.borrow_mut()));
+    fixture.room(Vec2::new(900.0, 700.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(3);
+    (state, fixture)
+}
+
 #[test]
-fn test_least_width_given_the_settings_dialog_returns_the_wide_role() {
+fn test_button_label_given_the_unavailable_close_returns_ok() {
     // Arrange
-    let dialog = dialog("settings_dlg");
+    let state = AppState::blank();
 
     // Act
-    let least = least_width(dialog);
+    let label = button_label(&state, "feature_unavailable_dlg", Button::Close);
 
     // Assert
-    assert_eq!(least, LeastWidth::WideDialog);
+    assert_eq!(label, "OK");
+}
+
+#[test]
+fn test_feature_unavailable_given_a_reason_paints_it() {
+    // Arrange
+    let (_, fixture) = unavailable_fixture("Open a ride first");
+
+    // Act
+    let texts: Vec<&str> = fixture
+        .texts()
+        .iter()
+        .map(|run| run.text.as_str())
+        .collect();
+
+    // Assert
+    assert!(
+        texts.contains(&"Open a ride first"),
+        "the dialog names the reason: {texts:?}"
+    );
+}
+
+#[test]
+fn test_feature_unavailable_given_ok_closes_the_dialog() {
+    // Arrange
+    let (state, mut fixture) = unavailable_fixture("Open a ride first");
+    let ok = fixture.by_label("OK").expect("the OK button");
+
+    // Act
+    fixture.click(&ok);
+
+    // Assert
+    assert_eq!(state.borrow().dialogs.top().map(|dialog| dialog.id), None);
+}
+
+#[test]
+fn test_feature_unavailable_given_escape_closes_the_dialog() {
+    // Arrange
+    let (state, mut fixture) = unavailable_fixture("Open a ride first");
+
+    // Act
+    fixture.key(Key::Escape, Modifiers::NONE);
+
+    // Assert
+    assert_eq!(state.borrow().dialogs.top().map(|dialog| dialog.id), None);
+}
+
+#[test]
+fn test_tier_given_the_shortcuts_dialog_returns_760() {
+    // Arrange: the mockups draw Shortcuts, Settings and Publish at the default tier, though the
+    // old two-role map called all three wide.
+    let id = "shortcuts_dlg";
+
+    // Act
+    let width = tier(dialog(id));
+
+    // Assert
+    assert_eq!(width, 760.0);
+}
+
+#[test]
+fn test_tier_given_the_publish_dialog_returns_760() {
+    // Arrange
+    let id = "publish_wordpress_dlg";
+
+    // Act
+    let width = tier(dialog(id));
+
+    // Assert
+    assert_eq!(width, 760.0);
 }
 
 // ------------------------------------------------------------------ controls
@@ -628,7 +775,7 @@ fn test_message_body_given_a_ride_name_paints_it() {
     let mut fixture = Fixture::new(|ui| {
         message_body(
             ui,
-            Some("\"GORBA EPIC 2026\" is still running.".to_owned()),
+            Some("\"GORBA EPIC 2026\" is still running."),
             Some("GORBA EPIC 2026"),
         );
     });
@@ -907,4 +1054,179 @@ fn test_small_look_given_a_disabled_button_returns_the_disabled_ink() {
     // Assert
     assert_eq!(look.fill, env.tokens.color.state.disabled_fill);
     assert_eq!(look.ink, env.tokens.color.text.disabled);
+}
+
+// --------------------------------------------------------------------- the split
+
+/// The record pane's width in the split fixtures, in points.
+const SPLIT_RECORD_WIDTH: f32 = 200.0;
+
+/// Return the rect of the first painted run whose text is exactly *text*.
+fn text_rect(fixture: &Fixture, text: &str) -> Rect {
+    fixture
+        .texts()
+        .iter()
+        .find(|run| run.text == text)
+        .map(|run| run.rect)
+        .expect("the run shows")
+}
+
+/// Return a fixture showing one split with *rows* list lines beside one record line, then a marker.
+fn split_fixture(rows: usize, room: Vec2) -> Fixture {
+    let mut fixture = Fixture::new(move |ui| {
+        split(ui, SPLIT_RECORD_WIDTH, |list, record| {
+            for at in 0..rows {
+                list.label(format!("row {at}"));
+            }
+            record.label("record");
+        });
+        ui.push_id("after_split", |ui| {
+            ui.label("after");
+        });
+    });
+    fixture.room(room);
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(3);
+    fixture
+}
+
+#[test]
+fn test_split_puts_the_record_pane_right_of_the_list() {
+    // Arrange
+    let fixture = split_fixture(2, Vec2::new(600.0, 900.0));
+
+    // Act
+    let row = text_rect(&fixture, "row 0");
+    let record = text_rect(&fixture, "record");
+
+    // Assert
+    assert!(
+        record.min.x > row.max.x,
+        "the record sits right of the list: {record:?} {row:?}"
+    );
+}
+
+#[test]
+fn test_split_given_fewer_rows_is_shorter() {
+    // Arrange
+    let few = split_fixture(1, Vec2::new(600.0, 900.0));
+    let many = split_fixture(6, Vec2::new(600.0, 900.0));
+
+    // Act
+    let few_height = text_rect(&few, "after").min.y;
+    let many_height = text_rect(&many, "after").min.y;
+
+    // Assert: the row hugs its content instead of a fixed allocation.
+    assert!(
+        few_height < many_height,
+        "fewer rows leave a shorter split: {few_height} {many_height}"
+    );
+}
+
+#[test]
+fn test_split_given_a_room_narrower_than_the_record_keeps_it_in_view() {
+    // Arrange: 150 pt of room for a 200 pt record pane.
+    let fixture = split_fixture(1, Vec2::new(150.0, 900.0));
+
+    // Act
+    let record = text_rect(&fixture, "record");
+
+    // Assert: the pane takes the whole room rather than an inverted rect off the edge.
+    assert!(
+        record.min.x < 5.0,
+        "the record starts at the left edge: {record:?}"
+    );
+    assert!(
+        record.max.x <= 150.5,
+        "the record stays in the room: {record:?}"
+    );
+}
+
+// ------------------------------------------------------------ the mockup tiers
+
+/// The room the tier fixtures render in, large enough for the widest dialog.
+const TIER_ROOM: Vec2 = Vec2::new(1600.0, 1200.0);
+
+/// Return a fixture that opens frozen dialog *id* over a blank state in *room*.
+fn dialog_fixture(id: &'static str, room: Vec2) -> Fixture {
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    state
+        .borrow_mut()
+        .dialogs
+        .open(id, None)
+        .expect("the frozen dialog opens");
+    let shown = Rc::clone(&state);
+    let mut fixture = Fixture::new(move |ui| show(ui, &mut shown.borrow_mut()));
+    fixture.room(room);
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(3);
+    fixture
+}
+
+/// Return the width the fixture rendered dialog *id*'s frame at.
+fn rendered_dialog_width(fixture: &Fixture, id: &str) -> f32 {
+    fixture
+        .by_role(Role::DIALOG)
+        .first()
+        .map_or_else(|| panic!("{id} renders"), |target| target.rect.width())
+}
+
+#[rstest]
+#[case::ride_setup("ride_setup_dlg")]
+#[case::start_blocked("start_blocked_dlg")]
+#[case::exit_running("exit_running_dlg")]
+#[case::delete_ride("delete_ride_dlg")]
+#[case::resume("resume_dlg")]
+#[case::set_start("set_start_dlg")]
+#[case::about("about_dlg")]
+#[case::shortcuts("shortcuts_dlg")]
+#[case::rider_editor("rider_editor_dlg")]
+#[case::add_rider("add_rider_dlg")]
+#[case::csv_preview("csv_preview_dlg")]
+#[case::team_editor("team_editor_dlg")]
+#[case::add_team("add_team_dlg")]
+#[case::rider_issues("rider_issues_dlg")]
+#[case::edit_crossing("edit_crossing_dlg")]
+#[case::manual_deal("manual_deal_dlg")]
+#[case::dnf_confirm("dnf_confirm_dlg")]
+#[case::void_card_confirm("void_card_confirm_dlg")]
+#[case::ride_library("ride_library_dlg")]
+#[case::audit("audit_dlg")]
+#[case::settings("settings_dlg")]
+#[case::selftest("selftest_dlg")]
+#[case::crossing_detail("crossing_detail_dlg")]
+#[case::crossing_number("crossing_number_dlg")]
+#[case::results("results_dlg")]
+#[case::publish_wordpress("publish_wordpress_dlg")]
+#[case::publish_running("publish_running_dlg")]
+#[case::simulation("simulation_dlg")]
+#[case::sim_running("sim_running_dlg")]
+#[case::feature_unavailable("feature_unavailable_dlg")]
+fn test_show_given_a_frozen_dialog_renders_its_mockup_tier(#[case] id: &'static str) {
+    // Arrange
+    let fixture = dialog_fixture(id, TIER_ROOM);
+
+    // Act
+    let width = rendered_dialog_width(&fixture, id);
+
+    // Assert: the rendered dialog matches the mockup's tier within four points.
+    let expected = tier(dialog(id));
+    assert!(
+        (width - expected).abs() <= 4.0,
+        "{id} renders {width:.1} not {expected:.0}"
+    );
+}
+
+#[test]
+fn test_show_given_a_wide_dialog_in_a_small_room_fills_the_room_cap() {
+    // Arrange: at the app's documented 1100-point window a wide dialog still renders its tier,
+    // because the overlay's width cap is widened to hold it (the mockup's `min(980px, 100%)`).
+    let id = "rider_editor_dlg";
+    let fixture = dialog_fixture(id, Vec2::new(1100.0, 780.0));
+
+    // Act
+    let width = rendered_dialog_width(&fixture, id);
+
+    // Assert
+    assert!((width - 980.0).abs() <= 4.0, "renders {width:.1} not 980");
 }

@@ -7,8 +7,9 @@ table for the Rust port. The Rust table in `crates/rivercrossing-ui-egui/src/ui/
 this document is the reviewed snapshot, and `cargo nextest run -P unit` fails when the two drift.
 Rename a control or an action in only one place and the drift test names the first mismatch.
 
-**The count is 30 top-level windows.** The §15b file map enumerates them (`design/docs-md/spec.md:392`),
-and `design/README-python.md:30` and `:38` declare the count authoritative at W15. The registry holds
+**The count is 31 top-level windows.** The §15b file map (`design/docs-md/spec.md:392`, and the
+count `design/README-python.md:30`/`:38` declare authoritative at W15) enumerates the Python app's 30;
+the Rust port adds `feature_unavailable_dlg`, the notice a muted left-rail button raises. The registry holds
 **52 actions**: the 45 §15 rows with the one View row expanded into its 8 items, which is 49 `mi_*`
 items plus the 3 stock ids `wxID_PREFERENCES`, `wxID_EXIT` and `wxID_ABOUT`. The `README-python.md` prose
 count of 43 `mi_*` items is a stale Python figure; the registry is authoritative.
@@ -16,7 +17,7 @@ count of 43 `mi_*` items is a stale Python figure; the registry is authoritative
 **Screenshot caveat.** `design/screenshots/windows/` holds the 23 JPGs of the EPIC-1 screenshot set.
 Five of them show retired windows (`stop_confirm_dlg.jpg`, `finish_confirm_dlg.jpg`,
 `continue_or_new_dlg.jpg`, `reassign_dlg.jpg`, `entry_detail_dlg.jpg`). `results_frame.jpg` is the stale
-screenshot of `results_dlg`, kept for layout only. Twelve current windows have no screenshot at all.
+screenshot of `results_dlg`, kept for layout only. Thirteen current windows have no screenshot at all.
 The screenshots are HTML approximations, never the native chrome.
 
 **Nine retired windows** are named here and excluded from the count: `stop_confirm_dlg`, `no_ride_dlg`,
@@ -26,10 +27,10 @@ The screenshots are HTML approximations, never the native chrome.
 **`results_frame.jpg` maps to `results_dlg`.** The batch renamed the modeless `wxFrame` to the modal
 `wxDialog` and kept the old image as a layout reference only.
 
-**The twelve windows with no screenshot:** `add_rider_dlg`, `team_editor_dlg`, `add_team_dlg`,
+**The thirteen windows with no screenshot:** `add_rider_dlg`, `team_editor_dlg`, `add_team_dlg`,
 `rider_issues_dlg`, `start_blocked_dlg`, `void_card_confirm_dlg`, `crossing_detail_dlg`,
-`crossing_number_dlg`, `simulation_dlg`, `sim_running_dlg`, `publish_wordpress_dlg` and
-`publish_running_dlg`.
+`crossing_number_dlg`, `simulation_dlg`, `sim_running_dlg`, `publish_wordpress_dlg`,
+`publish_running_dlg` and `feature_unavailable_dlg`.
 
 **Naming rules** (§15b):
 
@@ -952,6 +953,9 @@ The block below is generated from the Rust registry. `src/ui/action/drift.rs` pa
       "finish_first_btn",
       "message_lbl"
     ],
+    "feature_unavailable_dlg": [
+      "message_lbl"
+    ],
     "main_frame": [
       "main_menubar",
       "ride_status_panel",
@@ -1174,6 +1178,7 @@ The block below is generated from the Rust registry. `src/ui/action/drift.rs` pa
 | `sim_running_dlg` | `sim_status_lbl`, `progress_gauge`, `cancel_btn` | no screenshot |
 | `publish_wordpress_dlg` | `wp_kind_choice`, `wp_url_input`, `wp_username_input`, `wp_password_input`, `wp_title_input`, `wp_slug_input`, `wp_parent_input`, `wp_status_choice` | no screenshot |
 | `publish_running_dlg` | `publish_status_lbl`, `progress_gauge`, `cancel_btn` | no screenshot |
+| `feature_unavailable_dlg` | `message_lbl` | no screenshot |
 
 ## 4. The §15 menu map
 
@@ -1221,7 +1226,7 @@ Copied verbatim from `design/docs-md/spec.md:328-372`: all 45 rows with their "E
 | **Results ▸ Full field** | Checkable publish option — the full field in the exports; `AppSettings.publish_full_field` (on by default) | — | always |
 | **Results ▸ All cards drawn** | Checkable publish option — every drawn card in the exports; `AppSettings.publish_all_cards` (on by default) | — | always |
 | **Results ▸ Show DNS Riders** | Checkable — show/hide the DNS (0-lap) rows on a finished ride's results, listed at the bottom of their section with a blank Place and Laps "DNS"; `AppSettings.show_dns_riders` (on by default, no effect while the ride is live) | — | always |
-| **View ▸ Display · Density · Text size** | Direct commands — the two time-column check items (Show Total Times / Show Lap Time on Crossings Panel, each mirroring its own Settings checkbox), then after a separator the two density presets (Compact / Comfortable) and the four text sizes (Tiny / Small / Medium / Large), each a radio marking the stored setting; the Settings window's combined Theme picker is the single theme surface (W13 removed the View-menu theme trio and the Settings text-zoom choice — the duplicate surfaces testing notes #14/#12 removed; R-37's time columns keep both surfaces; the Rust port, 2026-11-27, replaced the three Mode radios with the one picker) | 1a · 3a | always |
+| **View ▸ Display · Density · Text size** | Direct commands — the two time-column check items (Show Total Times / Show Lap Time on Crossings Panel, each mirroring its own Settings checkbox), then two separator-led blocks: after the first separator the two density presets (Compact / Comfortable), and after a second separator the four text sizes (Tiny / Small / Medium / Large), each a radio marking the stored setting (**Rust port amendment (2026-11-29):** the port draws a rule before each of the two blocks — one before the density presets and one before the text sizes, so the single separator before the combined block becomes two, and no other View rule is added); the Settings window's combined Theme picker is the single theme surface (W13 removed the View-menu theme trio and the Settings text-zoom choice — the duplicate surfaces testing notes #14/#12 removed; R-37's time columns keep both surfaces; the Rust port, 2026-11-27, replaced the three Mode radios with the one picker) | 1a · 3a | always |
 | **Help ▸ User Guide** | Opens bundled docs/user-guide.html in browser — 11 chapters + 2 appendices, section anchors deep-linked from dialog Help buttons; screenshots regenerated by the functional-test harness each release | 6a | always |
 | **Help ▸ Keyboard Shortcuts** | Shortcuts dialog | 3f | always |
 | **Help ▸ Run Evaluator Self-test** | Self-test result dialog (§12) | 3f | always |
@@ -1252,7 +1257,7 @@ Crossing Detail route.
   (`commands`); it quits the app without a §15 row of its own.
 - **`ui.inspect` and `ui.set` take `{field, window?}`.** `window` defaults to the top dialog. The
   `fields` array lists the 67 settable controls with their kind: `text`, `choice`, `check` or `spin`.
-- **`ui.dialog.*` addresses the top dialog by its window id**, one of the 30 keys of the `windows` map.
+- **`ui.dialog.*` addresses the top dialog by its window id**, one of the 31 keys of the `windows` map.
 - **Targets are typed.** `{"kind": "window"}` opens a frozen window, `{"kind": "command"}` runs a
   command, `{"kind": "check"}` toggles a check, `{"kind": "density"}` and `{"kind": "text_size"}`
   store their preset spelling and `{"kind": "native"}` raises a native dialog and names the command

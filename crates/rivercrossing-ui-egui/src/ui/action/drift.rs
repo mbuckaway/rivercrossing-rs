@@ -20,7 +20,7 @@ const FENCE_END: &str = "```";
 
 /// Build the reviewed machine block from the frozen registry.
 ///
-/// The block holds the 30-window control map, the 53 actions in table order, the automation-only
+/// The block holds the 31-window control map, the 52 actions in table order, the automation-only
 /// command ids and the derived settable fields.
 #[must_use]
 pub(crate) fn registry_block() -> Value {

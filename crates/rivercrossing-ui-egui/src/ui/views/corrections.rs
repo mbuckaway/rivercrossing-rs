@@ -4,11 +4,16 @@
 
 use craft::egui::Ui;
 use craft::theme::Variant;
+use craft::theme::variant::Tone;
 use craft::ui::buttons::Button;
-use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
+use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Sizing};
+use craft::ui::layout_components::{Row, Stack};
 use craft::ui::text::TextField;
 
-use super::dialogs::{field_caption, iso_date_field, stack_text_field_filled, value};
+use super::dialogs::{
+    field_caption, iso_date_field_filled, notice, stack_narrow_field, stack_text_field_filled,
+    value,
+};
 use crate::ui::state::AppState;
 
 #[cfg(test)]
@@ -87,39 +92,61 @@ pub(crate) fn void_card(ui: &mut Ui, state: &mut AppState) {
 
 /// Show the plate prompt.
 pub(crate) fn crossing_number(ui: &mut Ui, state: &mut AppState) {
-    stack_text_field_filled(ui, state, "number_input", "Plate");
+    stack_narrow_field(ui, state, "number_input", "Plate");
 }
 
 /// Show the set-start form.
 pub(crate) fn set_start(ui: &mut Ui, state: &mut AppState) {
-    iso_date_field(ui, state, "start_date_picker", "Start date");
+    iso_date_field_filled(ui, state, "start_date_picker", "Start date");
     stack_text_field_filled(ui, state, "start_time_picker", "Start time (H:MM:SS)");
 }
 
-/// Show the Crossing Detail's nine read-only values.
+/// Show the Crossing Detail's eight read-only values in the design's two equal columns, then the held
+/// card's status as a notice (`design/mockups/index.html`, `#s-crossing-detail`).
 pub(crate) fn detail(ui: &mut Ui, state: &mut AppState) {
     let Some(detail) = state.crossing_detail.clone() else {
         return;
     };
-    let cells = [
-        ("crossing_rider_lbl", "Rider", &detail.model.rider),
-        ("crossing_team_lbl", "Team", &detail.model.team),
-        ("crossing_plate_lbl", "Plate", &detail.model.plate),
-        ("crossing_lap_lbl", "Lap", &detail.model.lap),
-        ("crossing_time_lbl", "Time", &detail.model.time),
-        ("crossing_lap_time_lbl", "Lap time", &detail.model.lap_time),
-        ("crossing_total_lbl", "Total", &detail.model.total),
-        ("crossing_card_lbl", "Card", &detail.model.card),
-        ("crossing_held_lbl", "Status", &detail.model.held),
-    ];
-    for chunk in cells.chunks(2) {
-        // The design's `.grid2`: two equal columns, so every value starts on its column's edge
-        // however wide its neighbour is.
-        ui.columns(2, |columns| {
-            for (column, cell) in columns.iter_mut().zip(chunk) {
-                let (id, caption, text) = *cell;
-                value(column, id, caption, text.clone());
-            }
+    let model = &detail.model;
+    // The grid sizes to its content; the row then fills the dialog body and its two cells the row, so
+    // the columns never ask for the whole dialog room (`design/mockups/index.html`, `.grid2`).
+    let _ = Stack::new()
+        .id_salt("crossing_detail_grid")
+        .fill_width()
+        .show(ui, |ui, _| {
+            let _ = Row::new()
+                .id_salt("crossing_detail_columns")
+                .fill_width()
+                .show(ui, |ui, _| {
+                    detail_column(
+                        ui,
+                        [
+                            ("crossing_rider_lbl", "Rider", model.rider.as_str()),
+                            ("crossing_plate_lbl", "Plate", model.plate.as_str()),
+                            ("crossing_time_lbl", "Time", model.time.as_str()),
+                            ("crossing_total_lbl", "Total", model.total.as_str()),
+                        ],
+                    );
+                    detail_column(
+                        ui,
+                        [
+                            ("crossing_team_lbl", "Team", model.team.as_str()),
+                            ("crossing_lap_lbl", "Lap", model.lap.as_str()),
+                            ("crossing_lap_time_lbl", "Lap time", model.lap_time.as_str()),
+                            ("crossing_card_lbl", "Card", model.card.as_str()),
+                        ],
+                    );
+                });
         });
-    }
+    let held = format!("Held card: {}", model.held);
+    notice(ui, "crossing_held_lbl", Tone::Info, held);
+}
+
+/// Show four label-and-value pairs stacked in one cell of the detail's two-column grid.
+fn detail_column(ui: &mut Ui, cells: [(&'static str, &'static str, &str); 4]) {
+    let _ = Stack::new().fill_width().show(ui, |ui, _| {
+        for (id, caption, text) in cells {
+            value(ui, id, caption, text);
+        }
+    });
 }

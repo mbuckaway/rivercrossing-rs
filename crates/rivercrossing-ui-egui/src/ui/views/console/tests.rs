@@ -18,7 +18,8 @@ use rivercrossing_roster::roster::Roster;
 use rstest::rstest;
 
 use super::{
-    MIXED_RIDES_ONLY, NEEDS_RIDE, NO_AUDIT_ROWS, NOT_AVAILABLE_NOW, header, rail_entry, rail_hint,
+    FEED_TABLE, MIXED_RIDES_ONLY, NEEDS_RIDE, NO_AUDIT_ROWS, NOT_AVAILABLE_NOW, docks,
+    feed_columns, header, rail, rail_activate, rail_entry, rail_hint,
 };
 use crate::ui::action::enable::{GateState, RidePhase};
 use crate::ui::action::id::{
@@ -241,6 +242,149 @@ fn test_rail_entry_hover_leaves_a_muted_entry_unfilled() {
     assert_eq!(filled_cells(&shapes, fill), Vec::<Rect>::new());
 }
 
+// ------------------------------------------------------------- the rail's click
+
+/// What a click on a rail entry should do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RailClick {
+    /// The entry runs its action, which opens the named window.
+    Window(&'static str),
+    /// The entry cannot run, so it opens the dialog that names the reason.
+    Unavailable(&'static str),
+}
+
+/// Return the blank state over a draft ride in *mode* with *`audit_rows`* audit rows.
+fn state_with_ride(mode: EntryMode, audit_rows: usize) -> AppState {
+    let mut state = AppState::blank();
+    let mut ride = fixture_ride();
+    ride.config.entry_mode = mode;
+    state.ride = Some(ride);
+    state.audit_row_count = audit_rows;
+    state
+}
+
+/// Return a fixture showing the console's rail over *state*.
+fn rail_fixture(state: &Rc<RefCell<AppState>>) -> Fixture {
+    let shown = Rc::clone(state);
+    let mut fixture = Fixture::new(move |ui| rail(ui, &mut shown.borrow_mut()));
+    fixture.room(Vec2::new(240.0, 480.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(1);
+    fixture
+}
+
+#[rstest]
+#[case::library("Library", RailClick::Window("ride_library_dlg"))]
+#[case::riders("Riders", RailClick::Unavailable(NEEDS_RIDE))]
+#[case::teams("Teams", RailClick::Unavailable(NEEDS_RIDE))]
+#[case::issues("Issues", RailClick::Unavailable(NEEDS_RIDE))]
+#[case::standings("Standings", RailClick::Window("results_dlg"))]
+#[case::audit("Audit", RailClick::Unavailable(NEEDS_RIDE))]
+#[case::settings("Settings", RailClick::Window("settings_dlg"))]
+fn test_rail_click_with_no_ride_opens_the_window_or_names_the_reason(
+    #[case] label: &'static str,
+    #[case] expected: RailClick,
+) {
+    // Arrange: the launch state, where the ride and the audit rows are missing.
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    let mut fixture = rail_fixture(&state);
+    let entry = fixture.by_label(label).expect("the rail entry");
+
+    // Act
+    fixture.click(&entry);
+
+    // Assert: the click reaches its action or its reason.
+    let shown = state.borrow();
+    match expected {
+        RailClick::Window(id) => {
+            assert_eq!(shown.dialogs.top().map(|dialog| dialog.id), Some(id));
+            assert_eq!(shown.unavailable_message, None);
+        }
+        RailClick::Unavailable(reason) => {
+            assert_eq!(
+                shown.dialogs.top().map(|dialog| dialog.id),
+                Some("feature_unavailable_dlg")
+            );
+            assert_eq!(shown.unavailable_message.as_deref(), Some(reason));
+        }
+    }
+}
+
+#[test]
+fn test_rail_click_on_teams_on_a_solo_ride_names_mixed_rides_only() {
+    // Arrange: a draft solo ride with an audit row, so only Teams is muted.
+    let state = Rc::new(RefCell::new(state_with_ride(EntryMode::Solo, 1)));
+    let mut fixture = rail_fixture(&state);
+    let entry = fixture.by_label("Teams").expect("the Teams entry");
+
+    // Act
+    fixture.click(&entry);
+
+    // Assert
+    let shown = state.borrow();
+    assert_eq!(shown.unavailable_message.as_deref(), Some(MIXED_RIDES_ONLY));
+    assert_eq!(
+        shown.dialogs.top().map(|dialog| dialog.id),
+        Some("feature_unavailable_dlg")
+    );
+}
+
+#[test]
+fn test_rail_click_on_audit_with_no_audit_rows_names_the_missing_rows() {
+    // Arrange: a draft mixed ride that holds no audit row.
+    let state = Rc::new(RefCell::new(state_with_ride(EntryMode::Mixed, 0)));
+    let mut fixture = rail_fixture(&state);
+    let entry = fixture.by_label("Audit").expect("the Audit entry");
+
+    // Act
+    fixture.click(&entry);
+
+    // Assert
+    let shown = state.borrow();
+    assert_eq!(shown.unavailable_message.as_deref(), Some(NO_AUDIT_ROWS));
+    assert_eq!(
+        shown.dialogs.top().map(|dialog| dialog.id),
+        Some("feature_unavailable_dlg")
+    );
+}
+
+#[test]
+fn test_rail_activate_given_a_muted_entry_without_a_hint_names_not_available_now() {
+    // Arrange
+    let mut state = AppState::blank();
+
+    // Act: an entry that the rail mutes for a reason no sentence explains.
+    rail_activate(&mut state, MI_RIDER_EDITOR, false, None);
+
+    // Assert
+    assert_eq!(
+        state.unavailable_message.as_deref(),
+        Some(NOT_AVAILABLE_NOW)
+    );
+    assert_eq!(
+        state.dialogs.top().map(|dialog| dialog.id),
+        Some("feature_unavailable_dlg")
+    );
+}
+
+#[test]
+fn test_rail_entry_given_a_muted_entry_reports_enabled_with_its_gate_description() {
+    // Arrange: a muted entry that still carries its reason.
+    let mut fixture = Fixture::new(|ui| {
+        let _ = rail_entry(ui, "Riders", "grid", false, Some(NEEDS_RIDE));
+    });
+    fixture.room(Vec2::new(200.0, 100.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(1);
+
+    // Act
+    let target = fixture.by_label("Riders").expect("the muted rail entry");
+
+    // Assert: the cell now acts, so it is not disabled, and it still explains its gate.
+    assert!(!fixture.tree().is_disabled_key(target.node));
+    assert_eq!(fixture.tree().description_of(target.node), Some(NEEDS_RIDE));
+}
+
 // ------------------------------------------------------------------ the ride header
 
 /// Return a loaded ride carrying the mockup's identity.
@@ -398,4 +542,171 @@ fn test_status_bar_given_the_open_action_queues_the_file() {
     // Assert
     let queued = state.borrow().open_export.clone();
     assert_eq!(queued, Some(path));
+}
+
+// ------------------------------------------------------------- the feed columns
+
+#[rstest]
+#[case::both_off(false, false, vec!["time", "plate", "name", "team", "card", "lap"])]
+#[case::lap_time_on(true, false, vec!["time", "plate", "name", "team", "card", "lap", "lap_time"])]
+#[case::total_on(false, true, vec!["time", "plate", "name", "team", "card", "lap", "total"])]
+#[case::both_on(
+    true,
+    true,
+    vec!["time", "plate", "name", "team", "card", "lap", "lap_time", "total"]
+)]
+fn test_feed_columns_given_the_time_settings_show_the_expected_keys(
+    #[case] show_lap_time: bool,
+    #[case] show_total: bool,
+    #[case] expected: Vec<&'static str>,
+) {
+    // Act
+    let columns = feed_columns(show_lap_time, show_total);
+    let keys: Vec<&str> = columns
+        .iter()
+        .filter_map(|column| column.key.as_str())
+        .collect();
+
+    // Assert
+    assert_eq!(keys, expected);
+}
+
+#[test]
+fn test_feed_columns_given_both_settings_keep_the_design_widths_weights_and_numbers() {
+    // Act
+    let columns = feed_columns(true, true);
+    let defaults: Vec<f32> = columns.iter().map(|column| column.default).collect();
+    let weights: Vec<f32> = columns.iter().map(|column| column.weight).collect();
+    let numeric: Vec<bool> = columns.iter().map(|column| column.numeric).collect();
+
+    // Assert
+    assert_eq!(
+        defaults,
+        vec![80.0, 50.0, 150.0, 130.0, 60.0, 50.0, 80.0, 80.0]
+    );
+    assert_eq!(weights, vec![0.0, 0.0, 2.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(
+        numeric,
+        vec![true, true, false, false, false, true, true, true]
+    );
+}
+
+// -------------------------------------------------------------- the splitter line
+
+/// Return the vertical line segments *x* runs down, with their width and colour.
+fn vertical_lines(shapes: &[Shape], x: f32) -> Vec<(f32, Color32)> {
+    shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::LineSegment { points, stroke } => {
+                ((points[0].x - x).abs() < 0.5).then_some((stroke.width, stroke.color))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Return a fixture showing the console's two docks, with the splitter's hover and border colours.
+fn docks_fixture(state: &Rc<RefCell<AppState>>) -> (Fixture, Color32, Color32) {
+    let shown = Rc::clone(state);
+    let hover = Rc::new(Cell::new(Color32::TRANSPARENT));
+    let border = Rc::new(Cell::new(Color32::TRANSPARENT));
+    let (hover_seen, border_seen) = (Rc::clone(&hover), Rc::clone(&border));
+    let mut fixture = Fixture::new(move |ui| {
+        hover_seen.set(Color32::from(Srgba::from(
+            Env::of(ui).tokens.color.state.hover,
+        )));
+        border_seen.set(Color32::from(Srgba::from(
+            Env::of(ui).tokens.color.line.border,
+        )));
+        docks(ui, &mut shown.borrow_mut());
+    });
+    fixture.room(Vec2::new(1500.0, 600.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(2);
+    (fixture, hover.get(), border.get())
+}
+
+#[test]
+fn test_main_splitter_at_rest_paints_a_one_point_border_line() {
+    // Arrange
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    let (mut fixture, _, border) = docks_fixture(&state);
+    let handle = fixture
+        .by_label("Main splitter")
+        .expect("the main splitter");
+
+    // Act
+    let shapes = fixture.frame_shapes_with(Vec::new());
+
+    // Assert: one hairline in the border colour.
+    let lines = vertical_lines(&shapes, handle.center().x);
+    let widths: Vec<u32> = lines.iter().map(|(width, _)| width.to_bits()).collect();
+    assert_eq!(widths, vec![1.0_f32.to_bits()]);
+    assert_eq!(lines.first().map(|(_, colour)| *colour), Some(border));
+}
+
+#[test]
+fn test_main_splitter_hover_paints_a_two_point_hover_line() {
+    // Arrange
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    let (mut fixture, hover, _) = docks_fixture(&state);
+    let handle = fixture
+        .by_label("Main splitter")
+        .expect("the main splitter");
+
+    // Act: the pointer rests on the handle.
+    let shapes = fixture.frame_shapes_with(vec![Event::PointerMoved(handle.center())]);
+
+    // Assert: the line thickens into the hover colour.
+    let lines = vertical_lines(&shapes, handle.center().x);
+    let widths: Vec<u32> = lines.iter().map(|(width, _)| width.to_bits()).collect();
+    assert_eq!(widths, vec![2.0_f32.to_bits()]);
+    assert_eq!(lines.first().map(|(_, colour)| *colour), Some(hover));
+}
+
+#[test]
+fn test_main_splitter_drag_moves_the_sash_and_saves_it() {
+    // Arrange: a state whose settings are written inside a fresh temporary directory.
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let path = directory.path().join("settings.json");
+    let mut app = AppState::blank();
+    app.settings_path = path.clone();
+    let state = Rc::new(RefCell::new(app));
+    let (mut fixture, _, _) = docks_fixture(&state);
+    let handle = fixture
+        .by_label("Main splitter")
+        .expect("the main splitter");
+
+    // Act: the pointer drags the handle 80 points right and releases.
+    fixture.drag(&handle, Vec2::new(80.0, 0.0));
+
+    // Assert: the sash moved and the release saved it.
+    assert_eq!(state.borrow().dock_sash.to_bits(), 930.0_f32.to_bits());
+    assert_eq!(state.borrow().settings.splitter_sash, Some(930));
+    let (stored, warnings) = rivercrossing_store::load_settings(&path);
+    assert_eq!(stored.splitter_sash, Some(930));
+    assert_eq!(warnings.len(), 0);
+}
+
+#[test]
+fn test_feed_resize_event_stores_a_clamped_width() {
+    // Arrange
+    let mut state = AppState::blank();
+    let key = feed_columns(false, false)
+        .into_iter()
+        .next()
+        .expect("the time column")
+        .key;
+
+    // Act
+    state.resized(FEED_TABLE, key.clone(), 20.0, 44.0);
+
+    // Assert
+    let stored = state
+        .column_widths
+        .get(FEED_TABLE)
+        .and_then(|widths| widths.get(&key))
+        .copied();
+    assert_eq!(stored, Some(44.0));
 }

@@ -152,6 +152,7 @@ impl Control {
             "ui.command" => command_reply(state, &request.params, &mut self.close),
             "ui.inspect" => Reply::from_result(actions::inspect(state, &request.params)),
             "ui.set" => Reply::from_result(actions::set(state, &request.params)),
+            "ui.review" => Reply::from_result(actions::review(state, &request.params)),
             "ui.screenshot" => self.screenshot_reply(&request.params),
             "ui.resize" => resize(&request.params, ctx),
             "ui.click" => click(&request.params, &host, ctx),

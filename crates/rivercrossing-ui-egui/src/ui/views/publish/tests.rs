@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use craft::egui::Vec2;
 use craft::ui::fonts::{I18nScripts, UiFonts};
+use craft::ui::runtime::access::Role;
 use craft::ui::testing::Fixture;
 
 use super::{HELP, form_body};
@@ -85,5 +86,38 @@ fn test_publish_form_drops_the_long_captions() {
             .iter()
             .all(|run| run.text != "Parent page id"),
         "the mockup drops the Parent page id caption"
+    );
+}
+
+#[test]
+fn test_publish_form_draws_no_section_heading() {
+    // Arrange
+    let state = Rc::new(RefCell::new(AppState::blank()));
+
+    // Act
+    let fixture = publish_fixture(&state);
+    let headings: Vec<&str> = fixture
+        .by_role(Role::HEADING)
+        .into_iter()
+        .filter_map(|target| fixture.tree().name_of(target.node))
+        .collect();
+
+    // Assert: the mockup's "Site" and "Page" are quiet captions, not ruled section headings.
+    assert!(
+        headings.is_empty(),
+        "the publish form draws no section heading: {headings:?}"
+    );
+    let shown: Vec<&str> = fixture
+        .texts()
+        .iter()
+        .map(|run| run.text.as_str())
+        .collect();
+    assert!(
+        shown.contains(&"Site"),
+        "the Site caption still paints: {shown:?}"
+    );
+    assert!(
+        shown.contains(&"Page"),
+        "the Page caption still paints: {shown:?}"
     );
 }

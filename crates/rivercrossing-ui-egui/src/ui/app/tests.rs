@@ -8,10 +8,11 @@ use std::time::{Duration, Instant};
 
 use craft::dialogs::{Answer, FileDialog, Request};
 use craft::egui::{
-    Context, Event, Key as EguiKey, Modifiers, RawInput, Theme, ThemePreference, Vec2,
-    ViewportCommand, ViewportId,
+    Context, Event, Key as EguiKey, Modifiers, RawInput, Theme, ThemePreference, UserAttentionType,
+    Vec2, ViewportCommand, ViewportId, ViewportInfo,
 };
 use craft::host::target::Os;
+use craft::ipc::server::Activate;
 use craft::theme::{ContrastChoice, ModeChoice, Size, TextSize};
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::runtime::access::Role;
@@ -30,13 +31,14 @@ use rivercrossing_store::Store;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::{AppPaths, RIDE_UPDATED, RiverCrossingApp};
+use super::{AppPaths, RIDE_UPDATED, RiverCrossingApp, wants_gate};
 use crate::ui::action::effect::{DispatchError, Effect};
 use crate::ui::action::enable::{RidePhase, enabled};
 use crate::ui::action::id::{
-    MI_AUDIT_TRAIL, MI_BACKUP_NOW, MI_DENSITY_COMFORTABLE, MI_DENSITY_COMPACT, MI_NEW_RIDE,
-    MI_OPEN_LIBRARY, MI_RIDER_EDITOR, MI_SHORTCUTS, MI_START_RIDE, MI_TEXT_SIZE_LARGE,
-    MI_TIME_BOARD, MI_UNDO_CROSSING, WX_ID_ABOUT,
+    MI_AUDIT_TRAIL, MI_BACKUP_NOW, MI_DENSITY_COMFORTABLE, MI_DENSITY_COMPACT, MI_LAPS_BOARD,
+    MI_NEW_RIDE, MI_OPEN_LIBRARY, MI_RIDER_EDITOR, MI_SHORTCUTS, MI_SHOW_TIMES,
+    MI_SHOW_TOTAL_TIMES, MI_START_RIDE, MI_TEXT_SIZE_LARGE, MI_TEXT_SIZE_MEDIUM,
+    MI_TEXT_SIZE_SMALL, MI_TEXT_SIZE_TINY, MI_TIME_BOARD, MI_UNDO_CROSSING, WX_ID_ABOUT,
 };
 use crate::ui::action::spec::{ACTIONS, CommandId, NativeDialog, Target as SpecTarget};
 use crate::ui::help::{MockBrowserLauncher, USER_GUIDE, USER_GUIDE_FILE};
@@ -44,6 +46,7 @@ use crate::ui::presenters::console::{
     PLATE_LABEL, RECORD_LABEL, RIDE_STARTED, START_RIDE_LABEL, STOP_RIDE_LABEL,
 };
 use crate::ui::presenters::settings_form;
+use crate::ui::single_instance::FocusSignal;
 use crate::ui::state::{
     AppState, ConsoleTab, ExportPresence, FILE_PICKER_UNAVAILABLE, LoadedRide, NativeTask,
     PendingNative,
@@ -292,6 +295,175 @@ fn app_logic_minimizes_the_window_once() {
             .is_some_and(|commands| commands.contains(&ViewportCommand::Minimized(true))),
         "the minimize request is sent once"
     );
+}
+
+#[test]
+fn test_app_logic_focus_signal_unminimizes_on_the_signal_pass() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+    let focus = Arc::new(FocusSignal::new());
+    app.borrow_mut().focus = Some(Arc::clone(&focus));
+    app.borrow_mut().wayland = false;
+    let _ = focus.activate(None, None, None);
+    let ctx = Context::default();
+
+    // Act
+    let output = ctx.run_logic(&RawInput::default(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Assert
+    let commands = output
+        .viewport_commands
+        .get(&ViewportId::ROOT)
+        .expect("the raise restored the window");
+    assert!(commands.contains(&ViewportCommand::Minimized(false)));
+    assert!(
+        !commands.contains(&ViewportCommand::Focus),
+        "focus waits for the pass after the restore"
+    );
+}
+
+#[test]
+fn test_app_logic_focus_signal_focuses_on_the_later_pass() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+    let focus = Arc::new(FocusSignal::new());
+    app.borrow_mut().focus = Some(Arc::clone(&focus));
+    app.borrow_mut().wayland = false;
+    let _ = focus.activate(None, None, None);
+    let ctx = Context::default();
+    let _first = ctx.run_logic(&RawInput::default(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Act
+    let output = ctx.run_logic(&RawInput::default(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Assert
+    let commands = output
+        .viewport_commands
+        .get(&ViewportId::ROOT)
+        .expect("the raise focused the window");
+    assert!(commands.contains(&ViewportCommand::Focus));
+    assert!(!commands.contains(&ViewportCommand::Minimized(false)));
+}
+
+#[test]
+fn test_app_logic_focus_signal_on_wayland_requests_attention_on_the_later_pass() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+    let focus = Arc::new(FocusSignal::new());
+    app.borrow_mut().focus = Some(Arc::clone(&focus));
+    app.borrow_mut().wayland = true;
+    let _ = focus.activate(None, None, None);
+    let ctx = Context::default();
+    let _first = ctx.run_logic(&RawInput::default(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Act
+    let output = ctx.run_logic(&RawInput::default(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Assert
+    let commands = output
+        .viewport_commands
+        .get(&ViewportId::ROOT)
+        .expect("the raise asked for attention");
+    assert!(commands.contains(&ViewportCommand::RequestUserAttention(
+        UserAttentionType::Informational
+    )));
+    assert!(!commands.contains(&ViewportCommand::Focus));
+}
+
+#[test]
+fn test_app_logic_without_a_focus_signal_sends_no_raise() {
+    // Arrange: a quit deadline in the past makes this pass send an unrelated Close.
+    let (app, _directory) = headless_app(Some(Duration::ZERO));
+    let ctx = Context::default();
+
+    // Act
+    let output = ctx.run_logic(&RawInput::default(), |ctx| app.borrow_mut().logic(ctx));
+    let commands = output
+        .viewport_commands
+        .get(&ViewportId::ROOT)
+        .expect("the quit deadline sends its Close this pass");
+
+    // Assert: the unrelated Close rides the pass, and no raise command does.
+    assert!(
+        commands.contains(&ViewportCommand::Close),
+        "the quit deadline closes this pass"
+    );
+    assert!(
+        !commands.contains(&ViewportCommand::Focus),
+        "no focus signal means no focus command"
+    );
+    assert!(
+        !commands.contains(&ViewportCommand::Minimized(false)),
+        "no focus signal means no restore command"
+    );
+}
+
+/// Return a raw input that reports the root viewport minimized.
+fn minimized_input() -> RawInput {
+    let mut input = RawInput::default();
+    input.viewports.insert(
+        ViewportId::ROOT,
+        ViewportInfo {
+            minimized: Some(true),
+            ..ViewportInfo::default()
+        },
+    );
+    input
+}
+
+#[test]
+fn test_app_logic_keeps_the_raise_armed_while_the_viewport_reports_minimized() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+    let focus = Arc::new(FocusSignal::new());
+    app.borrow_mut().focus = Some(Arc::clone(&focus));
+    app.borrow_mut().wayland = false;
+    let _ = focus.activate(None, None, None);
+    let ctx = Context::default();
+    let _signal_pass = ctx.run_logic(&RawInput::default(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Act: the focus pass runs while the viewport still reports minimized.
+    let _minimized_pass = ctx.run_logic(&minimized_input(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Assert
+    assert!(app.borrow().raise_next, "the raise stays armed");
+}
+
+#[test]
+fn test_app_logic_stops_rearming_the_raise_after_two_extra_passes() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+    let focus = Arc::new(FocusSignal::new());
+    app.borrow_mut().focus = Some(Arc::clone(&focus));
+    app.borrow_mut().wayland = false;
+    let _ = focus.activate(None, None, None);
+    let ctx = Context::default();
+    let _signal_pass = ctx.run_logic(&RawInput::default(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Act: three minimized passes exhaust the two-pass retry budget.
+    let _first = ctx.run_logic(&minimized_input(), |ctx| app.borrow_mut().logic(ctx));
+    let _second = ctx.run_logic(&minimized_input(), |ctx| app.borrow_mut().logic(ctx));
+    let _third = ctx.run_logic(&minimized_input(), |ctx| app.borrow_mut().logic(ctx));
+
+    // Assert
+    assert!(!app.borrow().raise_next, "the retry budget is spent");
+}
+
+#[rstest]
+#[case::operator_launch(false, false, true)]
+#[case::automation_launch(true, false, false)]
+#[case::smoke_launch(false, true, false)]
+#[case::automation_smoke_launch(true, true, false)]
+fn test_wants_gate_given_a_launch_reports_the_claim(
+    #[case] control: bool,
+    #[case] quit_after: bool,
+    #[case] expected: bool,
+) {
+    // Act
+    let gated = wants_gate(control, quit_after);
+
+    // Assert
+    assert_eq!(gated, expected);
 }
 
 #[test]
@@ -555,6 +727,82 @@ fn test_the_menu_shows_the_saved_checks_and_size_axes() {
     assert_eq!(
         row(MI_TEXT_SIZE_LARGE).and_then(|row| row.radio),
         Some(true)
+    );
+}
+
+/// Return whether a separator stands above the menu row that runs *id*.
+fn separator_before(rows: &[menu::MenuRow], id: crate::ui::action::id::ActionId) -> bool {
+    rows.iter()
+        .find(|row| row.id == id)
+        .is_some_and(|row| row.separator_before)
+}
+
+#[test]
+fn test_menu_given_the_view_density_group_opens_it_after_a_separator() {
+    // Arrange
+    let state = AppState::blank();
+
+    // Act
+    let rows = menu::rows(&state);
+
+    // Assert
+    assert!(
+        separator_before(&rows, MI_DENSITY_COMPACT),
+        "the density presets open a group"
+    );
+    assert!(
+        !separator_before(&rows, MI_DENSITY_COMFORTABLE),
+        "Comfortable stays inside the density group"
+    );
+    assert!(
+        !separator_before(&rows, MI_SHOW_TOTAL_TIMES),
+        "the time-column checks carry no separator"
+    );
+}
+
+#[test]
+fn test_menu_given_the_view_text_size_group_opens_it_after_a_separator() {
+    // Arrange
+    let state = AppState::blank();
+
+    // Act
+    let rows = menu::rows(&state);
+
+    // Assert
+    assert!(
+        separator_before(&rows, MI_TEXT_SIZE_TINY),
+        "the text sizes open a group"
+    );
+    assert!(
+        !separator_before(&rows, MI_TEXT_SIZE_SMALL),
+        "Small stays inside the text-size group"
+    );
+    assert!(
+        !separator_before(&rows, MI_TEXT_SIZE_MEDIUM),
+        "Medium stays inside the text-size group"
+    );
+    assert!(
+        !separator_before(&rows, MI_TEXT_SIZE_LARGE),
+        "Large stays inside the text-size group"
+    );
+}
+
+#[test]
+fn test_menu_given_the_results_publish_group_keeps_its_separator() {
+    // Arrange
+    let state = AppState::blank();
+
+    // Act
+    let rows = menu::rows(&state);
+
+    // Assert
+    assert!(
+        separator_before(&rows, MI_SHOW_TIMES),
+        "the publish checks open a group"
+    );
+    assert!(
+        !separator_before(&rows, MI_LAPS_BOARD),
+        "the publish checks stay one group"
     );
 }
 

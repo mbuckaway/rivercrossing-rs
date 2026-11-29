@@ -885,3 +885,20 @@ fn test_ui_sim_running_matches_the_golden() -> Result<(), Box<dyn Error>> {
     harness.snapshot("sim_running");
     Ok(())
 }
+
+#[test]
+fn test_ui_feature_unavailable_matches_the_golden() -> Result<(), Box<dyn Error>> {
+    // Arrange: the launch state, where a ride-gated rail entry cannot run.
+    let fixture = golden_app()?;
+
+    // Act
+    fixture
+        .app
+        .borrow_mut()
+        .show_feature_unavailable("Open a ride first");
+    let mut harness = build_harness(&fixture.app)?;
+
+    // Assert
+    harness.snapshot("feature_unavailable");
+    Ok(())
+}

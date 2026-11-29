@@ -10,7 +10,8 @@ use rivercrossing_store::AppSettings;
 use super::{NativeBar, action_for, bar, chord, take_keys};
 use crate::ui::action::id::{
     ActionId, MI_DENSITY_COMFORTABLE, MI_DENSITY_COMPACT, MI_LAPS_BOARD, MI_NEW_RIDE,
-    MI_SHOW_TIMES, MI_STANDINGS, MI_START_RIDE, MI_TEXT_SIZE_LARGE, MI_UNDO_CROSSING, WX_ID_ABOUT,
+    MI_SHOW_TIMES, MI_SHOW_TOTAL_TIMES, MI_STANDINGS, MI_START_RIDE, MI_TEXT_SIZE_LARGE,
+    MI_TEXT_SIZE_MEDIUM, MI_TEXT_SIZE_SMALL, MI_TEXT_SIZE_TINY, MI_UNDO_CROSSING, WX_ID_ABOUT,
     WX_ID_EXIT, WX_ID_PREFERENCES,
 };
 use crate::ui::action::spec::{CommandId, Key, Shortcut};
@@ -201,6 +202,69 @@ fn test_bar_keeps_the_group_separator_before_the_publish_checks() {
             Some(Node::Separator)
         ),
         "the publish checks open a group"
+    );
+}
+
+/// Return whether a separator stands immediately above the View menu's row for *id*.
+fn view_separator_before(bar: &MenuBar, id: ActionId) -> bool {
+    let menu = bar
+        .menus
+        .iter()
+        .find(|menu| menu.title == "View")
+        .expect("the View menu is in the bar");
+    let command = CommandRef::new(id.as_str());
+    let at = menu
+        .children
+        .iter()
+        .position(|node| matches!(node, Node::Item(row) if row.command == command))
+        .expect("the View row is in the bar");
+    matches!(
+        menu.children.get(at.saturating_sub(1)),
+        Some(Node::Separator)
+    )
+}
+
+#[test]
+fn test_bar_opens_the_view_density_group_after_a_separator() {
+    // Arrange
+    let bar = bar(&AppState::blank());
+
+    // Assert
+    assert!(
+        view_separator_before(&bar, MI_DENSITY_COMPACT),
+        "the density presets open a group"
+    );
+    assert!(
+        !view_separator_before(&bar, MI_DENSITY_COMFORTABLE),
+        "Comfortable stays inside the density group"
+    );
+    assert!(
+        !view_separator_before(&bar, MI_SHOW_TOTAL_TIMES),
+        "the time-column checks carry no separator"
+    );
+}
+
+#[test]
+fn test_bar_opens_the_view_text_size_group_after_a_separator() {
+    // Arrange
+    let bar = bar(&AppState::blank());
+
+    // Assert
+    assert!(
+        view_separator_before(&bar, MI_TEXT_SIZE_TINY),
+        "the text sizes open a group"
+    );
+    assert!(
+        !view_separator_before(&bar, MI_TEXT_SIZE_SMALL),
+        "Small stays inside the text-size group"
+    );
+    assert!(
+        !view_separator_before(&bar, MI_TEXT_SIZE_MEDIUM),
+        "Medium stays inside the text-size group"
+    );
+    assert!(
+        !view_separator_before(&bar, MI_TEXT_SIZE_LARGE),
+        "Large stays inside the text-size group"
     );
 }
 

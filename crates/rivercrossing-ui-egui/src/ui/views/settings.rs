@@ -4,10 +4,11 @@
 //! speed spin.
 
 use craft::egui::Ui;
+use craft::theme::TypeRole;
 use craft::theme::variant::Tone;
 use craft::ui::choice::Checkbox;
-use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
-use craft::ui::sections::{HeaderStrength, Section};
+use craft::ui::contract::{Bind, Props as _, Show as _};
+use craft::ui::display::{Shade, Text};
 
 use super::dialogs::{decimal_value, field_caption, notice, pair, select_owned, select_value};
 use crate::ui::presenters::settings_form;
@@ -22,25 +23,30 @@ const MAX_AVG_SPEED: f64 = 200.0;
 /// The average-speed field's width: the mockup caps it at 220 points inside the console group.
 const AVG_SPEED_WIDTH: f32 = 220.0;
 
-/// The strength of the Appearance and Console headings: a quiet caption, with no rule.
-const HEADING_STRENGTH: HeaderStrength = HeaderStrength::Caption;
-
 /// Show the settings form.
+///
+/// The appearance and console heads are the design's quiet `.section-label`s: a muted caption, not a
+/// ruled `Section`, whose fill width would stretch the dialog to its cap.
 pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
     let Some(mut form) = state.settings_form.clone() else {
         return;
     };
-    let _ = heading("Appearance").show(ui, |ui, _| appearance(ui, &mut form));
-    let _ = heading("Console").show(ui, |ui, _| console_group(ui, &mut form));
+    group_head(ui, "Appearance");
+    appearance(ui, &mut form);
+    group_head(ui, "Console");
+    console_group(ui, &mut form);
     if let Some(errors) = &state.settings_errors {
         notice(ui, "settings_infobar", Tone::Bad, errors.join("; "));
     }
     state.settings_form = Some(form);
 }
 
-/// Return the group heading: a quiet caption with no rule, as the design's `.section-label` is.
-fn heading(title: &'static str) -> Section<'static> {
-    Section::fixed(title).strength(HEADING_STRENGTH)
+/// Show a group's quiet heading, as the design's `.section-label` is.
+fn group_head(ui: &mut Ui, title: &'static str) {
+    let _ = Text::new(title)
+        .role(TypeRole::Caption)
+        .shade(Shade::Muted)
+        .show(ui);
 }
 
 /// Show the combined theme picker and the three `ArtCraft` appearance axes.
