@@ -9,6 +9,8 @@
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
+use std::io::Read;
 use std::path::Path;
 
 use rivercrossing_roster::enums::{EntryMode, EntryType, PlateModel, RideStatus};
@@ -50,22 +52,25 @@ pub(crate) const MAX_PREVIEW_BYTES: u64 = 16 * 1024 * 1024;
 ///
 /// The file's own header decides where each canonical field lives; a header
 /// that names no first or last name column reports one row-1 problem and
-/// parses no rows (spec §7). A file larger than 16 MiB is refused before it is
-/// read.
+/// parses no rows (spec §7). The read stops at one byte over 16 MiB, so a
+/// growing file, a FIFO or a device can never feed the parser more than the
+/// cap, and the size check runs on what was read.
 ///
 /// # Errors
 ///
 /// Return [`CsvIoError::Io`] when *path* cannot be read, [`CsvIoError::TooLarge`]
-/// when the file is larger than 16 MiB, [`CsvIoError::NotUtf8`] when the payload
-/// is not valid `UTF-8`, and [`CsvIoError::Malformed`] when the CSV reader
-/// refuses the payload.
+/// when the payload is larger than 16 MiB, [`CsvIoError::NotUtf8`] when the
+/// payload is not valid `UTF-8`, and [`CsvIoError::Malformed`] when the CSV
+/// reader refuses the payload.
 pub fn preview(
     path: &Path,
     roster: &Roster,
     options: ImportOptions,
 ) -> Result<ImportPreview, CsvIoError> {
-    check_size(std::fs::metadata(path)?.len())?;
-    let bytes = std::fs::read(path)?;
+    let file = File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_PREVIEW_BYTES + 1).read_to_end(&mut bytes)?;
+    check_size(bytes.len() as u64)?;
     preview_bytes(path, &bytes, roster, options)
 }
 
@@ -91,6 +96,7 @@ pub(crate) fn preview_bytes(
     roster: &Roster,
     options: ImportOptions,
 ) -> Result<ImportPreview, CsvIoError> {
+    check_size(bytes.len() as u64)?;
     let records = wire::read_records(bytes)?;
     let Some((header_row, data_rows)) = records.split_first() else {
         return Ok(whole_file_conflict(

@@ -4,6 +4,7 @@
 
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
+use zeroize::Zeroizing;
 
 use super::{PageDraft, PublishedPage, find_page_by_slug_with, publish_page_with};
 use crate::auth::BasicAuth;
@@ -26,22 +27,25 @@ fn draft() -> PageDraft<'static> {
 }
 
 /// Return the headers of a request that carries no body.
-fn page_headers() -> Vec<(String, String)> {
+fn page_headers() -> Vec<(String, Zeroizing<String>)> {
     vec![
         (
             "Authorization".to_owned(),
-            "Basic dXNlcjpwYXNzd29yZA==".to_owned(),
+            Zeroizing::new("Basic dXNlcjpwYXNzd29yZA==".to_owned()),
         ),
-        ("Accept".to_owned(), "application/json".to_owned()),
+        (
+            "Accept".to_owned(),
+            Zeroizing::new("application/json".to_owned()),
+        ),
     ]
 }
 
 /// Return the headers of a request that carries a JSON body.
-fn page_post_headers() -> Vec<(String, String)> {
+fn page_post_headers() -> Vec<(String, Zeroizing<String>)> {
     let mut headers = page_headers();
     headers.push((
         "Content-Type".to_owned(),
-        "application/json; charset=utf-8".to_owned(),
+        Zeroizing::new("application/json; charset=utf-8".to_owned()),
     ));
     headers
 }

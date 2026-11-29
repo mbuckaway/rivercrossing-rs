@@ -4,6 +4,8 @@
 
 use std::time::Duration;
 
+use zeroize::Zeroizing;
+
 use crate::http::{HttpRequest, HttpResponse, Method, Transport};
 
 /// The response cap: larger than any `WordPress` page, and 64 times the
@@ -74,7 +76,7 @@ impl Transport for UreqTransport {
 /// Return `builder` with every recorded header attached, in order.
 fn with_headers<B>(
     mut builder: ureq::RequestBuilder<B>,
-    headers: &[(String, String)],
+    headers: &[(String, Zeroizing<String>)],
 ) -> ureq::RequestBuilder<B> {
     for (name, value) in headers {
         builder = builder.header(name.as_str(), value.as_str());

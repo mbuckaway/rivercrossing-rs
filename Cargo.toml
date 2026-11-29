@@ -55,6 +55,9 @@ base64 = { version = "0.23", default-features = false, features = ["std"] }
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 # WordPress REST client: `form_urlencoded` for the query string only.
 url = "2"
+# WordPress Application Password: a wiped-on-drop String and a secret heap string.
+secrecy = "=0.10.3"
+zeroize = "=1.9.2"
 # PDF export: font metrics for card-box sizing (krilla exposes only units_per_em).
 skrifa = "0.42"
 # PDF export: the guarded krilla authoring façade, same craft-libs rev as `craft`.

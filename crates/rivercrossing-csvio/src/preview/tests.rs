@@ -1697,6 +1697,23 @@ fn test_preview_given_an_oversized_file_refuses_it() -> Result<(), Box<dyn std::
 }
 
 #[test]
+fn test_preview_bytes_given_an_oversized_payload_refuses_it() {
+    // Arrange: one byte over the cap, without touching the filesystem.
+    let length = usize::try_from(MAX_PREVIEW_BYTES).expect("the cap fits a usize") + 1;
+    let payload = vec![b'x'; length];
+
+    // Act
+    let result = preview_bytes(Path::new(SOURCE), &payload, &relay_roster(), options());
+
+    // Assert
+    assert!(matches!(
+        result,
+        Err(CsvIoError::TooLarge { size, limit })
+            if size == MAX_PREVIEW_BYTES + 1 && limit == MAX_PREVIEW_BYTES
+    ));
+}
+
+#[test]
 fn test_preview_given_a_small_file_reads_it() -> Result<(), Box<dyn std::error::Error>> {
     // Arrange
     let directory = tempfile::tempdir()?;

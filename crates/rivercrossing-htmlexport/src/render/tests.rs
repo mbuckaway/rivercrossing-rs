@@ -247,9 +247,35 @@ fn test_render_given_a_closing_tag_in_a_name_escapes_the_record() {
     assert_eq!(
         (
             page.matches("</script>").count(),
-            page.contains("<\\/script>")
+            page.contains(r"\u003c/script\u003e"),
+            page.contains("<\\/script>"),
         ),
-        (1, true)
+        (1, true, false)
+    );
+}
+
+#[test]
+fn test_render_given_a_comment_open_script_in_a_name_keeps_the_record_element_closed() {
+    // Arrange
+    let mut rows = pair_field();
+    rows[0].result.name = "<!--<script>".to_owned();
+    let input = input_with(rows, ExportOptions::default());
+
+    // Act
+    let page = render(&input).expect("the page renders");
+    let record = embedded_record(&page);
+
+    // Assert
+    assert_eq!(
+        (
+            page.matches("</script>").count(),
+            record.contains('<'),
+            record_payload(&page)
+                .results
+                .first()
+                .map(|row| row.entry.clone()),
+        ),
+        (1, false, Some("<!--<script>".to_owned()))
     );
 }
 

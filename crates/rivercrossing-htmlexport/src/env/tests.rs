@@ -126,12 +126,18 @@ fn test_environment_given_a_missing_attribute_raises_the_undefined_error() {
 }
 
 #[test]
-fn test_racejson_given_a_closing_tag_escapes_its_slash() {
+fn test_racejson_given_markup_escapes_every_angle_bracket_and_ampersand() {
     // Act
-    let escaped = racejson("a</script>b");
+    let escaped = racejson("a</script> & <!--<script>");
 
     // Assert
-    assert_eq!(escaped, "a<\\/script>b");
+    assert_eq!(
+        escaped,
+        "a\\u003c/script\\u003e \\u0026 \\u003c!--\\u003cscript\\u003e"
+    );
+    assert!(!escaped.contains('<'));
+    assert!(!escaped.contains('>'));
+    assert!(!escaped.contains('&'));
 }
 
 // ------------------------------------------------- the WordPress context

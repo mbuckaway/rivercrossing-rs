@@ -28,9 +28,10 @@
                    by the Tailwind CLI against this frozen template + the base64
                    Barlow/Barlow Condensed @font-face subsets. Trusted package
                    assets — the |safe values on the page, like racejson below.
-    Filters: racejson = json.dumps(payload record) with every '</' escaped as
-    '<\/' — the <script>-breakout guard, not an escaper — whose plain-text
-    result the call site marks |safe. The <!-- j2: --> comments in the output
+    Filters: racejson = json.dumps(payload record) with '<', '>' and '&' written
+    as '\u003c', '\u003e' and '\u0026' — the <script>-breakout guard, not an
+    escaper — whose plain-text result the call site marks |safe. The <!-- j2: -->
+    comments in the output
     name the emitting macro for traceability. Golden pages regenerate from this
     template only deliberately (Spec §8 tests). -#}
 {% import "macros.html.j2" as m with context -%}
@@ -50,8 +51,9 @@
      macros (event_header, podium_card, standings_row, team_standings_row, laps_board,
      time_board, field_row, team_field_row, drawn_row) render the whole page at export.
      No client-side rendering, zero script logic — the page works with JS disabled. The
-     race-data block is the embedded machine-readable record (</ escaped as <\/,
-     round-trip tested against the payload model); nothing reads it at runtime. Time
+     race-data block is the embedded machine-readable record (<, > and & written
+     as \u003c, \u003e and \u0026, round-trip tested against the payload model);
+     nothing reads it at runtime. Time
      cells are emitted only when show_times — absent markup, not hidden markup. Teams
      never render a plate anywhere: the section names the kind. Plain Tailwind
      utilities + frozen custom classes (.bp/.c/.chip/.t-col/.no-print); no component

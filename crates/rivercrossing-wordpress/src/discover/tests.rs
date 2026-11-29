@@ -3,6 +3,7 @@
 //! Tests for REST-index discovery.
 
 use pretty_assertions::assert_eq;
+use zeroize::Zeroizing;
 
 use super::{SiteInfo, discover_with};
 use crate::auth::BasicAuth;
@@ -49,9 +50,12 @@ fn test_discover_requests_the_rest_index_as_a_get_with_credentials() {
             headers: vec![
                 (
                     "Authorization".to_owned(),
-                    "Basic dXNlcjpwYXNzd29yZA==".to_owned(),
+                    Zeroizing::new("Basic dXNlcjpwYXNzd29yZA==".to_owned()),
                 ),
-                ("Accept".to_owned(), "application/json".to_owned()),
+                (
+                    "Accept".to_owned(),
+                    Zeroizing::new("application/json".to_owned()),
+                ),
             ],
             body: None,
         }]

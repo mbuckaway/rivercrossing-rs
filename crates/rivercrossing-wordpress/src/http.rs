@@ -4,6 +4,7 @@
 
 use serde_json::Value;
 use url::form_urlencoded::Serializer;
+use zeroize::Zeroizing;
 
 use crate::auth::BasicAuth;
 use crate::error::WordPressError;
@@ -19,16 +20,44 @@ pub(crate) enum Method {
 }
 
 /// One request handed to the [`Transport`] seam.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct HttpRequest {
     /// The method.
     pub(crate) method: Method,
     /// The absolute URL.
     pub(crate) url: String,
-    /// The headers, in send order.
-    pub(crate) headers: Vec<(String, String)>,
+    /// The headers, in send order; every value wipes itself on drop.
+    pub(crate) headers: Vec<(String, Zeroizing<String>)>,
     /// The JSON body, when the request carries one.
     pub(crate) body: Option<Vec<u8>>,
+}
+
+/// Render the request with the `Authorization` header redacted.
+///
+/// The header carries Basic credentials, and the transport double's derived
+/// `Debug` prints every recorded request, so the value never reaches a log.
+impl std::fmt::Debug for HttpRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let headers: Vec<(&str, &str)> = self
+            .headers
+            .iter()
+            .map(|(name, value)| {
+                let shown = if name.eq_ignore_ascii_case("authorization") {
+                    "<redacted>"
+                } else {
+                    value.as_str()
+                };
+                (name.as_str(), shown)
+            })
+            .collect();
+        formatter
+            .debug_struct("HttpRequest")
+            .field("method", &self.method)
+            .field("url", &self.url)
+            .field("headers", &headers)
+            .field("body", &self.body)
+            .finish()
+    }
 }
 
 /// One response from the [`Transport`] seam.
@@ -126,7 +155,10 @@ pub(crate) fn build_request(
     require_https(url)?;
     let mut headers = vec![
         ("Authorization".to_owned(), auth.header_value()),
-        ("Accept".to_owned(), "application/json".to_owned()),
+        (
+            "Accept".to_owned(),
+            Zeroizing::new("application/json".to_owned()),
+        ),
     ];
     let Some(body) = body else {
         return Ok(HttpRequest {
@@ -138,7 +170,7 @@ pub(crate) fn build_request(
     };
     headers.push((
         "Content-Type".to_owned(),
-        "application/json; charset=utf-8".to_owned(),
+        Zeroizing::new("application/json; charset=utf-8".to_owned()),
     ));
     Ok(HttpRequest {
         method: Method::Post,

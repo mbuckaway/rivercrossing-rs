@@ -4,13 +4,20 @@
 
 use pretty_assertions::assert_eq;
 use serde_json::json;
+use zeroize::Zeroizing;
 
 use super::{
-    HttpRequest, Method, build_request, request_json_with, require_https, rest_url, scheme_is_https,
+    HttpRequest, Method, Transport, build_request, request_json_with, require_https, rest_url,
+    scheme_is_https,
 };
 use crate::auth::BasicAuth;
 use crate::error::WordPressError;
 use crate::mock::MockTransport;
+
+/// Return one expected request header.
+fn header(name: &str, value: &str) -> (String, Zeroizing<String>) {
+    (name.to_owned(), Zeroizing::new(value.to_owned()))
+}
 
 #[test]
 fn test_rest_url_strips_all_trailing_slashes() {
@@ -152,11 +159,8 @@ fn test_build_request_attaches_credentials_and_json_headers() {
             method: Method::Get,
             url: "https://x/wp-json/".to_owned(),
             headers: vec![
-                (
-                    "Authorization".to_owned(),
-                    "Basic dXNlcjpwYXNzd29yZA==".to_owned(),
-                ),
-                ("Accept".to_owned(), "application/json".to_owned()),
+                header("Authorization", "Basic dXNlcjpwYXNzd29yZA=="),
+                header("Accept", "application/json"),
             ],
             body: None,
         })
@@ -167,18 +171,56 @@ fn test_build_request_attaches_credentials_and_json_headers() {
             method: Method::Post,
             url: "https://x/wp-json/wp/v2/pages".to_owned(),
             headers: vec![
-                (
-                    "Authorization".to_owned(),
-                    "Basic dXNlcjpwYXNzd29yZA==".to_owned(),
-                ),
-                ("Accept".to_owned(), "application/json".to_owned()),
-                (
-                    "Content-Type".to_owned(),
-                    "application/json; charset=utf-8".to_owned(),
-                ),
+                header("Authorization", "Basic dXNlcjpwYXNzd29yZA=="),
+                header("Accept", "application/json"),
+                header("Content-Type", "application/json; charset=utf-8"),
             ],
             body: Some(payload),
         })
+    );
+}
+
+#[test]
+fn test_http_request_debug_redacts_the_authorization_value() {
+    // Arrange
+    let auth = BasicAuth::new("user", "password");
+    let request = build_request("https://example.test/wp-json/", &auth, None)
+        .expect("the https request builds");
+
+    // Act
+    let rendered = format!("{request:?}");
+
+    // Assert
+    assert_eq!(
+        (
+            rendered.contains("Authorization"),
+            rendered.contains("<redacted>"),
+            rendered.contains("dXNlcjpwYXNzd29yZA=="),
+        ),
+        (true, true, false)
+    );
+}
+
+#[test]
+fn test_mock_transport_debug_redacts_the_authorization_value() {
+    // Arrange
+    let transport = MockTransport::answering(200, "{}");
+    let auth = BasicAuth::new("user", "password");
+    let request = build_request("https://example.test/wp-json/", &auth, None)
+        .expect("the https request builds");
+
+    // Act
+    let answer = transport.send(&request);
+    let rendered = format!("{transport:?}");
+
+    // Assert
+    assert_eq!(answer.map(|response| response.status), Ok(200));
+    assert_eq!(
+        (
+            rendered.contains("<redacted>"),
+            rendered.contains("dXNlcjpwYXNzd29yZA=="),
+        ),
+        (true, false)
     );
 }
 
@@ -310,15 +352,9 @@ fn test_request_json_posts_the_body_when_present() {
             method: Method::Post,
             url: "https://example.test/wp-json/wp/v2/pages".to_owned(),
             headers: vec![
-                (
-                    "Authorization".to_owned(),
-                    "Basic dXNlcjpwYXNzd29yZA==".to_owned(),
-                ),
-                ("Accept".to_owned(), "application/json".to_owned()),
-                (
-                    "Content-Type".to_owned(),
-                    "application/json; charset=utf-8".to_owned(),
-                ),
+                header("Authorization", "Basic dXNlcjpwYXNzd29yZA=="),
+                header("Accept", "application/json"),
+                header("Content-Type", "application/json; charset=utf-8"),
             ],
             body: Some(payload),
         }]

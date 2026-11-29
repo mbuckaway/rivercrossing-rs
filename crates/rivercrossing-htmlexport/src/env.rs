@@ -106,9 +106,22 @@ fn write_escaped(out: &mut Output, text: &str) -> std::fmt::Result {
     Ok(())
 }
 
-/// Return *text* with every `</` escaped as `<\/`.
+/// Return *text* with `<`, `>` and `&` escaped for a `<script>` element.
+///
+/// `\u003c`, `\u003e` and `\u0026` decode to the same characters inside a
+/// JSON string, so a name such as `<!--<script>` cannot open markup or close
+/// the element early.
 fn racejson(text: &str) -> String {
-    text.replace("</", "<\\/")
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            '<' => escaped.push_str("\\u003c"),
+            '>' => escaped.push_str("\\u003e"),
+            '&' => escaped.push_str("\\u0026"),
+            other => escaped.push(other),
+        }
+    }
+    escaped
 }
 
 /// Return the template context for *payload*, *sections* and the header logo.

@@ -5,6 +5,7 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use pretty_assertions::assert_eq;
+use zeroize::Zeroizing;
 
 use super::BasicAuth;
 
@@ -37,12 +38,12 @@ fn test_basic_auth_header_value_encodes_credentials_without_chunk_spaces() {
     assert_eq!(
         headers,
         [
-            expected_header("user:abcdefghijkl"),
-            expected_header("user:abcdefghijkl"),
-            expected_header("user:abcdefgh"),
-            expected_header("user:"),
-            expected_header("user:"),
-            expected_header("us er:abcdefgh"),
+            Zeroizing::new(expected_header("user:abcdefghijkl")),
+            Zeroizing::new(expected_header("user:abcdefghijkl")),
+            Zeroizing::new(expected_header("user:abcdefgh")),
+            Zeroizing::new(expected_header("user:")),
+            Zeroizing::new(expected_header("user:")),
+            Zeroizing::new(expected_header("us er:abcdefgh")),
         ]
     );
 }
@@ -56,7 +57,7 @@ fn test_basic_auth_header_matches_independent_base64() {
     let header = auth.header_value();
 
     // Assert
-    assert_eq!(header, "Basic dXNlcjpwYXNzd29yZA==");
+    assert_eq!(header.as_str(), "Basic dXNlcjpwYXNzd29yZA==");
 }
 
 #[test]
@@ -75,14 +76,16 @@ fn test_basic_auth_debug_redacts_the_password() {
 }
 
 #[test]
-fn test_basic_auth_given_equal_credentials_compares_equal() {
+fn test_basic_auth_debug_hides_the_password_inside_a_container() {
     // Arrange
-    let from_str = BasicAuth::new("user", "password");
-    let from_string = BasicAuth::new(String::from("user"), String::from("password"));
+    let auths = vec![BasicAuth::new("user", "s3cret application password")];
 
     // Act
-    let cloned = from_str.clone();
+    let rendered = format!("{auths:?}");
 
     // Assert
-    assert_eq!(cloned, from_string);
+    assert_eq!(
+        (rendered.contains("s3cret"), rendered.contains("<redacted>")),
+        (false, true)
+    );
 }

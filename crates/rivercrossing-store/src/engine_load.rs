@@ -24,7 +24,6 @@ use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 use time::PrimitiveDateTime;
 use time::format_description::well_known::Iso8601;
-use uuid::Uuid;
 
 use crate::error::StoreError;
 use crate::row::{event_date_from_str, instant_from_epoch, ride_status_from_str};
@@ -602,20 +601,25 @@ fn max_cards_from(value: Option<i64>) -> Result<Option<u32>, StoreError> {
     }
 }
 
-/// Write one ride's logo bytes to a unique temporary file and return its path.
+/// Write one ride's logo bytes to its stable temporary file and return its path.
+///
+/// The path depends only on the ride, so each load overwrites the same file
+/// instead of leaving one temporary image per load behind. A failed write
+/// deletes the partial file.
 fn materialize_logo(ride_id: i64, bytes: Option<&[u8]>) -> Result<Option<PathBuf>, StoreError> {
     let Some(bytes) = bytes.filter(|bytes| !bytes.is_empty()) else {
         return Ok(None);
     };
-    let name = format!(
-        "rivercrossing-ride-{ride_id}-{}.png",
-        Uuid::new_v4().simple()
-    );
-    let path = std::env::temp_dir().join(name);
+    let path = std::env::temp_dir().join(format!("rivercrossing-ride-{ride_id}.png"));
     let mut file = OpenOptions::new()
-        .create_new(true)
+        .create(true)
         .write(true)
+        .truncate(true)
         .open(&path)?;
-    file.write_all(bytes)?;
+    if let Err(error) = file.write_all(bytes) {
+        drop(file);
+        drop(std::fs::remove_file(&path));
+        return Err(error.into());
+    }
     Ok(Some(path))
 }

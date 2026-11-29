@@ -833,7 +833,10 @@ impl Roster {
                     .to_owned(),
             });
         };
-        if self.member_plate(change.entry, rider_plate).as_deref() == Some(change.plate) {
+        let Some(current_plate) = self.member_plate(change.entry, rider_plate) else {
+            return Err(rider_not_found());
+        };
+        if current_plate == change.plate {
             return Ok(());
         }
         self.change_pooled_rider_plate(rider_plate, change.plate)
