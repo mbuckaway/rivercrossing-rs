@@ -9,14 +9,6 @@
 //! persists. The engine owns every refusal; this module never mutates a
 //! crossing on its own.
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the EPIC-12c views wire these decisions in a later phase; phase 1 unit-tests them"
-    )
-)]
-
 use rivercrossing_cards::Card;
 use rivercrossing_ride::{
     Crossing, EntryId, Event, RideEngine, RideStatus, SystemClock, Timestamp,
@@ -26,7 +18,7 @@ use rivercrossing_roster::roster::Roster;
 use rivercrossing_roster::types::Entry;
 use time::{Date, Time};
 
-use super::data_source::format_duration;
+use super::data_source::{format_duration, whole_seconds};
 use super::setup::parse_date;
 
 #[cfg(test)]
@@ -43,9 +35,6 @@ const PLATE_REQUIRED: &str = "Enter the rider plate.";
 
 /// The DNF form's non-digit-plate message.
 const PLATE_DIGITS_ONLY: &str = "The plate must be digits only.";
-
-/// The miss form's blank-plate message.
-const MISS_PLATE_REQUIRED: &str = "Enter a plate to assign to this miss.";
 
 /// The time field's blank message.
 const TIME_EMPTY: &str = "Time is empty and must be completed";
@@ -307,34 +296,6 @@ pub(crate) fn set_start(
     })
 }
 
-/// Resolve pending miss *seq* to *plate*.
-///
-/// # Errors
-///
-/// Return the plate gate's, the reason gate's or the engine's refusal.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the form's own fields: the engine, miss number, plate and reason"
-)]
-pub(crate) fn assign_plate_to_miss(
-    engine: &mut RideEngine<Roster, SystemClock>,
-    seq: u32,
-    plate: &str,
-    reason: &str,
-) -> Result<CorrectionOutcome, String> {
-    if plate.trim().is_empty() {
-        return Err(MISS_PLATE_REQUIRED.to_owned());
-    }
-    require_reason(reason)?;
-    let event = engine
-        .assign_plate_to_miss(seq, plate.trim(), reason.trim())
-        .map_err(|error| format!("Could not assign: {}", refusal(&error)))?;
-    Ok(CorrectionOutcome {
-        notice: "Miss scored".to_owned(),
-        event,
-    })
-}
-
 // ------------------------------------------------------------ view-model
 
 /// Return the Crossing Detail dialog's cells for *crossing*.
@@ -492,16 +453,6 @@ fn lap_time_text(seconds: f64) -> String {
         total / SECONDS_PER_MINUTE,
         total % SECONDS_PER_MINUTE
     )
-}
-
-/// Return *seconds* truncated to a whole count, with a negative clamped to zero.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the value is clamped to zero first, and a lap time is far below u64::MAX seconds"
-)]
-fn whole_seconds(seconds: f64) -> u64 {
-    seconds.max(0.0).trunc() as u64
 }
 
 /// Return *at* rendered as local `HH:MM:SS`.

@@ -93,7 +93,7 @@ pub(crate) fn run_publish(
     } else {
         export_input::render_wordpress_full(&start.input)?
     };
-    let auth = BasicAuth::new(start.form.username.clone(), start.form.password.clone());
+    let auth = BasicAuth::new(start.form.username.as_str(), start.form.password.as_str());
     if is_cancelled() {
         return Ok(PublishOutcome::Cancelled);
     }

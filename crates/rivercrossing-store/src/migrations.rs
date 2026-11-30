@@ -26,9 +26,11 @@ pub const MIGRATIONS: &[(u32, Migration)] = &[(1, migrate_v1_to_v2), (2, migrate
 
 /// Upgrade a database from *from* to *to*, one step at a time.
 ///
-/// Each step runs in its own transaction, and the ledger is stamped once,
-/// after the last step commits, so the recorded version only ever names a
-/// chain that finished. A `from` equal to `to` stamps the target as a no-op.
+/// Each step runs in its own transaction, and the ledger is stamped with the
+/// step's target as soon as the step commits. A failure part-way through the
+/// chain therefore leaves the version of the last step that finished, and the
+/// next open resumes there instead of re-running an earlier step over data it
+/// already rewrote. A `from` equal to `to` stamps the target as a no-op.
 ///
 /// # Errors
 ///
@@ -36,16 +38,28 @@ pub const MIGRATIONS: &[(u32, Migration)] = &[(1, migrate_v1_to_v2), (2, migrate
 /// version 0 is an empty file, which `ensure_schema` creates rather than
 /// migrates — and the failing step's own error otherwise.
 pub fn run_migrations(conn: &mut Connection, from: u32, to: u32) -> Result<(), StoreError> {
+    if from == to {
+        return stamp_version(conn, to);
+    }
     for version in from..to {
         let step = MIGRATIONS
             .iter()
             .find_map(|(registered, step)| (*registered == version).then_some(*step))
             .ok_or(StoreError::UnknownMigration { version })?;
         step(conn)?;
+        let stamped = version
+            .checked_add(1)
+            .ok_or(StoreError::UnknownMigration { version })?;
+        stamp_version(conn, stamped)?;
     }
+    Ok(())
+}
+
+/// Write *version* into the one-row schema ledger.
+fn stamp_version(conn: &Connection, version: u32) -> Result<(), StoreError> {
     conn.execute(
         "INSERT OR REPLACE INTO schema_version (id, version) VALUES (1, ?1)",
-        [to],
+        [version],
     )?;
     Ok(())
 }

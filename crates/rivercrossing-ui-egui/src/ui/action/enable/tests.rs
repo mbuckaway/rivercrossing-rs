@@ -4,7 +4,7 @@
 
 use rstest::rstest;
 
-use super::{GateState, RidePhase, enabled};
+use super::{GateState, RidePhase, classify, enabled};
 use crate::ui::action::id::{
     ActionId, MI_AUDIT_TRAIL, MI_CLEAR_RIDE, MI_EXPORT_HTML, MI_LAPS_BOARD, MI_NEW_RIDE,
     MI_PREVIEW_HTML_BROWSER, MI_PREVIEW_PDF_BROWSER, MI_PREVIEW_POSTER_HTML_BROWSER,
@@ -522,6 +522,22 @@ fn test_laps_board_is_always_available() {
     // Assert
     assert!(closed);
     assert!(running);
+}
+
+#[test]
+fn test_classify_every_frozen_action_has_a_gate() {
+    // Arrange
+    let gate = open_gate(RidePhase::Finished);
+
+    // Act: the table is the frozen id set, so a new id must be classified here.
+    let unclassified: Vec<&str> = ACTIONS
+        .iter()
+        .filter(|row| classify(row.id, gate).is_none())
+        .map(|row| row.id.as_str())
+        .collect();
+
+    // Assert
+    assert_eq!(unclassified, Vec::<&str>::new());
 }
 
 #[test]

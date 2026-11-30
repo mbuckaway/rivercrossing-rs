@@ -41,8 +41,9 @@ const SOLO_RIDER_INDEX: usize = 0;
 ///
 /// Return [`CsvIoError::ConflictsPresent`] when the preview still holds
 /// blocking conflicts, [`CsvIoError::StalePreview`] when the roster changed
-/// after the preview was computed, and [`CsvIoError::Roster`] when a roster
-/// mutator refuses a staged change.
+/// after the preview was computed, [`CsvIoError::RiderlessSolo`] when a solo
+/// entry holds no rider, and [`CsvIoError::Roster`] when a roster mutator
+/// refuses a staged change.
 pub fn commit(roster: &mut Roster, preview: &ImportPreview) -> Result<ImportReport, CsvIoError> {
     if !preview.conflicts.is_empty() {
         return Err(CsvIoError::ConflictsPresent {
@@ -115,7 +116,7 @@ enum RelayStep {
 fn commit_relay(roster: &mut Roster, entries: &[ParsedEntry]) -> Result<Counts, CsvIoError> {
     let mut counts = Counts::default();
     for parsed in entries {
-        match relay_step(roster, parsed) {
+        match relay_step(roster, parsed)? {
             RelayStep::Insert => {
                 insert_relay_entry(roster, parsed)?;
                 counts.inserted += 1;
@@ -141,17 +142,22 @@ fn commit_relay(roster: &mut Roster, entries: &[ParsedEntry]) -> Result<Counts, 
 }
 
 /// Return what the relay commit does with *parsed*.
-fn relay_step(roster: &Roster, parsed: &ParsedEntry) -> RelayStep {
+///
+/// # Errors
+///
+/// Return [`CsvIoError::RiderlessSolo`] when a matched solo entry holds no
+/// rider.
+fn relay_step(roster: &Roster, parsed: &ParsedEntry) -> Result<RelayStep, CsvIoError> {
     let Some(existing) = roster.resolve_plate(&parsed.plate) else {
-        return RelayStep::Insert;
+        return Ok(RelayStep::Insert);
     };
     if existing.kind == EntryType::Solo && parsed.kind == EntryType::Solo {
-        return RelayStep::Solo(SoloEdit::from_entry(existing, parsed));
+        return Ok(RelayStep::Solo(SoloEdit::from_entry(existing, parsed)?));
     }
     if relay_composition_changed(existing, parsed) {
-        return RelayStep::Reshape(existing.id());
+        return Ok(RelayStep::Reshape(existing.id()));
     }
-    RelayStep::Team(TeamEdits::from_entry(existing, parsed))
+    Ok(RelayStep::Team(TeamEdits::from_entry(existing, parsed)))
 }
 
 /// Create *parsed* as a fresh relay entry, keeping its own plate.
@@ -161,7 +167,7 @@ fn relay_step(roster: &Roster, parsed: &ParsedEntry) -> RelayStep {
 /// still assembling the team.
 fn insert_relay_entry(roster: &mut Roster, parsed: &ParsedEntry) -> Result<(), CsvIoError> {
     let id = match parsed.kind {
-        EntryType::Solo => roster.create_solo_entry(solo_rider(parsed), &parsed.plate)?,
+        EntryType::Solo => roster.create_solo_entry(solo_rider(parsed)?, &parsed.plate)?,
         EntryType::Team => {
             let riders: Vec<Rider> = parsed.riders.iter().map(relay_member).collect();
             let single = riders.len() == 1;
@@ -216,7 +222,7 @@ fn commit_pooled_solo(
         let id = roster.extract_rider_to_solo(&parsed.plate, IMPORT_REASON)?;
         let edit = SoloEdit {
             id,
-            rider: rider_differs(member.as_ref(), parsed.riders.first()),
+            rider: rider_differs(member.as_ref(), parsed.riders.first(), &parsed.plate)?,
             notes: !parsed.notes.is_empty(),
         };
         if apply_solo_edits(roster, &edit, parsed)? {
@@ -225,7 +231,7 @@ fn commit_pooled_solo(
         counts.extracted += 1;
         return Ok(());
     }
-    let edit = SoloEdit::from_entry(owner, parsed);
+    let edit = SoloEdit::from_entry(owner, parsed)?;
     if apply_solo_edits(roster, &edit, parsed)? {
         counts.updated += 1;
     }
@@ -238,7 +244,7 @@ fn insert_pooled_solo(
     parsed: &ParsedEntry,
     counts: &mut Counts,
 ) -> Result<(), CsvIoError> {
-    let id = roster.create_solo_entry(solo_rider(parsed), &parsed.plate)?;
+    let id = roster.create_solo_entry(solo_rider(parsed)?, &parsed.plate)?;
     if !parsed.notes.is_empty() {
         roster.update_entry(&id, notes_edit(&parsed.notes))?;
     }
@@ -255,7 +261,7 @@ fn commit_pooled_team(
     let Some(edit) = pooled_target(roster, parsed) else {
         return form_pooled_team(roster, parsed, counts);
     };
-    let joins = join_plan(roster, &edit.id, parsed);
+    let joins = join_plan(roster, &edit.id, parsed)?;
     let (moved, joined) = apply_joins(roster, &edit.id, joins)?;
     counts.moved += moved;
     counts.joined += joined;
@@ -300,7 +306,16 @@ fn pooled_target(roster: &Roster, parsed: &ParsedEntry) -> Option<TeamEdits> {
 }
 
 /// Return the plan for every member of *parsed* against *target*.
-fn join_plan(roster: &Roster, target: &EntryId, parsed: &ParsedEntry) -> Vec<Join> {
+///
+/// # Errors
+///
+/// Return [`CsvIoError::RiderlessSolo`] when a member's plate names a solo
+/// entry that holds no rider.
+fn join_plan(
+    roster: &Roster,
+    target: &EntryId,
+    parsed: &ParsedEntry,
+) -> Result<Vec<Join>, CsvIoError> {
     parsed
         .riders
         .iter()
@@ -309,13 +324,13 @@ fn join_plan(roster: &Roster, target: &EntryId, parsed: &ParsedEntry) -> Vec<Joi
 }
 
 /// Return what the pooled join does with one parsed member.
-fn join_step(roster: &Roster, target: &EntryId, parsed: &ParsedRider) -> Join {
-    match owner_of(roster, plate_of(parsed)) {
+fn join_step(roster: &Roster, target: &EntryId, parsed: &ParsedRider) -> Result<Join, CsvIoError> {
+    Ok(match owner_of(roster, plate_of(parsed))? {
         Owner::Solo(id, rider) => Join::Convert(id, rider),
         Owner::Team(id) if id == *target => Join::Keep,
         Owner::Team(_) => Join::Move(plate_of(parsed).to_owned()),
         Owner::New => Join::Add(rider_from(parsed)),
-    }
+    })
 }
 
 /// Apply every planned join and return the moved and joined rider counts.
@@ -366,7 +381,7 @@ fn form_pooled_team(
 fn converted_members(roster: &mut Roster, parsed: &ParsedEntry) -> Result<Vec<Rider>, CsvIoError> {
     let mut riders = Vec::new();
     for parsed_rider in &parsed.riders {
-        match owner_of(roster, plate_of(parsed_rider)) {
+        match owner_of(roster, plate_of(parsed_rider))? {
             Owner::Solo(id, rider) => {
                 roster.delete_entry(&id)?;
                 riders.push(rider);
@@ -411,7 +426,7 @@ fn apply_solo_edits(
     parsed: &ParsedEntry,
 ) -> Result<bool, CsvIoError> {
     if edit.rider {
-        roster.update_rider(&edit.id, SOLO_RIDER_INDEX, solo_rider_edit(parsed))?;
+        roster.update_rider(&edit.id, SOLO_RIDER_INDEX, solo_rider_edit(parsed)?)?;
     }
     if edit.notes {
         roster.update_entry(&edit.id, notes_edit(&parsed.notes))?;
@@ -455,12 +470,17 @@ struct SoloEdit {
 
 impl SoloEdit {
     /// Build the edit that a matched solo entry needs.
-    fn from_entry(entry: &Entry, parsed: &ParsedEntry) -> Self {
-        Self {
+    ///
+    /// # Errors
+    ///
+    /// Return [`CsvIoError::RiderlessSolo`] when *entry* or *parsed* holds no
+    /// rider.
+    fn from_entry(entry: &Entry, parsed: &ParsedEntry) -> Result<Self, CsvIoError> {
+        Ok(Self {
             id: entry.id(),
-            rider: rider_differs(entry.riders.first(), parsed.riders.first()),
+            rider: rider_differs(entry.riders.first(), parsed.riders.first(), &entry.plate)?,
             notes: entry.notes != parsed.notes,
-        }
+        })
     }
 
     /// Return whether the edit changes any field.
@@ -545,17 +565,22 @@ enum Owner {
 }
 
 /// Return the live owner of *plate*, when one exists.
-fn owner_of(roster: &Roster, plate: &str) -> Owner {
+///
+/// # Errors
+///
+/// Return [`CsvIoError::RiderlessSolo`] when *plate* names a solo entry that
+/// holds no rider.
+fn owner_of(roster: &Roster, plate: &str) -> Result<Owner, CsvIoError> {
     let Some(entry) = roster.resolve_plate(plate) else {
-        return Owner::New;
+        return Ok(Owner::New);
     };
     if entry.kind == EntryType::Team {
-        return Owner::Team(entry.id());
+        return Ok(Owner::Team(entry.id()));
     }
-    Owner::Solo(
-        entry.id(),
-        entry.riders.first().cloned().unwrap_or_default(),
-    )
+    let Some(rider) = entry.riders.first().cloned() else {
+        return Err(riderless_solo(&entry.plate));
+    };
+    Ok(Owner::Solo(entry.id(), rider))
 }
 
 /// What the pooled join does with one parsed member.
@@ -574,14 +599,21 @@ enum Join {
 
 /// Return whether the roster rider and the parsed rider differ.
 ///
-/// The preview builds every solo entry around exactly one rider, so the
-/// missing-rider fallback is unreachable; it keeps the commit panic-free.
-fn rider_differs(existing: Option<&Rider>, parsed: Option<&ParsedRider>) -> bool {
-    existing.zip(parsed).is_none_or(|(existing, parsed)| {
-        existing.first_name != parsed.first_name
-            || existing.last_name != parsed.last_name
-            || existing.sex != parsed.sex
-    })
+/// # Errors
+///
+/// Return [`CsvIoError::RiderlessSolo`] when either side holds no rider: a
+/// solo entry cannot be committed without one.
+fn rider_differs(
+    existing: Option<&Rider>,
+    parsed: Option<&ParsedRider>,
+    plate: &str,
+) -> Result<bool, CsvIoError> {
+    let (Some(existing), Some(parsed)) = (existing, parsed) else {
+        return Err(riderless_solo(plate));
+    };
+    Ok(existing.first_name != parsed.first_name
+        || existing.last_name != parsed.last_name
+        || existing.sex != parsed.sex)
 }
 
 /// Return *parsed*'s own plate, or an empty string when it names none.
@@ -610,25 +642,38 @@ fn relay_member(parsed: &ParsedRider) -> Rider {
 
 /// Return the one rider of a parsed solo entry.
 ///
-/// The preview builds every solo entry around exactly one rider, so the
-/// empty-rider fallback is unreachable; it keeps the commit panic-free.
-fn solo_rider(parsed: &ParsedEntry) -> Rider {
+/// # Errors
+///
+/// Return [`CsvIoError::RiderlessSolo`] when *parsed* holds no rider.
+fn solo_rider(parsed: &ParsedEntry) -> Result<Rider, CsvIoError> {
     parsed
         .riders
         .first()
-        .map_or_else(Rider::default, rider_from)
+        .map(rider_from)
+        .ok_or_else(|| riderless_solo(&parsed.plate))
 }
 
 /// Return the rider edit that applies *parsed*'s solo rider fields.
 ///
-/// The preview builds every solo entry around exactly one rider, so the
-/// blank-name fallback is unreachable; it keeps the commit panic-free.
-fn solo_rider_edit(parsed: &ParsedEntry) -> RiderEdit<'_> {
-    let rider = parsed.riders.first();
-    RiderEdit {
-        first_name: rider.map_or("", |rider| rider.first_name.as_str()),
-        last_name: rider.map_or("", |rider| rider.last_name.as_str()),
-        sex: rider.and_then(|rider| rider.sex.as_deref()),
+/// # Errors
+///
+/// Return [`CsvIoError::RiderlessSolo`] when *parsed* holds no rider.
+fn solo_rider_edit(parsed: &ParsedEntry) -> Result<RiderEdit<'_>, CsvIoError> {
+    let rider = parsed
+        .riders
+        .first()
+        .ok_or_else(|| riderless_solo(&parsed.plate))?;
+    Ok(RiderEdit {
+        first_name: &rider.first_name,
+        last_name: &rider.last_name,
+        sex: rider.sex.as_deref(),
+    })
+}
+
+/// Return the refusal for a solo entry that holds no rider.
+fn riderless_solo(plate: &str) -> CsvIoError {
+    CsvIoError::RiderlessSolo {
+        plate: plate.to_owned(),
     }
 }
 

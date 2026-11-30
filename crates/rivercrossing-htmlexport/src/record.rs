@@ -4,9 +4,10 @@
 //!
 //! The record is `camelCase` and sparse while the template context is
 //! `snake_case`, so one struct family cannot serve both. This module emits the
-//! record with Python's `json.dumps(indent=2, ensure_ascii=False)` layout and the
-//! oracle's exact key order, then escapes every `</` as `<\/` so the record can
-//! never close its own `<script>` element.
+//! record with Python's `json.dumps(indent=2, ensure_ascii=False)` layout and
+//! the oracle's exact key order, and writes `<`, `>` and `&` as the `\u003c`,
+//! `\u003e` and `\u0026` escapes, so a rider name can never close the record's
+//! own `<script>` element or open a new one.
 
 use std::fmt::Write as _;
 
@@ -37,10 +38,11 @@ enum Json {
 
 /// Return *payload* as the canonical `race-data` record.
 ///
-/// The text carries no trailing newline and every `</` is escaped as `<\/`.
+/// The text carries no trailing newline, and every `<`, `>` and `&` is a
+/// `\u003c`, `\u003e` or `\u0026` escape.
 #[must_use]
 pub fn to_json(payload: &RacePayload) -> String {
-    render(&record_json(payload)).replace("</", "<\\/")
+    render(&record_json(payload))
 }
 
 /// Read a `race-data` record back into a [`RacePayload`].
@@ -290,6 +292,12 @@ fn write_string(text: &str, out: &mut String) {
             '\t' => out.push_str("\\t"),
             '\u{8}' => out.push_str("\\b"),
             '\u{c}' => out.push_str("\\f"),
+            // A raw `<`/`>`/`&` could open an element or an entity inside the
+            // record's `<script>` element, so every one is written as an
+            // escape that JSON decodes back to the same character.
+            '<' => out.push_str("\\u003c"),
+            '>' => out.push_str("\\u003e"),
+            '&' => out.push_str("\\u0026"),
             // Writing to a `String` cannot fail, so the result is discarded.
             control if control < ' ' => {
                 let _ = write!(out, "\\u{:04x}", u32::from(control));

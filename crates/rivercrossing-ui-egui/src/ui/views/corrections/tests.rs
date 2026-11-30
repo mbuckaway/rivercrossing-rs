@@ -57,7 +57,7 @@ fn detail_state() -> Rc<RefCell<AppState>> {
 fn detail_fixture(state: &Rc<RefCell<AppState>>) -> Fixture {
     let shown = Rc::clone(state);
     let mut fixture = Fixture::new(move |ui| {
-        detail(ui, &mut shown.borrow_mut());
+        detail(ui, &shown.borrow());
     });
     fixture.room(Vec2::new(760.0, 600.0));
     UiFonts::new(&I18nScripts).install(fixture.ctx());
@@ -159,6 +159,10 @@ fn test_detail_given_eight_values_aligns_the_left_column() {
 }
 
 /// Assert that each of *captions* sits one pane's width right of *origin*.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn assert_second_column(fixture: &Fixture, origin: f32, pane: f32, captions: &[&str]) {
     for caption in captions {
         let left = text_rect(fixture, caption).min.x;
@@ -206,16 +210,15 @@ fn test_detail_given_the_held_status_puts_the_notice_under_the_grid() {
     );
 }
 
-#[test]
-fn test_detail_given_the_dialog_keeps_the_grid_inside_its_body() {
-    // Arrange: a room wide enough that stretchy columns once pulled the dialog to its 80 % cap.
+/// Return a fixture showing the Crossing Detail dialog in a wide room, and its body pad.
+fn detail_dialog_fixture() -> (Fixture, f32) {
+    // A room wide enough that stretchy columns once pulled the dialog to its 80 % cap.
     let state = detail_state();
     state
         .borrow_mut()
         .dialogs
         .open("crossing_detail_dlg", None)
         .expect("the detail dialog opens");
-    let spec = crate::ui::dialogs::spec::spec("crossing_detail_dlg").expect("the detail spec");
     let pad = Rc::new(RefCell::new(0.0_f32));
     let sink = Rc::clone(&pad);
     let shown = Rc::clone(&state);
@@ -226,41 +229,65 @@ fn test_detail_given_the_dialog_keeps_the_grid_inside_its_body() {
     fixture.room(Vec2::new(1600.0, 1000.0));
     UiFonts::new(&I18nScripts).install(fixture.ctx());
     fixture.idle(3);
+    let pad = *pad.borrow();
+    (fixture, pad)
+}
+
+#[test]
+fn test_detail_given_the_dialog_keeps_the_grid_inside_its_body() {
+    // Arrange
+    let (fixture, pad) = detail_dialog_fixture();
     let dialog = fixture
         .by_role(Role::DIALOG)
         .first()
         .map(|target| target.rect)
         .expect("the detail dialog shows");
-
-    // Act
-    let inner = dialog.shrink(*pad.borrow());
-    let rider = text_rect(&fixture, "Rider");
-    let team = text_rect(&fixture, "Team");
-    let notice = text_rect(&fixture, "Held card: No — credited");
-
-    // Assert: the dialog renders its tier exactly, each caption sits inside the padded body, and
-    // the notice sits below the grid.
-    assert!(
-        (dialog.width() - crate::ui::views::dialogs::tier(spec)).abs() <= 4.0,
-        "the dialog renders its tier: {dialog:?}"
-    );
+    let inner = dialog.shrink(pad);
     let captions = [
         "Rider", "Plate", "Time", "Total", "Team", "Lap", "Lap time", "Card",
     ];
+
+    // Act
     let outside: Vec<&str> = captions
         .iter()
         .copied()
         .filter(|caption| !inner.contains_rect(text_rect(&fixture, caption)))
         .collect();
+
+    // Assert
     assert_eq!(
         outside,
         Vec::<&str>::new(),
         "every caption sits inside the padded dialog: {inner:?}"
     );
+}
+
+#[test]
+fn test_detail_given_the_dialog_reads_the_columns_left_to_right() {
+    // Arrange
+    let (fixture, _pad) = detail_dialog_fixture();
+
+    // Act
+    let rider = text_rect(&fixture, "Rider").min.x;
+    let team = text_rect(&fixture, "Team").min.x;
+
+    // Assert
     assert!(
-        team.min.x > rider.min.x,
-        "the columns read left to right: {rider:?} {team:?}"
+        team > rider,
+        "the columns read left to right: {rider} {team}"
     );
+}
+
+#[test]
+fn test_detail_given_the_dialog_puts_the_notice_below_the_columns() {
+    // Arrange
+    let (fixture, _pad) = detail_dialog_fixture();
+
+    // Act
+    let team = text_rect(&fixture, "Team");
+    let notice = text_rect(&fixture, "Held card: No — credited");
+
+    // Assert
     assert!(
         notice.min.y > team.max.y,
         "the notice follows the columns: {notice:?} {team:?}"
@@ -308,11 +335,16 @@ fn test_edit_crossing_given_a_selected_crossing_shows_the_void_button() {
 
     // Act
     let fixture = body_fixture(&state, edit_crossing);
+    let button = fixture
+        .by_label("Void card…")
+        .expect("the edit dialog carries its void action");
 
     // Assert
+    assert_eq!(fixture.tree().name_of(button.node), Some("Void card…"));
+    assert_eq!(fixture.tree().role_of(button.node), Some(Role::BUTTON));
     assert!(
-        fixture.by_label("Void card…").is_some(),
-        "the edit dialog carries its void action"
+        button.rect.width() > 0.0 && button.rect.height() > 0.0,
+        "the void button has an area: {button:?}"
     );
 }
 

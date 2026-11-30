@@ -745,6 +745,72 @@ fn reconfigure_accepts_ten_jokers() {
 }
 
 #[test]
+fn reconfigure_rejects_zero_decks_and_changes_nothing() {
+    // Arrange
+    let mut shoe = Shoe::new(1, 0, 3, JokersMode::PerDeck).expect("the config is valid");
+    let mut reference = Shoe::new(1, 0, 3, JokersMode::PerDeck).expect("the config is valid");
+    let expected = reference.deal().expect("the first card");
+
+    // Act
+    let result = shoe.reconfigure(0, 0, JokersMode::PerDeck);
+    let actual = shoe.deal().expect("the first card is still there");
+
+    // Assert
+    assert_eq!(
+        result,
+        Err(CardsError::InvalidConfig {
+            decks: 0,
+            jokers_per_deck: 0
+        })
+    );
+    assert_eq!(actual, expected);
+    assert_eq!(shoe.remaining(), 51);
+}
+
+#[test]
+fn reconfigure_rejects_more_than_ten_jokers_and_changes_nothing() {
+    // Arrange
+    let mut shoe = Shoe::new(1, 0, 3, JokersMode::PerDeck).expect("the config is valid");
+
+    // Act
+    let result = shoe.reconfigure(1, 11, JokersMode::PerDeck);
+
+    // Assert
+    assert_eq!(
+        result,
+        Err(CardsError::InvalidConfig {
+            decks: 1,
+            jokers_per_deck: 11
+        })
+    );
+    assert_eq!(shoe.remaining(), 52);
+    assert_eq!(shoe.jokers_in_cycle(), 0);
+}
+
+#[test]
+fn reconfigure_accepts_the_largest_per_deck_configuration() {
+    // Arrange
+    let mut shoe = Shoe::new(1, 0, 0, JokersMode::PerDeck).expect("the config is valid");
+
+    // Act
+    shoe.reconfigure(255, 10, JokersMode::PerDeck)
+        .expect("the largest configuration is valid");
+
+    // Assert
+    assert_eq!(shoe.jokers_in_cycle(), 2_550);
+    assert_eq!(shoe.remaining(), 255 * 62);
+}
+
+#[test]
+fn jokers_in_cycle_for_the_largest_per_deck_configuration_is_not_capped() {
+    // Act
+    let shoe = Shoe::new(255, 10, 1, JokersMode::PerDeck).expect("the largest config is valid");
+
+    // Assert
+    assert_eq!(shoe.jokers_in_cycle(), 2_550);
+}
+
+#[test]
 fn reconfigure_when_closed_is_refused_and_changes_nothing() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, 3, JokersMode::PerDeck).expect("the config is valid");

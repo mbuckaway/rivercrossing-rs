@@ -9,10 +9,10 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 
-use crate::http::{HttpRequest, HttpResponse, Transport};
+use crate::http::{HttpRequest, HttpResponse, Transport, TransportError};
 
-/// One scripted answer: a status and body, or a transport failure reason.
-type Answer = Result<(u16, Vec<u8>), String>;
+/// One scripted answer: a status and body, or a transport failure.
+type Answer = Result<(u16, Vec<u8>), TransportError>;
 
 /// The transport double: replay the scripted answers, record every request.
 #[derive(Debug, Default)]
@@ -36,11 +36,13 @@ impl MockTransport {
 
     /// Return a transport whose one answer is the transport failure `reason`.
     pub(crate) fn failing(reason: &str) -> Self {
+        Self::failing_with(TransportError::Other(reason.to_owned()))
+    }
+
+    /// Return a transport whose one answer is *error*.
+    pub(crate) fn failing_with(error: TransportError) -> Self {
         let transport = Self::default();
-        transport
-            .answers
-            .borrow_mut()
-            .push_back(Err(reason.to_owned()));
+        transport.answers.borrow_mut().push_back(Err(error));
         transport
     }
 
@@ -51,12 +53,14 @@ impl MockTransport {
 }
 
 impl Transport for MockTransport {
-    fn send(&self, request: &HttpRequest) -> Result<HttpResponse, String> {
+    fn send(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError> {
         self.calls.borrow_mut().push(request.clone());
         match self.answers.borrow_mut().pop_front() {
             Some(Ok((status, body))) => Ok(HttpResponse { status, body }),
-            Some(Err(reason)) => Err(reason),
-            None => Err("mock transport has no scripted response".to_owned()),
+            Some(Err(error)) => Err(error),
+            None => Err(TransportError::Other(
+                "mock transport has no scripted response".to_owned(),
+            )),
         }
     }
 }

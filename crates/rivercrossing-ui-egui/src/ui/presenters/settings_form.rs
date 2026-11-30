@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The settings dialog's form values, their validation and the appearance radios.
+//! The settings dialog's form values and their validation.
 //!
 //! The rules follow the Python oracle's `ui/presenters/settings.py` and
 //! `ui/views/settings.py`: the combined appearance picker writes the theme id and
@@ -8,14 +8,6 @@
 //! its 1 km/h floor. The `ArtCraft` contrast, density and text-size axes are
 //! additive controls outside the frozen fields. Every field the dialog has no
 //! control for carries through unchanged.
-
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the EPIC-12c views wire these decisions in a later phase; phase 1 unit-tests them"
-    )
-)]
 
 use craft::theme::Variants;
 use rivercrossing_store::settings::AppSettings;
@@ -237,19 +229,4 @@ pub(crate) fn set_appearance(form: &mut FormValues, value: &str) {
     };
     theme.clone_into(&mut form.theme);
     appearance.clone_into(&mut form.appearance);
-}
-
-/// Return the checked appearance radio's spelling.
-///
-/// Light wins over Dark. Neither checked is the System radio's own state, so a
-/// form that carries both false reads `system`.
-#[must_use]
-pub(crate) fn appearance_for_radio(light: bool, dark: bool) -> &'static str {
-    if light {
-        return "light";
-    }
-    if dark {
-        return "dark";
-    }
-    "system"
 }

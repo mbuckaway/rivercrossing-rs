@@ -891,7 +891,10 @@ fn test_rows_given_a_solo_and_a_team_lists_every_rider_with_its_cells() -> Resul
     )?;
 
     // Act
-    let rendered = rows(&roster);
+    let rendered: Vec<RiderRow> = rows(&roster)
+        .into_iter()
+        .map(|entry_row| entry_row.row)
+        .collect();
 
     // Assert
     assert_eq!(
@@ -918,6 +921,42 @@ fn test_rows_given_a_solo_and_a_team_lists_every_rider_with_its_cells() -> Resul
 }
 
 #[test]
+fn test_rows_tag_each_rider_with_its_entry_and_index() -> Result<(), String> {
+    // Arrange
+    let mut roster = pooled(4)?;
+    add_solo(&mut roster, "Ada", "Lovelace", "101")?;
+    add_pooled_team(
+        &mut roster,
+        "Alpha",
+        &[("Grace", "Hopper", "201"), ("Alan", "Turing", "202")],
+    )?;
+
+    // Act
+    let rendered = rows(&roster);
+
+    // Assert: every row's (entry, rider_index) resolves to the rider its name cell shows.
+    let identities: Vec<(bool, &str)> = rendered
+        .iter()
+        .map(|entry_row| {
+            let matches = roster
+                .entry_by_key(&entry_row.entry.0)
+                .and_then(|entry| entry.riders.get(entry_row.rider_index))
+                .is_some_and(|rider| rider.full_name() == entry_row.row.name);
+            (matches, entry_row.row.name.as_str())
+        })
+        .collect();
+    assert_eq!(
+        identities,
+        vec![
+            (true, "Ada Lovelace"),
+            (true, "Grace Hopper"),
+            (true, "Alan Turing")
+        ]
+    );
+    Ok(())
+}
+
+#[test]
 fn test_rows_on_a_relay_ride_shows_the_entry_plate_for_every_rider() -> Result<(), String> {
     // Arrange
     let mut roster = relay()?;
@@ -935,7 +974,7 @@ fn test_rows_on_a_relay_ride_shows_the_entry_plate_for_every_rider() -> Result<(
     assert_eq!(
         rendered
             .iter()
-            .map(|row| row.plate.as_str())
+            .map(|entry_row| entry_row.row.plate.as_str())
             .collect::<Vec<_>>(),
         vec!["7", "7"]
     );
@@ -961,7 +1000,10 @@ fn test_filter_rows_matches_plate_name_and_team_case_insensitively(
         "Alpha",
         &[("Grace", "Hopper", "201"), ("Alan", "Turing", "202")],
     )?;
-    let rendered = rows(&roster);
+    let rendered: Vec<RiderRow> = rows(&roster)
+        .into_iter()
+        .map(|entry_row| entry_row.row)
+        .collect();
 
     // Act
     let filtered = filter_rows(&rendered, search);
@@ -981,7 +1023,10 @@ fn test_filter_rows_matches_a_name_substring() -> Result<(), String> {
         "Alpha",
         &[("Grace", "Hopper", "201"), ("Alan", "Turing", "202")],
     )?;
-    let rendered = rows(&roster);
+    let rendered: Vec<RiderRow> = rows(&roster)
+        .into_iter()
+        .map(|entry_row| entry_row.row)
+        .collect();
 
     // Act
     let filtered = filter_rows(&rendered, "hopper");

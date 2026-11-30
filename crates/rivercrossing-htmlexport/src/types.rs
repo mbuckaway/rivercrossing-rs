@@ -103,7 +103,7 @@ pub struct RideInfo {
 }
 
 /// The five independent publish settings, plus the render-only loop length.
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "mirrors the oracle's five independent publish settings; a bitflags type would obscure them"
 )]

@@ -412,6 +412,10 @@ fn infobar(ui: &mut Ui, state: &AppState) {
 ///
 /// The picked value comes from `AppState::setup_radios` because the frozen field map has no radio
 /// kind; the frozen ids remain the widgets' ids.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn radio_pair(
     ui: &mut Ui,
     group: &'static str,

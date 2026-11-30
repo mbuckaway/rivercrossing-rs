@@ -53,6 +53,12 @@ pub enum CsvIoError {
         /// The plate that the standings do not hold.
         plate: String,
     },
+    /// A committed solo entry holds no rider.
+    #[error("solo entry '{plate}' has no rider")]
+    RiderlessSolo {
+        /// The plate of the entry that holds no rider.
+        plate: String,
+    },
     /// The roster refused a mutation.
     #[error(transparent)]
     Roster(#[from] RosterError),

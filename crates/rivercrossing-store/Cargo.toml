@@ -11,9 +11,9 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-rivercrossing-cards = { path = "../rivercrossing-cards", version = "=2.0.1" }
-rivercrossing-ride = { path = "../rivercrossing-ride", version = "=2.0.1" }
-rivercrossing-roster = { path = "../rivercrossing-roster", version = "=2.0.1" }
+rivercrossing-cards = { path = "../rivercrossing-cards", version = "2.0.1" }
+rivercrossing-ride = { path = "../rivercrossing-ride", version = "2.0.1" }
+rivercrossing-roster = { path = "../rivercrossing-roster", version = "2.0.1" }
 rusqlite = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

@@ -280,7 +280,7 @@ fn test_to_json_given_a_show_times_off_payload_omits_the_time_keys() {
 }
 
 #[test]
-fn test_to_json_given_a_team_name_with_a_script_end_tag_escapes_the_slash() {
+fn test_to_json_given_a_team_name_with_a_script_end_tag_escapes_the_angle_brackets() {
     // Arrange
     let mut payload = flagged_payload();
     payload.results[0].entry = "Moss </script> Riders".to_owned();
@@ -289,8 +289,43 @@ fn test_to_json_given_a_team_name_with_a_script_end_tag_escapes_the_slash() {
     let text = to_json(&payload);
 
     // Assert
-    assert!(text.contains(r#""entry": "Moss <\/script> Riders""#));
+    assert!(text.contains(r#""entry": "Moss \u003c/script\u003e Riders""#));
     assert!(!text.contains("</script>"));
+}
+
+#[test]
+fn test_to_json_given_a_comment_open_script_name_escapes_markup_and_ampersands() {
+    // Arrange
+    let mut payload = flagged_payload();
+    payload.results[0].entry = "<!--<script> & Riders".to_owned();
+
+    // Act
+    let text = to_json(&payload);
+
+    // Assert
+    assert_eq!(
+        (text.contains('<'), text.contains('>'), text.contains('&')),
+        (false, false, false)
+    );
+    assert!(text.contains(r#""entry": "\u003c!--\u003cscript\u003e \u0026 Riders""#));
+}
+
+#[test]
+fn test_to_json_given_a_comment_open_script_name_round_trips_through_from_record() {
+    // Arrange
+    let mut payload = flagged_payload();
+    payload.results[0].entry = "<!--<script> & Riders".to_owned();
+    let text = to_json(&payload);
+
+    // Act
+    let value: Value = serde_json::from_str(&text).expect("the record parses");
+    let read = from_record(&value).expect("the record reads back");
+
+    // Assert
+    assert_eq!(
+        read.results.first().map(|row| row.entry.as_str()),
+        Some("<!--<script> & Riders")
+    );
 }
 
 #[test]

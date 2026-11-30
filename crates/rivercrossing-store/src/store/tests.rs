@@ -4183,13 +4183,13 @@ fn test_store_load_engine_a_u8_overflow_returns_out_of_range(
 }
 
 #[test]
-fn test_store_load_engine_materialises_the_stored_logo() {
+fn test_store_load_engine_materialises_the_stored_logo_to_a_stable_path() {
     // Arrange
     let (directory, mut store) = temp_store();
-    let logo_path = directory.path().join("logo.png");
-    std::fs::write(&logo_path, b"png-bytes").expect("the logo file is written");
+    let old_logo = directory.path().join("logo.png");
+    std::fs::write(&old_logo, b"old-logo").expect("the logo file is written");
     let mut config = config();
-    config.logo_path = Some(logo_path);
+    config.logo_path = Some(old_logo);
     let ride_id = store
         .create_ride(&config, None)
         .expect("the ride is created");
@@ -4198,6 +4198,13 @@ fn test_store_load_engine_materialises_the_stored_logo() {
     let first = store
         .load_engine(ride_id)
         .expect("the first engine rebuilds");
+    let new_logo = directory.path().join("new-logo.png");
+    std::fs::write(&new_logo, b"new-logo").expect("the new logo file is written");
+    let mut edited = config_named("GORBA EPIC 2026");
+    edited.logo_path = Some(new_logo);
+    store
+        .update_ride_config(ride_id, &edited)
+        .expect("the config updates");
     let second = store
         .load_engine(ride_id)
         .expect("the second engine rebuilds");
@@ -4213,17 +4220,16 @@ fn test_store_load_engine_materialises_the_stored_logo() {
         .logo_path
         .clone()
         .expect("the logo materialises");
-    assert_ne!(first_path, second_path);
+    assert_eq!(first_path, second_path);
     assert_eq!(
-        std::fs::read(&first_path).expect("the first logo reads"),
-        b"png-bytes"
+        second_path,
+        std::env::temp_dir().join(format!("rivercrossing-ride-{ride_id}.png"))
     );
     assert_eq!(
-        std::fs::read(&second_path).expect("the second logo reads"),
-        b"png-bytes"
+        std::fs::read(&second_path).expect("the stable logo reads"),
+        b"new-logo"
     );
     drop(std::fs::remove_file(&first_path));
-    drop(std::fs::remove_file(&second_path));
 }
 
 #[test]

@@ -4,6 +4,7 @@
 
 use serde_json::Value;
 use url::form_urlencoded::Serializer;
+use zeroize::Zeroizing;
 
 use crate::auth::BasicAuth;
 use crate::error::WordPressError;
@@ -19,16 +20,44 @@ pub(crate) enum Method {
 }
 
 /// One request handed to the [`Transport`] seam.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct HttpRequest {
     /// The method.
     pub(crate) method: Method,
     /// The absolute URL.
     pub(crate) url: String,
-    /// The headers, in send order.
-    pub(crate) headers: Vec<(String, String)>,
+    /// The headers, in send order; every value wipes itself on drop.
+    pub(crate) headers: Vec<(String, Zeroizing<String>)>,
     /// The JSON body, when the request carries one.
     pub(crate) body: Option<Vec<u8>>,
+}
+
+/// Render the request with the `Authorization` header redacted.
+///
+/// The header carries Basic credentials, and the transport double's derived
+/// `Debug` prints every recorded request, so the value never reaches a log.
+impl std::fmt::Debug for HttpRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let headers: Vec<(&str, &str)> = self
+            .headers
+            .iter()
+            .map(|(name, value)| {
+                let shown = if name.eq_ignore_ascii_case("authorization") {
+                    "<redacted>"
+                } else {
+                    value.as_str()
+                };
+                (name.as_str(), shown)
+            })
+            .collect();
+        formatter
+            .debug_struct("HttpRequest")
+            .field("method", &self.method)
+            .field("url", &self.url)
+            .field("headers", &headers)
+            .field("body", &self.body)
+            .finish()
+    }
 }
 
 /// One response from the [`Transport`] seam.
@@ -40,6 +69,27 @@ pub(crate) struct HttpResponse {
     pub(crate) body: Vec<u8>,
 }
 
+/// A failure at the HTTP boundary.
+///
+/// The variant names the cause so a caller can tell a status answer from an
+/// I/O failure; the text is rendered through `Display`, and no separate
+/// `source()` repeats it.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum TransportError {
+    /// The agent answered with an HTTP error status.
+    #[error("http status {status}")]
+    Status {
+        /// The status that the agent reported.
+        status: u16,
+    },
+    /// The connection, TLS session or body read failed.
+    #[error("io: {0}")]
+    Io(std::io::Error),
+    /// The agent raised a failure with no status or I/O cause.
+    #[error("{0}")]
+    Other(String),
+}
+
 /// The HTTP boundary.
 ///
 /// The unit tests substitute a recording mock; the production implementation
@@ -49,9 +99,9 @@ pub(crate) trait Transport {
     ///
     /// # Errors
     ///
-    /// Return `Err` with the transport's failure reason when no response
-    /// arrived: a connection, TLS, timeout or body-limit failure.
-    fn send(&self, request: &HttpRequest) -> Result<HttpResponse, String>;
+    /// Return [`TransportError`] when no response arrived: a connection, TLS,
+    /// timeout or body-limit failure.
+    fn send(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError>;
 }
 
 /// Return true when the URL's scheme is `https`, case-insensitively.
@@ -126,7 +176,10 @@ pub(crate) fn build_request(
     require_https(url)?;
     let mut headers = vec![
         ("Authorization".to_owned(), auth.header_value()),
-        ("Accept".to_owned(), "application/json".to_owned()),
+        (
+            "Accept".to_owned(),
+            Zeroizing::new("application/json".to_owned()),
+        ),
     ];
     let Some(body) = body else {
         return Ok(HttpRequest {
@@ -138,7 +191,7 @@ pub(crate) fn build_request(
     };
     headers.push((
         "Content-Type".to_owned(),
-        "application/json; charset=utf-8".to_owned(),
+        Zeroizing::new("application/json; charset=utf-8".to_owned()),
     ));
     Ok(HttpRequest {
         method: Method::Post,
@@ -169,8 +222,8 @@ pub(crate) fn request_json_with(
     body: Option<Vec<u8>>,
 ) -> Result<Value, WordPressError> {
     let request = build_request(url, auth, body)?;
-    let response = transport.send(&request).map_err(|reason| {
-        WordPressError::unavailable(format!("WordPress site {url} is unavailable: {reason}"))
+    let response = transport.send(&request).map_err(|error| {
+        WordPressError::unavailable(format!("WordPress site {url} is unavailable: {error}"))
     })?;
     if response.status >= 400 {
         return Err(status_error(url, response.status, &response.body));

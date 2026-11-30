@@ -7,7 +7,37 @@ use std::time::Duration;
 use pretty_assertions::assert_eq;
 use ureq::config::RedirectAuthHeaders;
 
-use super::agent_config;
+use super::{TransportError, agent_config};
+
+#[test]
+fn test_transport_error_from_a_status_code_keeps_the_status() {
+    // Act
+    let error = TransportError::from(ureq::Error::StatusCode(503));
+
+    // Assert
+    assert!(matches!(error, TransportError::Status { status: 503 }));
+}
+
+#[test]
+fn test_transport_error_from_an_io_error_keeps_the_cause() {
+    // Act
+    let error = TransportError::from(ureq::Error::Io(std::io::Error::other("reset")));
+
+    // Assert
+    assert!(matches!(
+        error,
+        TransportError::Io(ref cause) if cause.kind() == std::io::ErrorKind::Other
+    ));
+}
+
+#[test]
+fn test_transport_error_from_another_agent_error_keeps_its_text() {
+    // Act
+    let error = TransportError::from(ureq::Error::HostNotFound);
+
+    // Assert
+    assert!(matches!(error, TransportError::Other(ref text) if text == "host not found"));
+}
 
 #[test]
 fn test_transport_config_treats_status_as_values() {

@@ -474,6 +474,93 @@ fn test_backup_restore_clears_the_wal_and_shm_sidecars() {
     assert!(!shm.exists());
 }
 
+#[test]
+fn test_backup_restore_given_an_unremovable_sidecar_keeps_the_database_openable() {
+    // Arrange: a non-empty directory in the `-wal` slot cannot be deleted, so
+    // the cleanup after the copy fails.
+    let directory = tempfile::tempdir().expect("the test directory is created");
+    let db_path = directory.path().join("rides.db");
+    create_database(&db_path);
+    let clock = FakeClock::new(instant(10, 0));
+    let backup_path = run(&db_path, DEFAULT_KEEP, &clock).expect("the backup runs");
+    let conn = Connection::open(&db_path).expect("the live database opens");
+    conn.execute("DELETE FROM ride", [])
+        .expect("the ride deletes");
+    drop(conn);
+    let wal = directory.path().join("rides.db-wal");
+    std::fs::create_dir(&wal).expect("the wal slot is a directory");
+    std::fs::write(wal.join("held"), b"stale").expect("the directory holds a file");
+    std::fs::write(directory.path().join("rides.db-shm"), b"stale")
+        .expect("the stale shm is planted");
+
+    // Act
+    let result = restore(&backup_path, &db_path);
+
+    // Assert: the restore reports the failed cleanup, yet the new main file
+    // stands alone beside no `-wal`/`-shm` pair, so the database opens.
+    assert!(matches!(result, Err(StoreError::Io(_))));
+    assert_eq!(ride_names(&db_path), ["GORBA EPIC 2026".to_owned()]);
+    assert!(!wal.exists());
+    assert!(!directory.path().join("rides.db-shm").exists());
+}
+
+#[test]
+fn test_backup_restore_after_an_unremovable_sidecar_succeeds_once_it_is_cleared() {
+    // Arrange
+    let directory = tempfile::tempdir().expect("the test directory is created");
+    let db_path = directory.path().join("rides.db");
+    create_database(&db_path);
+    let clock = FakeClock::new(instant(10, 0));
+    let backup_path = run(&db_path, DEFAULT_KEEP, &clock).expect("the backup runs");
+    let conn = Connection::open(&db_path).expect("the live database opens");
+    conn.execute("DELETE FROM ride", [])
+        .expect("the ride deletes");
+    drop(conn);
+    let wal = directory.path().join("rides.db-wal");
+    std::fs::create_dir(&wal).expect("the wal slot is a directory");
+    std::fs::write(wal.join("held"), b"stale").expect("the directory holds a file");
+    restore(&backup_path, &db_path).expect_err("the first restore reports the failed cleanup");
+    std::fs::remove_dir_all(directory.path().join("rides.db-wal.restoring"))
+        .expect("the operator clears the stuck sidecar");
+
+    // Act
+    restore(&backup_path, &db_path).expect("the recovered restore succeeds");
+
+    // Assert
+    assert_eq!(ride_names(&db_path), ["GORBA EPIC 2026".to_owned()]);
+    assert!(
+        std::fs::read_dir(directory.path())
+            .expect("the database directory reads")
+            .all(|entry| !file_name(&entry.expect("the entry reads").path())
+                .contains(".restoring"))
+    );
+}
+
+#[test]
+fn test_backup_restore_given_a_sidecar_that_cannot_be_moved_keeps_the_old_database() {
+    // Arrange: a non-empty directory where the stash would go blocks the move
+    // of the stale `-wal`, so the main file is never replaced.
+    let directory = tempfile::tempdir().expect("the test directory is created");
+    let db_path = directory.path().join("rides.db");
+    create_database(&db_path);
+    let clock = FakeClock::new(instant(10, 0));
+    let backup_path = run(&db_path, DEFAULT_KEEP, &clock).expect("the backup runs");
+    let wal = directory.path().join("rides.db-wal");
+    std::fs::write(&wal, b"stale").expect("the stale wal is planted");
+    let stash = directory.path().join("rides.db-wal.restoring");
+    std::fs::create_dir(&stash).expect("the stash slot is a directory");
+    std::fs::write(stash.join("held"), b"left over").expect("the directory holds a file");
+
+    // Act
+    let result = restore(&backup_path, &db_path);
+
+    // Assert: the copy never ran, so the old main file opens with its ride and
+    // its own sidecar still in place.
+    assert!(matches!(result, Err(StoreError::Io(_))));
+    assert!(wal.exists());
+    assert_eq!(ride_names(&db_path), ["GORBA EPIC 2026".to_owned()]);
+}
+
 // -------------------------------------------------------- schedule_hourly
 
 #[test]

@@ -2298,6 +2298,36 @@ fn test_change_plate_pooled_given_an_unknown_rider_plate_refuses() {
 }
 
 #[test]
+fn test_change_plate_pooled_given_a_rider_from_another_team_refuses() {
+    // Arrange
+    let mut roster = mixed();
+    let first = roster
+        .create_team_entry(team_fields("Trail Blazers", riders(&["1", "2"])))
+        .expect("a valid team is accepted");
+    let second = roster
+        .create_team_entry(team_fields("Moss Riders", riders(&["3", "4"])))
+        .expect("a valid team is accepted");
+
+    // Act
+    let result = roster.change_plate(PlateChange {
+        entry: &first,
+        rider_plate: Some("3"),
+        plate: "9",
+    });
+
+    // Assert
+    assert_eq!(
+        (result, created(&roster, &second).riders[0].plate.as_deref()),
+        (
+            Err(RosterError::RiderNotFound {
+                description: "rider is not on any entry in this roster".to_owned(),
+            }),
+            Some("3")
+        )
+    );
+}
+
+#[test]
 fn test_change_plate_solo_given_a_blank_plate_refuses() {
     let mut roster = mixed();
     let id = roster

@@ -70,7 +70,15 @@ impl LogoTextures {
 }
 
 /// Decode the PNG at *path* into a colour image, or `None` when it cannot be read.
+///
+/// The file's metadata length is checked before the read, so an oversized pick
+/// never loads into memory; the post-read length check stays as a guard against
+/// a file that grows between the two calls.
 fn decode(path: &Path) -> Option<ColorImage> {
+    let length = std::fs::metadata(path).ok()?.len();
+    if length > MAX_BYTES {
+        return None;
+    }
     let bytes = std::fs::read(path).ok()?;
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_BYTES {
         return None;

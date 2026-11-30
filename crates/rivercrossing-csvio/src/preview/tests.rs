@@ -257,6 +257,22 @@ fn test_preview_given_a_team_nameless_row_returns_missing_name() {
 }
 
 #[test]
+fn test_preview_given_a_quoted_newline_numbers_later_rows_by_their_file_line() {
+    let preview = run(&csv(
+        "Ada,Lovelace,solo,,7,\"line one\nline two\",\nGrace,Hopper,duo,,8,,\n",
+    ));
+
+    assert_eq!(
+        preview.conflicts,
+        vec![conflict(
+            4,
+            ProblemCode::UnknownType,
+            "unknown entry type \"duo\""
+        )]
+    );
+}
+
+#[test]
 fn test_preview_given_an_invalid_sex_returns_an_invalid_sex_conflict() {
     let preview = run(&csv("Ada,Lovelace,solo,,7,,X\n"));
 
@@ -1627,9 +1643,16 @@ fn test_preview_compare_plates_given_different_lengths_orders_by_value() {
 }
 
 #[test]
-fn test_preview_compare_plates_given_a_numeric_tie_orders_lexicographically() {
-    assert_eq!(compare_plates("07", "7"), Ordering::Less);
+fn test_preview_compare_plates_given_a_numeric_tie_orders_as_equal() {
+    assert_eq!(compare_plates("07", "7"), Ordering::Equal);
+    assert_eq!(compare_plates("007", "7"), Ordering::Equal);
     assert_eq!(compare_plates("7", "7"), Ordering::Equal);
+}
+
+#[test]
+fn test_preview_compare_plates_ignores_leading_zeros_when_ordering_by_value() {
+    assert_eq!(compare_plates("007", "8"), Ordering::Less);
+    assert_eq!(compare_plates("10", "009"), Ordering::Greater);
 }
 
 // ============================================================== the size cap
@@ -1694,6 +1717,23 @@ fn test_preview_given_an_oversized_file_refuses_it() -> Result<(), Box<dyn std::
             if size == MAX_PREVIEW_BYTES + 1 && limit == MAX_PREVIEW_BYTES
     ));
     Ok(())
+}
+
+#[test]
+fn test_preview_bytes_given_an_oversized_payload_refuses_it() {
+    // Arrange: one byte over the cap, without touching the filesystem.
+    let length = usize::try_from(MAX_PREVIEW_BYTES).expect("the cap fits a usize") + 1;
+    let payload = vec![b'x'; length];
+
+    // Act
+    let result = preview_bytes(Path::new(SOURCE), &payload, &relay_roster(), options());
+
+    // Assert
+    assert!(matches!(
+        result,
+        Err(CsvIoError::TooLarge { size, limit })
+            if size == MAX_PREVIEW_BYTES + 1 && limit == MAX_PREVIEW_BYTES
+    ));
 }
 
 #[test]

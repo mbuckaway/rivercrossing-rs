@@ -550,7 +550,10 @@ fn test_team_rows_list_every_team_with_its_plate_and_size() -> Result<(), String
     add_empty_team(&mut roster, "Bravo")?;
 
     // Act
-    let rendered = rows(&roster, false);
+    let rendered: Vec<TeamRow> = rows(&roster, false)
+        .into_iter()
+        .map(|entry_row| entry_row.row)
+        .collect();
 
     // Assert
     assert_eq!(
@@ -601,9 +604,66 @@ fn test_team_rows_given_single_member_only_hides_larger_teams() -> Result<(), St
     assert_eq!(
         rendered
             .iter()
-            .map(|row| row.name.as_str())
+            .map(|entry_row| entry_row.row.name.as_str())
             .collect::<Vec<_>>(),
         vec!["Bravo"]
+    );
+    Ok(())
+}
+
+#[test]
+fn test_team_rows_given_a_skipped_team_keeps_each_kept_entry_identity() -> Result<(), String> {
+    // Arrange: Alpha (two riders) is skipped by the single-member filter; Bravo and Charlie stay.
+    let mut roster = pooled(6)?;
+    add_pooled_team(
+        &mut roster,
+        "Alpha",
+        &[("Ada", "Lovelace", "101"), ("Alan", "Turing", "102")],
+    )?;
+    roster
+        .create_team_entry_of_one(TeamFields {
+            display_name: "Bravo",
+            riders: vec![Rider {
+                first_name: "Grace".to_owned(),
+                last_name: "Hopper".to_owned(),
+                plate: Some("201".to_owned()),
+                ..Rider::default()
+            }],
+            plate: None,
+            logo_card: None,
+        })
+        .map_err(|error| error.to_string())?;
+    roster
+        .create_team_entry_of_one(TeamFields {
+            display_name: "Charlie",
+            riders: vec![Rider {
+                first_name: "Katherine".to_owned(),
+                last_name: "Johnson".to_owned(),
+                plate: Some("301".to_owned()),
+                ..Rider::default()
+            }],
+            plate: None,
+            logo_card: None,
+        })
+        .map_err(|error| error.to_string())?;
+
+    // Act
+    let rendered = rows(&roster, true);
+
+    // Assert: each kept row names the team its own entry id resolves to, so the skip never shifts
+    // a later row onto the wrong entry.
+    let named: Vec<(&str, Option<&str>)> = rendered
+        .iter()
+        .map(|entry_row| {
+            let owner = roster
+                .entry_by_key(&entry_row.entry.0)
+                .map(|entry| entry.display_name.as_str());
+            (entry_row.row.name.as_str(), owner)
+        })
+        .collect();
+    assert_eq!(
+        named,
+        vec![("Bravo", Some("Bravo")), ("Charlie", Some("Charlie"))]
     );
     Ok(())
 }
@@ -622,7 +682,7 @@ fn test_team_rows_never_lists_a_solo_entry() -> Result<(), String> {
     assert_eq!(
         rendered
             .iter()
-            .map(|row| row.name.as_str())
+            .map(|entry_row| entry_row.row.name.as_str())
             .collect::<Vec<_>>(),
         vec!["Alpha"]
     );

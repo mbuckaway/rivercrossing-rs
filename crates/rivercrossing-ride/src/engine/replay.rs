@@ -192,7 +192,12 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
                 Ok(())
             }
             EventAction::Stop => {
-                self.stop()?;
+                let stopped_at = payload_timestamp(&event.payload, "stopped_at")?;
+                let reason = match event.payload.get("reason") {
+                    Some(value) => payload_scalar(value),
+                    None => self.stop_reason(stopped_at)?,
+                };
+                self.stop_at(stopped_at, &reason)?;
                 Ok(())
             }
             EventAction::Finish => {

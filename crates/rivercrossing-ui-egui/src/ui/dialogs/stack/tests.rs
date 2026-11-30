@@ -1,25 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Unit tests for the dialog stack: open, close, Esc, Enter, Tab and focus return.
+//! Unit tests for the dialog stack: open, close, Esc, Enter and focus return.
 
 use std::collections::BTreeMap;
 
 use super::{DialogError, DialogEvent, DialogStack, Focus, Key, OpenDialog};
 use crate::ui::dialogs::spec::Button;
-
-/// Route the key to the stack `count` times and return the top dialog's focus after each press.
-fn press(
-    stack: &mut DialogStack,
-    key: Key,
-    count: usize,
-) -> Result<Vec<Option<Focus>>, DialogError> {
-    let mut focuses = Vec::with_capacity(count);
-    for _ in 0..count {
-        assert_eq!(stack.key(key)?, Some(DialogEvent::FocusChanged));
-        focuses.push(stack.top().map(|dialog| dialog.focus.clone()));
-    }
-    Ok(focuses)
-}
 
 /// Build a stack whose only dialog carries an id that the registry does not hold.
 fn stack_with_an_unknown_dialog() -> DialogStack {
@@ -31,6 +17,7 @@ fn stack_with_an_unknown_dialog() -> DialogStack {
             focus: Focus::Button(Button::Ok),
             confirmed_button: None,
         }],
+        transitions: Vec::new(),
     }
 }
 
@@ -194,58 +181,6 @@ fn test_nested_dialogs_close_in_order() -> Result<(), DialogError> {
 }
 
 #[test]
-fn test_tab_and_shift_tab_cycle_inside_the_dialog_only() -> Result<(), DialogError> {
-    // Arrange
-    let mut stack = DialogStack::default();
-    stack.open("ride_setup_dlg", Some("main_frame"))?;
-    stack.open("start_blocked_dlg", Some("ride_setup_dlg"))?;
-
-    // Act
-    let forward = press(&mut stack, Key::Tab, 3)?;
-    let backward = press(&mut stack, Key::ShiftTab, 2)?;
-
-    // Assert
-    let cancel = Some(Focus::Button(Button::Cancel));
-    let ok = Some(Focus::Button(Button::Ok));
-    assert_eq!(forward, vec![cancel.clone(), ok.clone(), cancel.clone()]);
-    assert_eq!(backward, vec![ok, cancel]);
-    assert_eq!(
-        stack.top().map(|dialog| dialog.id),
-        Some("start_blocked_dlg")
-    );
-    Ok(())
-}
-
-#[test]
-fn test_tab_on_a_single_button_dialog_keeps_the_button() -> Result<(), DialogError> {
-    // Arrange
-    let mut stack = DialogStack::default();
-    stack.open("about_dlg", None)?;
-
-    // Act
-    let focuses = press(&mut stack, Key::Tab, 1)?;
-
-    // Assert
-    assert_eq!(focuses, vec![Some(Focus::Button(Button::Close))]);
-    assert_eq!(stack.top().map(|dialog| dialog.id), Some("about_dlg"));
-    Ok(())
-}
-
-#[test]
-fn test_tab_returns_a_focus_changed_event() -> Result<(), DialogError> {
-    // Arrange
-    let mut stack = DialogStack::default();
-    stack.open("start_blocked_dlg", None)?;
-
-    // Act
-    let event = stack.key(Key::Tab);
-
-    // Assert
-    assert_eq!(event, Ok(Some(DialogEvent::FocusChanged)));
-    Ok(())
-}
-
-#[test]
 fn test_set_field_writes_and_reads_the_top_dialog() -> Result<(), DialogError> {
     // Arrange
     let mut stack = DialogStack::default();
@@ -321,7 +256,7 @@ fn test_key_on_an_empty_stack_errors() {
     let mut stack = DialogStack::default();
 
     // Act
-    let result = stack.key(Key::Tab);
+    let result = stack.key(Key::Escape);
 
     // Assert
     assert_eq!(result, Err(DialogError::NotOpen));
@@ -436,18 +371,6 @@ fn test_confirm_given_a_dialog_missing_from_the_registry_errors() {
 
     // Act
     let result = stack.confirm();
-
-    // Assert
-    assert_eq!(result, Err(DialogError::UnknownDialog));
-}
-
-#[test]
-fn test_tab_given_a_dialog_missing_from_the_registry_errors() {
-    // Arrange
-    let mut stack = stack_with_an_unknown_dialog();
-
-    // Act
-    let result = stack.key(Key::Tab);
 
     // Assert
     assert_eq!(result, Err(DialogError::UnknownDialog));

@@ -34,13 +34,6 @@ pub(crate) struct LaunchLog {
     /// This launch's log path, set even when no file was opened.
     path: PathBuf,
     /// Whether trace records are written.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the verbose gate is read back by the launch-log tests"
-        )
-    )]
     verbose: bool,
     /// The launch instant that names the file and starts the record stamps.
     now: OffsetDateTime,
@@ -78,17 +71,15 @@ impl LaunchLog {
     }
 
     /// Append one trace record when verbose logging is on.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the operator trace records arrive with the later screens"
-        )
-    )]
     pub(crate) fn detail(&mut self, name: &str, fields: Value) {
         if self.verbose {
             self.record(name, fields);
         }
+    }
+
+    /// Turn trace records on or off, so a settings change takes effect without a relaunch.
+    pub(crate) fn set_verbose(&mut self, verbose: bool) {
+        self.verbose = verbose;
     }
 
     /// Return this launch's log path, set even when no file was opened.

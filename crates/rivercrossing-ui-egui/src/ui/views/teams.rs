@@ -104,6 +104,10 @@ fn team_rows(state: &AppState) -> TableData {
 }
 
 /// Show the selected team's read-only record and its members.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one screen's widget order reads top to bottom in a single function"
+)]
 fn record_panel(ui: &mut Ui, state: &mut AppState) {
     let record = state
         .team_editor
@@ -183,6 +187,10 @@ fn record_panel(ui: &mut Ui, state: &mut AppState) {
 }
 
 /// Show the filter and the Add, Edit and Remove buttons, all on one row above the list (§15b).
+#[expect(
+    clippy::excessive_nesting,
+    reason = "the layout nests one builder closure per container, which the egui builder API requires"
+)]
 fn actions_row(ui: &mut Ui, state: &mut AppState) {
     let selected = state.team_editor.selected.is_some();
     ui.horizontal(|ui| {

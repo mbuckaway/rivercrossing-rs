@@ -84,9 +84,20 @@ fn open_store() -> Result<(TempDir, Store), String> {
     Ok((directory, store))
 }
 
-/// Run one command and render its failure as text.
+/// Run one command that answers and return its reply, rendering a failure as text.
 fn applied(store: &mut Store, command: StoreCommand) -> Result<StoreReply, String> {
-    apply(store, command).map_err(|error| error.to_string())
+    match apply(store, command).map_err(|error| error.to_string())? {
+        Some(reply) => Ok(reply),
+        None => Err("the command answered with no reply".to_owned()),
+    }
+}
+
+/// Run one acknowledgement-only write and confirm it wrote with no reply.
+fn acked(store: &mut Store, command: StoreCommand) -> Result<(), String> {
+    match apply(store, command).map_err(|error| error.to_string())? {
+        None => Ok(()),
+        Some(reply) => Err(format!("expected an ack, got {reply:?}")),
+    }
 }
 
 // ------------------------------------------------------- reply readers
@@ -146,15 +157,6 @@ fn loaded_ride(reply: Reply) -> Result<LoadedParts, String> {
     }
 }
 
-/// Return the roster that a reply carries.
-fn roster_reply(reply: Reply) -> Result<Box<Roster>, String> {
-    match reply {
-        Ok(StoreReply::Roster(roster)) => Ok(roster),
-        Ok(other) => Err(format!("expected Roster, got {other:?}")),
-        Err(message) => Err(message),
-    }
-}
-
 /// Return the audit rows that a reply carries.
 fn audit_rows_reply(reply: Reply) -> Result<Vec<AuditRow>, String> {
     match reply {
@@ -173,56 +175,11 @@ fn previous_session_reply(reply: Reply) -> Result<PreviousSession, String> {
     }
 }
 
-/// Return the active ride that a reply carries.
-fn active_ride_reply(reply: Reply) -> Result<Option<i64>, String> {
-    match reply {
-        Ok(StoreReply::ActiveRide(id)) => Ok(id),
-        Ok(other) => Err(format!("expected ActiveRide, got {other:?}")),
-        Err(message) => Err(message),
-    }
-}
-
 /// Return the backup path that a reply carries.
 fn backup_reply(reply: Reply) -> Result<std::path::PathBuf, String> {
     match reply {
         Ok(StoreReply::Backup(path)) => Ok(path),
         Ok(other) => Err(format!("expected Backup, got {other:?}")),
-        Err(message) => Err(message),
-    }
-}
-
-/// Check that a reply is exactly `RosterSaved`.
-fn expect_roster_saved(reply: Reply) -> Result<(), String> {
-    match reply {
-        Ok(StoreReply::RosterSaved) => Ok(()),
-        Ok(other) => Err(format!("expected RosterSaved, got {other:?}")),
-        Err(message) => Err(message),
-    }
-}
-
-/// Check that a reply is exactly `Appended`.
-fn expect_appended(reply: Reply) -> Result<(), String> {
-    match reply {
-        Ok(StoreReply::Appended) => Ok(()),
-        Ok(other) => Err(format!("expected Appended, got {other:?}")),
-        Err(message) => Err(message),
-    }
-}
-
-/// Check that a reply is exactly `RosterEventAppended`.
-fn expect_roster_event_appended(reply: Reply) -> Result<(), String> {
-    match reply {
-        Ok(StoreReply::RosterEventAppended) => Ok(()),
-        Ok(other) => Err(format!("expected RosterEventAppended, got {other:?}")),
-        Err(message) => Err(message),
-    }
-}
-
-/// Check that a reply is exactly `SessionClosed`.
-fn expect_session_closed(reply: Reply) -> Result<(), String> {
-    match reply {
-        Ok(StoreReply::SessionClosed) => Ok(()),
-        Ok(other) => Err(format!("expected SessionClosed, got {other:?}")),
         Err(message) => Err(message),
     }
 }
@@ -300,7 +257,7 @@ fn test_apply_delete_ride_allows_a_running_status_when_permitted() -> Result<(),
             seed: Some(SEED),
         },
     ))?;
-    expect_appended(applied(
+    acked(
         &mut store,
         StoreCommand::Append {
             id,
@@ -309,7 +266,7 @@ fn test_apply_delete_ride_allows_a_running_status_when_permitted() -> Result<(),
                 payload: json!({}),
             }),
         },
-    ))?;
+    )?;
 
     // Act
     let reply = applied(
@@ -339,7 +296,7 @@ fn test_apply_delete_ride_refuses_a_running_status_when_forbidden() -> Result<()
             seed: Some(SEED),
         },
     ))?;
-    expect_appended(applied(
+    acked(
         &mut store,
         StoreCommand::Append {
             id,
@@ -348,7 +305,7 @@ fn test_apply_delete_ride_refuses_a_running_status_when_forbidden() -> Result<()
                 payload: json!({}),
             }),
         },
-    ))?;
+    )?;
 
     // Act
     let result = applied(
@@ -379,7 +336,7 @@ fn test_apply_load_ride_carries_the_audit_row_count() -> Result<(), String> {
             seed: Some(SEED),
         },
     ))?;
-    expect_roster_event_appended(applied(
+    acked(
         &mut store,
         StoreCommand::AppendRosterEvent {
             id,
@@ -388,8 +345,8 @@ fn test_apply_load_ride_carries_the_audit_row_count() -> Result<(), String> {
                 payload: json!({ "plate": PLATE }),
             }),
         },
-    ))?;
-    expect_roster_event_appended(applied(
+    )?;
+    acked(
         &mut store,
         StoreCommand::AppendRosterEvent {
             id,
@@ -398,7 +355,7 @@ fn test_apply_load_ride_carries_the_audit_row_count() -> Result<(), String> {
                 payload: json!({ "plate": PLATE }),
             }),
         },
-    ))?;
+    )?;
 
     // Act
     let loaded = loaded_ride(applied(&mut store, StoreCommand::LoadRide { id }))?;
@@ -440,7 +397,7 @@ fn test_apply_load_ride_given_an_unreadable_audit_row_reports_the_store_error() 
             seed: Some(SEED),
         },
     ))?;
-    expect_roster_event_appended(applied(
+    acked(
         &mut store,
         StoreCommand::AppendRosterEvent {
             id,
@@ -449,7 +406,7 @@ fn test_apply_load_ride_given_an_unreadable_audit_row_reports_the_store_error() 
                 payload: json!("not an object"),
             }),
         },
-    ))?;
+    )?;
 
     // Act
     let result = apply(&mut store, StoreCommand::LoadRide { id });
@@ -519,14 +476,14 @@ fn test_apply_appends_an_event_and_persists_the_roster() -> Result<(), String> {
     ))?;
 
     // Act
-    expect_roster_saved(applied(
+    acked(
         &mut store,
         StoreCommand::SaveRoster {
             id,
             roster: Box::new(fixture_roster()?),
         },
-    ))?;
-    expect_appended(applied(
+    )?;
+    acked(
         &mut store,
         StoreCommand::Append {
             id,
@@ -535,8 +492,11 @@ fn test_apply_appends_an_event_and_persists_the_roster() -> Result<(), String> {
                 payload: json!({}),
             }),
         },
-    ))?;
-    let reloaded = roster_reply(applied(&mut store, StoreCommand::RosterFor { id }))?;
+    )?;
+    // The roster read is the store's own API: `LoadRide` would replay the audit log, and a Stop
+    // event on a draft ride is not a replayable transition. The persistence under test is
+    // `SaveRoster`, which this reads back.
+    let reloaded = store.roster_for(id).map_err(|error| error.to_string())?;
     let audit = audit_rows_reply(applied(&mut store, StoreCommand::AuditRows { id }))?;
 
     // Assert
@@ -566,7 +526,7 @@ fn test_apply_appends_a_roster_event_and_reads_the_audit_rows() -> Result<(), St
     ))?;
 
     // Act
-    expect_roster_event_appended(applied(
+    acked(
         &mut store,
         StoreCommand::AppendRosterEvent {
             id,
@@ -575,7 +535,7 @@ fn test_apply_appends_a_roster_event_and_reads_the_audit_rows() -> Result<(), St
                 payload: json!({ "plate": PLATE }),
             }),
         },
-    ))?;
+    )?;
     let audit = audit_rows_reply(applied(&mut store, StoreCommand::AuditRows { id }))?;
 
     // Assert
@@ -589,24 +549,15 @@ fn test_apply_appends_a_roster_event_and_reads_the_audit_rows() -> Result<(), St
 }
 
 #[test]
-fn test_apply_returns_the_previous_session() -> Result<(), String> {
+fn test_apply_returns_the_fresh_previous_session() -> Result<(), String> {
     // Arrange
-    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
-    let path = directory.path().join("rides.db");
-    let mut store = Store::open(&path).map_err(|error| error.to_string())?;
-    let fresh = previous_session_reply(applied(&mut store, StoreCommand::PreviousSession))?;
-    expect_session_closed(applied(&mut store, StoreCommand::CloseSession))?;
-    drop(store);
-    let mut relaunched = Store::open(&path).map_err(|error| error.to_string())?;
+    let (_directory, mut store) = open_store()?;
 
     // Act
-    let previous = previous_session_reply(applied(&mut relaunched, StoreCommand::PreviousSession))?;
+    let fresh = previous_session_reply(applied(&mut store, StoreCommand::PreviousSession))?;
 
     // Assert
     assert_eq!(fresh, PreviousSession::fresh());
-    assert_eq!(previous.state, SessionState::CleanQuit);
-    assert_eq!(previous.ride_id, None);
-    assert!(previous.ended_at.is_some());
     Ok(())
 }
 
@@ -616,7 +567,7 @@ fn test_apply_reports_a_store_error_for_an_unknown_ride() -> Result<(), String> 
     let (_directory, mut store) = open_store()?;
 
     // Act
-    let result = apply(&mut store, StoreCommand::RosterFor { id: UNKNOWN_ID });
+    let result = apply(&mut store, StoreCommand::LoadRide { id: UNKNOWN_ID });
 
     // Assert
     assert!(matches!(
@@ -627,9 +578,11 @@ fn test_apply_reports_a_store_error_for_an_unknown_ride() -> Result<(), String> 
 }
 
 #[test]
-fn test_apply_sets_the_active_ride() -> Result<(), String> {
+fn test_apply_set_active_ride_records_the_ride_on_the_closed_session() -> Result<(), String> {
     // Arrange
-    let (_directory, mut store) = open_store()?;
+    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = directory.path().join("rides.db");
+    let mut store = Store::open(&path).map_err(|error| error.to_string())?;
     let id = created_id(applied(
         &mut store,
         StoreCommand::CreateRide {
@@ -638,18 +591,26 @@ fn test_apply_sets_the_active_ride() -> Result<(), String> {
         },
     ))?;
 
-    // Act
-    let active = active_ride_reply(applied(&mut store, StoreCommand::SetActiveRide { id }))?;
+    // Act: the real close path is `StoreWorker::shutdown`; here the store closes directly so the
+    // reopened database reads the session as the previous one.
+    acked(&mut store, StoreCommand::SetActiveRide { id })?;
+    store.close_session().map_err(|error| error.to_string())?;
+    drop(store);
+    let mut relaunched = Store::open(&path).map_err(|error| error.to_string())?;
+    let previous = previous_session_reply(applied(&mut relaunched, StoreCommand::PreviousSession))?;
 
     // Assert
-    assert_eq!(active, Some(id));
+    assert_eq!(previous.state, SessionState::RunningAtExit);
+    assert_eq!(previous.ride_id, Some(id));
     Ok(())
 }
 
 #[test]
-fn test_apply_clears_the_active_ride() -> Result<(), String> {
+fn test_apply_clear_active_ride_clears_the_closed_session() -> Result<(), String> {
     // Arrange
-    let (_directory, mut store) = open_store()?;
+    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = directory.path().join("rides.db");
+    let mut store = Store::open(&path).map_err(|error| error.to_string())?;
     let id = created_id(applied(
         &mut store,
         StoreCommand::CreateRide {
@@ -657,13 +618,18 @@ fn test_apply_clears_the_active_ride() -> Result<(), String> {
             seed: Some(SEED),
         },
     ))?;
-    let _ = active_ride_reply(applied(&mut store, StoreCommand::SetActiveRide { id }))?;
+    acked(&mut store, StoreCommand::SetActiveRide { id })?;
 
     // Act
-    let active = active_ride_reply(applied(&mut store, StoreCommand::ClearActiveRide))?;
+    acked(&mut store, StoreCommand::ClearActiveRide)?;
+    store.close_session().map_err(|error| error.to_string())?;
+    drop(store);
+    let mut relaunched = Store::open(&path).map_err(|error| error.to_string())?;
+    let previous = previous_session_reply(applied(&mut relaunched, StoreCommand::PreviousSession))?;
 
     // Assert
-    assert_eq!(active, None);
+    assert_eq!(previous.state, SessionState::CleanQuit);
+    assert_eq!(previous.ride_id, None);
     Ok(())
 }
 
@@ -726,26 +692,6 @@ fn test_worker_shutdown_closes_the_session() -> Result<(), String> {
     assert_eq!(previous.state, SessionState::CleanQuit);
     assert_eq!(previous.ride_id, None);
     assert!(previous.ended_at.is_some());
-    Ok(())
-}
-
-#[test]
-fn test_worker_recv_returns_the_next_reply() -> Result<(), String> {
-    // Arrange
-    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
-    let worker =
-        StoreWorker::start(directory.path().join("rides.db")).map_err(|error| error.to_string())?;
-
-    // Act
-    worker.send(StoreCommand::Rides);
-    let reply = worker
-        .recv()
-        .ok_or_else(|| "the worker sent no reply".to_owned())?;
-    let rows = ride_rows(reply)?;
-    worker.shutdown().map_err(|error| error.to_string())?;
-
-    // Assert
-    assert_eq!(rows.len(), 0);
     Ok(())
 }
 

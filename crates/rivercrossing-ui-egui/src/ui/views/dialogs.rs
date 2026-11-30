@@ -693,6 +693,11 @@ fn small_look(tokens: &UiTokens, variant: Variant, state: SmallState) -> SmallLo
 /// Craft's `Button` takes its height, padding and label role from its tokens, so the mockup's
 /// `.btn.small` (22 pt high, 9 pt side padding, a caption label) is painted here. The access node
 /// keeps the stock button's role and label, so a role-and-label selector resolves it unchanged.
+#[expect(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order and one screen's widget order reads top to bottom in a single function"
+)]
 pub(crate) fn small_button(
     ui: &mut Ui,
     label: &'static str,
@@ -777,6 +782,10 @@ pub(crate) fn focus_ring(ui: &Ui, rect: Rect) {
 // --------------------------------------------------------------------- fields
 
 /// Show one text field bound to a dialog's frozen field id.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 pub(crate) fn stack_text_field(
     ui: &mut Ui,
     state: &mut AppState,
@@ -801,6 +810,10 @@ pub(crate) const CONTROL_SIZING: Sizing = Sizing::Content;
 ///
 /// Craft's content sizing collapses an empty field to its text, and its fill sizing would overrun a
 /// `pair`/`triple` cell; a single-column dialog has no cell to overrun, so it fills.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 pub(crate) fn stack_text_field_filled(
     ui: &mut Ui,
     state: &mut AppState,
@@ -811,6 +824,10 @@ pub(crate) fn stack_text_field_filled(
 }
 
 /// Show one full-row text field of *lines* rows that fills the dialog's form.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 pub(crate) fn stack_text_field_lines_filled(
     ui: &mut Ui,
     state: &mut AppState,
@@ -822,6 +839,10 @@ pub(crate) fn stack_text_field_lines_filled(
 }
 
 /// Show one text field of *lines* rows, sized by *sizing*, bound to a dialog's frozen field id.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn text_field_sized(
     ui: &mut Ui,
     state: &mut AppState,
@@ -850,6 +871,10 @@ fn text_field_sized(
 ///
 /// The design's plate input is a fixed narrow box rather than the body's whole width
 /// (`design/mockups/index.html`, `#s-crossing-number`).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 pub(crate) fn stack_narrow_field(
     ui: &mut Ui,
     state: &mut AppState,
@@ -944,6 +969,10 @@ pub(crate) fn split(ui: &mut Ui, right_width: f32, content: impl FnOnce(&mut Ui,
 }
 
 /// Show one masked text field bound to a dialog's frozen field id.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 pub(crate) fn stack_secret_field(
     ui: &mut Ui,
     state: &mut AppState,
@@ -970,6 +999,10 @@ pub(crate) const DATE_PLACEHOLDER: &str = "YYYY-MM-DD";
 ///
 /// The mockup writes the date as a plain `YYYY-MM-DD` input, so the field carries the text and the
 /// presenter parses and refuses it; no date parsing lives here.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 pub(crate) fn iso_date_field(
     ui: &mut Ui,
     state: &mut AppState,
@@ -980,6 +1013,10 @@ pub(crate) fn iso_date_field(
 }
 
 /// Show one ISO-date field that fills a single-column dialog's form.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 pub(crate) fn iso_date_field_filled(
     ui: &mut Ui,
     state: &mut AppState,
@@ -990,6 +1027,10 @@ pub(crate) fn iso_date_field_filled(
 }
 
 /// Show one ISO-date text field, sized by *sizing*, bound to a dialog's frozen field id.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn iso_date_field_sized(
     ui: &mut Ui,
     state: &mut AppState,
@@ -1012,6 +1053,10 @@ fn iso_date_field_sized(
 }
 
 /// Show one whole-number field bound to a dialog's field, written back as a plain integer.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 pub(crate) fn stack_whole_field(
     ui: &mut Ui,
     state: &mut AppState,
@@ -1045,6 +1090,10 @@ pub(crate) fn stack_whole_field(
 }
 
 /// Show one decimal field bound to a dialog's field, written back with one decimal.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 pub(crate) fn stack_decimal_field(
     ui: &mut Ui,
     state: &mut AppState,
@@ -1077,6 +1126,10 @@ pub(crate) fn stack_decimal_field(
 
 /// Show one decimal field over a value the caller holds, in a cell *width* points wide and written
 /// back with one decimal.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 pub(crate) fn decimal_value(
     ui: &mut Ui,
     id: &'static str,
@@ -1087,17 +1140,17 @@ pub(crate) fn decimal_value(
 ) {
     let mut number = Some(*value);
     ui.push_id(id, |ui| {
-        // A row gives the fill-width field exactly the cell's room; in a stacked column it would
-        // take the whole form column instead.
+        // A fixed cell plus a fill-width leaf, the same pattern the plate field
+        // uses: the leaf then measures against the cell instead of its text.
         let cell = craft::egui::vec2(width, ui.spacing().interact_size.y);
         let _ = ui.allocate_ui_with_layout(
             cell,
-            craft::egui::Layout::left_to_right(craft::egui::Align::Center),
+            craft::egui::Layout::top_down(craft::egui::Align::Min),
             |ui| {
                 let _ = NumberField::new(label, Bind::bound(&mut number))
                     .range(range)
                     .step(0.1)
-                    .sizing(CONTROL_SIZING)
+                    .sizing(Sizing::FillWidth)
                     .show(ui);
             },
         );
@@ -1109,6 +1162,10 @@ pub(crate) fn decimal_value(
 
 /// Show one select bound to a dialog's field; *choices* pairs each visible label with its stored
 /// value, and the first entry shows while the stored value names none of them.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 pub(crate) fn stack_select(
     ui: &mut Ui,
     state: &mut AppState,
@@ -1124,6 +1181,10 @@ pub(crate) fn stack_select(
 }
 
 /// Show one select over *choices*; return the stored value picked this pass, when it changed.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 pub(crate) fn select_value(
     ui: &mut Ui,
     id: &'static str,
@@ -1145,6 +1206,10 @@ pub(crate) fn select_value(
 
 /// Show one select over choices built at run time; return the value picked this pass, when it
 /// changed.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 pub(crate) fn select_owned(
     ui: &mut Ui,
     id: &'static str,
@@ -1165,6 +1230,10 @@ pub(crate) fn select_owned(
 }
 
 /// Show a select of *names* with *current* picked; return the picked index.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn pick(
     ui: &mut Ui,
     id: &'static str,
@@ -1188,6 +1257,10 @@ fn pick(
 
 /// Show a check box bound to a dialog's `"true"`/`"false"` field; return the new value when it
 /// changed.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 pub(crate) fn stack_flag(
     ui: &mut Ui,
     state: &AppState,
@@ -1208,6 +1281,11 @@ pub(crate) fn stack_flag(
 /// The group's visible caption stands above its members, as the design's `.field label` does, and
 /// the members sit in one horizontal row. The row takes `Spatial` navigation, so Up and Down move
 /// between rows while Left and Right move between members.
+#[expect(
+    clippy::excessive_nesting,
+    clippy::too_many_arguments,
+    reason = "the layout nests one builder closure per container, which the egui builder API requires and a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 pub(crate) fn radio_group(
     ui: &mut Ui,
     group: &'static str,
@@ -1233,6 +1311,10 @@ pub(crate) fn radio_group(
 }
 
 /// Show a notice under a frozen id.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 pub(crate) fn notice(ui: &mut Ui, id: &'static str, tone: Tone, message: impl Into<String>) {
     ui.push_id(id, |ui| {
         let _ = Notice::new(tone, message.into()).show(ui);
@@ -1240,6 +1322,10 @@ pub(crate) fn notice(ui: &mut Ui, id: &'static str, tone: Tone, message: impl In
 }
 
 /// Show a read-only value under a frozen id, after its caption.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 pub(crate) fn value(
     ui: &mut Ui,
     id: &'static str,
@@ -1346,6 +1432,11 @@ impl DisplayOrder<usize> for Lines<'_> {
 impl ItemSource<usize> for Lines<'_> {}
 
 /// Show one dialog table; return the row picked this pass, when it differs from *selected*.
+#[expect(
+    clippy::excessive_nesting,
+    clippy::too_many_arguments,
+    reason = "the layout nests one builder closure per container, which the egui builder API requires and a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 pub(crate) fn table(
     ui: &mut Ui,
     state: &mut AppState,

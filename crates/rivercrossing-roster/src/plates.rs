@@ -61,7 +61,8 @@ pub(crate) fn is_whole_number(plate: &str) -> bool {
 ///
 /// The comparison trims leading zeros and then compares the digit count before
 /// the digits, so `"10"` sorts above `"9"` and `"007"` equals `"7"`.
-pub(crate) fn compare_numeric(left: &str, right: &str) -> Ordering {
+#[must_use]
+pub fn compare_numeric(left: &str, right: &str) -> Ordering {
     let left = left.trim_start_matches('0');
     let right = right.trim_start_matches('0');
     (left.len(), left).cmp(&(right.len(), right))

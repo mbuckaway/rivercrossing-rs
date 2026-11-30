@@ -141,7 +141,7 @@ pub(crate) fn format_duration(seconds: f64) -> String {
     clippy::cast_sign_loss,
     reason = "the value is clamped to zero first, and a ride duration is far below u64::MAX seconds"
 )]
-fn whole_seconds(seconds: f64) -> u64 {
+pub(crate) fn whole_seconds(seconds: f64) -> u64 {
     seconds.max(0.0).trunc() as u64
 }
 

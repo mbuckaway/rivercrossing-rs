@@ -32,24 +32,25 @@ pub(crate) struct OpenDialog {
     pub(crate) confirmed_button: Option<Button>,
 }
 
+/// One dialog transition, for the verbose launch-log trace.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DialogTransition {
+    /// The frozen window id that opened or closed.
+    pub(crate) id: &'static str,
+    /// Whether the dialog opened (`true`) or closed (`false`).
+    pub(crate) opened: bool,
+}
+
 /// One key routed to the top dialog.
+///
+/// Tab and Shift+Tab are not here: the craft `Dialog` owns them through its focus trap (the
+/// frame's `dialog_tab` policy), so the stack never moves focus itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "Tab and Shift+Tab reach the stack when the dialog key router lands"
-    )
-)]
 pub(crate) enum Key {
     /// Cancel the top dialog.
     Escape,
     /// Activate the top dialog's default button.
     Enter,
-    /// Move focus forward inside the top dialog.
-    Tab,
-    /// Move focus backward inside the top dialog.
-    ShiftTab,
 }
 
 /// What a key did to the stack.
@@ -71,8 +72,6 @@ pub(crate) enum DialogEvent {
         /// The frozen id to refocus, when the dialog recorded one.
         opener: Option<&'static str>,
     },
-    /// Tab or Shift+Tab moved focus inside the top dialog.
-    FocusChanged,
 }
 
 /// Why the stack refused a call.
@@ -91,6 +90,8 @@ pub(crate) enum DialogError {
 pub(crate) struct DialogStack {
     /// The open dialogs in opening order; the last entry is the top dialog.
     open: Vec<OpenDialog>,
+    /// The open and close transitions since the last drain, for the verbose trace.
+    transitions: Vec<DialogTransition>,
 }
 
 impl DialogStack {
@@ -112,6 +113,7 @@ impl DialogStack {
             focus: initial_focus(spec),
             confirmed_button: None,
         });
+        self.transitions.push(DialogTransition { id, opened: true });
         Ok(())
     }
 
@@ -175,8 +177,6 @@ impl DialogStack {
         match key {
             Key::Escape => self.cancel().map(Some),
             Key::Enter => self.confirm().map(Some),
-            Key::Tab => self.cycle_focus(true),
-            Key::ShiftTab => self.cycle_focus(false),
         }
     }
 
@@ -217,27 +217,19 @@ impl DialogStack {
         self.open.is_empty()
     }
 
-    /// Pop the top dialog.
-    fn pop(&mut self) -> Result<OpenDialog, DialogError> {
-        self.open.pop().ok_or(DialogError::NotOpen)
+    /// Return the dialog transitions since the last drain, for the verbose trace.
+    pub(crate) fn take_transitions(&mut self) -> Vec<DialogTransition> {
+        std::mem::take(&mut self.transitions)
     }
 
-    /// Move the top dialog's focus one step around its ring.
-    fn cycle_focus(&mut self, forward: bool) -> Result<Option<DialogEvent>, DialogError> {
-        let Some(top) = self.open.last_mut() else {
-            return Err(DialogError::NotOpen);
-        };
-        let spec = spec_of(top.id)?;
-        let current = top.focus.clone();
-        let ring = focusables(spec);
-        let index = ring.iter().position(|focus| focus == &current).unwrap_or(0);
-        let next = if forward {
-            ring.iter().cycle().nth(index + 1)
-        } else {
-            ring.iter().rev().cycle().nth(ring.len() - index)
-        };
-        top.focus = next.cloned().unwrap_or(current);
-        Ok(Some(DialogEvent::FocusChanged))
+    /// Pop the top dialog, recording its close.
+    fn pop(&mut self) -> Result<OpenDialog, DialogError> {
+        let dialog = self.open.pop().ok_or(DialogError::NotOpen)?;
+        self.transitions.push(DialogTransition {
+            id: dialog.id,
+            opened: false,
+        });
+        Ok(dialog)
     }
 }
 
@@ -261,16 +253,6 @@ pub(crate) fn primary_button(spec: &DialogSpec) -> Button {
     } else {
         spec.default
     }
-}
-
-/// Return the focus ring of the dialog: its first field, then its buttons.
-fn focusables(spec: &DialogSpec) -> Vec<Focus> {
-    let mut ring = Vec::with_capacity(spec.buttons.len() + 1);
-    if let Some(field) = spec.first_field {
-        ring.push(Focus::Field(field));
-    }
-    ring.extend(spec.buttons.iter().copied().map(Focus::Button));
-    ring
 }
 
 /// Return true when the dialog's frozen window declares the field as a settable control.

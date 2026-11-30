@@ -9,11 +9,14 @@
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
+use std::io::Read;
 use std::path::Path;
 
 use rivercrossing_roster::enums::{EntryMode, EntryType, PlateModel, RideStatus};
 use rivercrossing_roster::lock::can_edit_structure;
 use rivercrossing_roster::names::{rider_name_key, team_name_key};
+use rivercrossing_roster::plates::compare_numeric;
 use rivercrossing_roster::roster::{MIN_TEAM_SIZE, Roster};
 use rivercrossing_roster::types::{Entry, Rider};
 
@@ -23,14 +26,11 @@ use crate::model::{
     ImportOptions, ImportPreview, ImportProblem, ParsedEntry, ParsedRider, PreviewFingerprint,
     ProblemCode,
 };
-use crate::normalize::{self, SexCell};
-use crate::wire;
+use crate::normalize::{self, KindError, SexCell};
+use crate::wire::{self, WireRecord};
 
-/// The one-based row number of the header.
+/// The one-based row number reported when the file holds no header record.
 const HEADER_ROW: usize = 1;
-
-/// The one-based row number of the first data row.
-const FIRST_DATA_ROW: usize = 2;
 
 /// The conflict text for a file whose header names no rider-name column.
 const HEADER_PROBLEM: &str = "missing or malformed header: no first or last name column";
@@ -49,23 +49,26 @@ pub(crate) const MAX_PREVIEW_BYTES: u64 = 16 * 1024 * 1024;
 /// Preview a roster CSV file against *roster* without writing anything.
 ///
 /// The file's own header decides where each canonical field lives; a header
-/// that names no first or last name column reports one row-1 problem and
-/// parses no rows (spec §7). A file larger than 16 MiB is refused before it is
-/// read.
+/// that names no first or last name column reports one problem on the
+/// header row's own file line and parses no rows (spec §7). The read stops at
+/// one byte over 16 MiB, so a growing file, a FIFO or a device can never feed
+/// the parser more than the cap, and the size check runs on what was read.
 ///
 /// # Errors
 ///
 /// Return [`CsvIoError::Io`] when *path* cannot be read, [`CsvIoError::TooLarge`]
-/// when the file is larger than 16 MiB, [`CsvIoError::NotUtf8`] when the payload
-/// is not valid `UTF-8`, and [`CsvIoError::Malformed`] when the CSV reader
-/// refuses the payload.
+/// when the payload is larger than 16 MiB, [`CsvIoError::NotUtf8`] when the
+/// payload is not valid `UTF-8`, and [`CsvIoError::Malformed`] when the CSV
+/// reader refuses the payload.
 pub fn preview(
     path: &Path,
     roster: &Roster,
     options: ImportOptions,
 ) -> Result<ImportPreview, CsvIoError> {
-    check_size(std::fs::metadata(path)?.len())?;
-    let bytes = std::fs::read(path)?;
+    let file = File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_PREVIEW_BYTES + 1).read_to_end(&mut bytes)?;
+    check_size(bytes.len() as u64)?;
     preview_bytes(path, &bytes, roster, options)
 }
 
@@ -91,6 +94,7 @@ pub(crate) fn preview_bytes(
     roster: &Roster,
     options: ImportOptions,
 ) -> Result<ImportPreview, CsvIoError> {
+    check_size(bytes.len() as u64)?;
     let records = wire::read_records(bytes)?;
     let Some((header_row, data_rows)) = records.split_first() else {
         return Ok(whole_file_conflict(
@@ -99,13 +103,13 @@ pub(crate) fn preview_bytes(
             problem(HEADER_ROW, ProblemCode::Header, HEADER_PROBLEM),
         ));
     };
-    let mapping = match header::resolve(header_row) {
+    let mapping = match header::resolve(&header_row.fields) {
         Ok(mapping) => mapping,
         Err(message) => {
             return Ok(whole_file_conflict(
                 source,
                 roster,
-                problem(HEADER_ROW, ProblemCode::Header, &message),
+                problem(header_row.line, ProblemCode::Header, &message),
             ));
         }
     };
@@ -140,7 +144,7 @@ struct PreviewParts {
 }
 
 /// Parse, reject, assemble and merge the findings of one pass.
-fn assemble_all(reader: &RowReader<'_>, records: &[Vec<String>], roster: &Roster) -> PreviewParts {
+fn assemble_all(reader: &RowReader<'_>, records: &[WireRecord], roster: &Roster) -> PreviewParts {
     let (rows, row_conflicts) = read_data_rows(records, reader);
     let (accepted, solo_conflicts) = reject_team_rows(rows, roster);
     let converted = converted_team_names(&accepted, roster, reader.options);
@@ -197,7 +201,7 @@ fn problem(row: usize, code: ProblemCode, message: &str) -> ImportProblem {
 
 /// One parsed data row, before assembly into an entry.
 struct DataRow {
-    /// The one-based file row.
+    /// The one-based file line where the record starts.
     row: usize,
     /// The canonical first name.
     first_name: String,
@@ -297,23 +301,22 @@ fn parse_sex(
 fn parse_kind(row: usize, type_cell: &str, team_name: &str) -> Result<EntryType, ImportProblem> {
     match normalize::derive_kind(type_cell, team_name) {
         Ok(kind) => Ok(kind),
-        Err(message) if message == MISSING_NAME_PROBLEM => {
+        Err(KindError::MissingTeamName) => {
             Err(problem(row, ProblemCode::MissingName, MISSING_NAME_PROBLEM))
         }
-        Err(message) => Err(problem(row, ProblemCode::UnknownType, &message)),
+        Err(error) => Err(problem(row, ProblemCode::UnknownType, &error.message())),
     }
 }
 
-/// Parse every data row of *records*, numbering from row 2.
+/// Parse every data row, numbering each by its record's own file line.
 fn read_data_rows(
-    records: &[Vec<String>],
+    records: &[WireRecord],
     reader: &RowReader<'_>,
 ) -> (Vec<DataRow>, Vec<ImportProblem>) {
     let mut rows = Vec::new();
     let mut conflicts = Vec::new();
-    for (offset, record) in records.iter().enumerate() {
-        let row = FIRST_DATA_ROW + offset;
-        match reader.parse(row, record) {
+    for record in records {
+        match reader.parse(record.line, &record.fields) {
             Ok(Some(parsed)) => rows.push(parsed),
             Ok(None) => {}
             Err(problem) => conflicts.push(problem),
@@ -428,13 +431,9 @@ fn next_plate(digits: &str) -> String {
         .collect()
 }
 
-/// Compare two whole-number plates by value, then lexicographically.
+/// Compare two whole-number plates by value, under the roster's one ordering.
 fn compare_plates(left: &str, right: &str) -> Ordering {
-    let trimmed_left = left.trim_start_matches('0');
-    let trimmed_right = right.trim_start_matches('0');
-    (trimmed_left.len(), trimmed_left)
-        .cmp(&(trimmed_right.len(), trimmed_right))
-        .then_with(|| left.cmp(right))
+    compare_numeric(left, right)
 }
 
 /// Return the numerically lowest of a team's member plates.
@@ -816,7 +815,7 @@ pub(crate) fn relay_composition_changed(existing: &Entry, parsed: &ParsedEntry) 
 
 /// One `rider_pooled` team member row, after plate assignment.
 struct PooledRow {
-    /// The one-based file row.
+    /// The one-based file line where the record starts.
     row: usize,
     /// The parsed rider, carrying their own plate.
     rider: ParsedRider,

@@ -693,12 +693,16 @@ impl Roster {
         let status = self.status;
         let model = self.plate_model;
         let in_use = plates::plates_in_use_owned(&self.entries);
-        let Some(index) = self.entries.iter().position(|entry| {
-            entry
-                .riders
-                .iter()
-                .any(|rider| rider.plate.as_deref() == Some(rider_plate))
-        }) else {
+        let Some((index, old_plate)) =
+            self.entries.iter().enumerate().find_map(|(index, entry)| {
+                entry
+                    .riders
+                    .iter()
+                    .find(|rider| rider.plate.as_deref() == Some(rider_plate))
+                    .and_then(|rider| rider.plate.clone())
+                    .map(|plate| (index, plate))
+            })
+        else {
             return Err(rider_not_found());
         };
         if !lock::can_edit_structure(status) {
@@ -716,7 +720,6 @@ impl Roster {
         }
         plates::require_plate_nonempty(plate)?;
         plates::require_whole_plate(plate)?;
-        let old_plate = entry_rider_plate(entry, rider_plate).unwrap_or_default();
         plates::require_plate_change_free(&in_use, plate, &old_plate)?;
         let rider_name = rename_member(entry, rider_plate, plate);
         plates::recompute_pooled_plate(entry);
@@ -833,7 +836,10 @@ impl Roster {
                     .to_owned(),
             });
         };
-        if self.member_plate(change.entry, rider_plate).as_deref() == Some(change.plate) {
+        let Some(current_plate) = self.member_plate(change.entry, rider_plate) else {
+            return Err(rider_not_found());
+        };
+        if current_plate == change.plate {
             return Ok(());
         }
         self.change_pooled_rider_plate(rider_plate, change.plate)
@@ -984,14 +990,6 @@ pub(crate) fn entry_not_found(id: &EntryId) -> RosterError {
 }
 
 /// Return the plate that the member *`rider_plate`* currently carries.
-fn entry_rider_plate(entry: &Entry, rider_plate: &str) -> Option<String> {
-    entry
-        .riders
-        .iter()
-        .find(|rider| rider.plate.as_deref() == Some(rider_plate))
-        .and_then(|rider| rider.plate.clone())
-}
-
 /// Assign *plate* to the member *`rider_plate`* names, and return its name.
 fn rename_member(entry: &mut Entry, rider_plate: &str, plate: &str) -> String {
     let mut rider_name = String::new();

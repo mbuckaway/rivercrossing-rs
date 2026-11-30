@@ -202,6 +202,10 @@ const NO_AUDIT_ROWS: &str = "No audit rows yet";
 const NOT_AVAILABLE_NOW: &str = "Not available now";
 
 /// Show the tool rail: one navigation button per entry, each gated and dispatching its §15 action.
+#[expect(
+    clippy::excessive_nesting,
+    reason = "the layout nests one builder closure per container, which the egui builder API requires"
+)]
 fn rail(ui: &mut Ui, state: &mut AppState) {
     let gate = state.gate();
     let column = vec2(RAIL_WIDTH, ui.available_height());
@@ -224,6 +228,10 @@ fn rail(ui: &mut Ui, state: &mut AppState) {
 /// feature-unavailable dialog with the entry's hint, so the operator sees the reason instead of a
 /// dead cell (`CODINGSTANDARDS-UX.md` §5: never fail silently). An entry with no hint falls back to
 /// the generic sentence.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn rail_activate(state: &mut AppState, id: ActionId, enabled: bool, hint: Option<&'static str>) {
     if enabled {
         let _ = state.act(id);
@@ -269,6 +277,10 @@ fn rail_hint(action: ActionId, gate: GateState) -> Option<&'static str> {
 ///
 /// Each cell's id comes from the [`Ui::push_id`] scope that [`rail`] opens, so the hover belongs to
 /// one entry and the fill never lights a neighbour.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn rail_entry(
     ui: &mut Ui,
     label: &'static str,
@@ -325,6 +337,10 @@ const RAIL_ENTRY_HEIGHT: f32 = 54.0;
 // ----------------------------------------------------------------- status bar
 
 /// Show the status bar: the six count chips and the ride, export or notice read-out.
+#[expect(
+    clippy::excessive_nesting,
+    reason = "the layout nests one builder closure per container, which the egui builder API requires"
+)]
 fn status_bar(ui: &mut Ui, state: &mut AppState) {
     let counters = counters(state);
     let readout = status_readout(state);
@@ -463,6 +479,10 @@ fn body(ui: &mut Ui, state: &mut AppState) {
 }
 
 /// Show the header strip: the status badge, the logo tile, the ride identity and the current lap.
+#[expect(
+    clippy::excessive_nesting,
+    reason = "the layout nests one builder closure per container, which the egui builder API requires"
+)]
 fn header(ui: &mut Ui, state: &mut AppState, width: f32) {
     let (light, word, lap) = ride_identity(state);
     card(ui, width, HEADER_CARD_HEIGHT, |ui, rect| {
@@ -580,6 +600,10 @@ fn ride_values(ui: &mut Ui, state: &AppState) {
 }
 
 /// Show one label-over-value statistic, the design's header unit; the value carries its frozen id.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn stat(ui: &mut Ui, id: &'static str, caption: &'static str, value: String, width: f32) {
     // A fixed cell per statistic keeps the captions and their values in columns; sizing to content
     // ran the line together, and one shared width wrapped the ride's name.
@@ -665,6 +689,10 @@ struct ClockView {
 }
 
 /// Show one clock column: the caption and read-out over the progress bar.
+#[expect(
+    clippy::excessive_nesting,
+    reason = "the layout nests one builder closure per container, which the egui builder API requires"
+)]
 fn clock_column(ui: &mut Ui, view: ClockView, width: f32) {
     let ClockView {
         panel,
@@ -700,6 +728,10 @@ fn clock_column(ui: &mut Ui, view: ClockView, width: f32) {
 // ------------------------------------------------------------------ entry row
 
 /// Show the Start and Stop buttons, the plate field, Record and Undo, and the last-crossing line.
+#[expect(
+    clippy::excessive_nesting,
+    reason = "the layout nests one builder closure per container, which the egui builder API requires"
+)]
 fn entry_row(ui: &mut Ui, state: &mut AppState, width: f32) {
     let entry_open = state.phase() == RidePhase::Running;
     let hint = if entry_open {
@@ -804,6 +836,10 @@ fn docks(ui: &mut Ui, state: &mut AppState) {
 }
 
 /// Show the main splitter as a draggable handle: the pointer moves the sash, and a release saves it.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn split_handle(ui: &mut Ui, state: &mut AppState, room: Vec2, ceiling: f32) {
     ui.push_id("main_splitter", |ui| {
         let (rect, response) = ui.allocate_exact_size(room, Sense::drag());
@@ -841,6 +877,10 @@ fn split_handle(ui: &mut Ui, state: &mut AppState, room: Vec2, ceiling: f32) {
 ///
 /// A `Panel` fills the room its host gives it, and a scrolling body reports that room as unbounded —
 /// so without this wrapper the panel takes its content's height and leaves a dead band under it.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn dock(ui: &mut Ui, width: f32, height: f32, mut content: impl FnMut(&mut Ui)) {
     // An inline `Panel` sizes to its content and its scrolling body reports an unbounded room, so it
     // leaves the dead band the audit calls D13. The dock draws the panel surface at the rect it is
@@ -886,6 +926,10 @@ fn surface(ui: &Ui, rect: craft::egui::Rect) {
 ///
 /// The surface is painted at the rect the layout gives, as the dock does, so the card takes exactly
 /// that size whatever its content measures.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn card(ui: &mut Ui, width: f32, height: f32, content: impl FnOnce(&mut Ui, craft::egui::Rect)) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     surface(ui, rect);
@@ -903,6 +947,11 @@ fn split_width(ui: &Ui) -> f32 {
 }
 
 /// Show the crossings feed panel: the search field over the feed table.
+#[expect(
+    clippy::excessive_nesting,
+    clippy::too_many_lines,
+    reason = "the layout nests one builder closure per container, which the egui builder API requires and one screen's widget order reads top to bottom in a single function"
+)]
 fn feed_panel(ui: &mut Ui, state: &mut AppState, room: f32) {
     let rows = feed_rows(state);
     let visible = data_source::filter_rows(&rows, &state.search);
@@ -1080,6 +1129,10 @@ fn tab_title(key: u8) -> &'static str {
 }
 
 /// Show the live roster: name, plate and team.
+#[expect(
+    clippy::excessive_nesting,
+    reason = "the layout nests one builder closure per container, which the egui builder API requires"
+)]
 fn riders_tab(ui: &mut Ui, state: &mut AppState) {
     let rows = rider_rows(state);
     let mut selection = Selection::<usize>::default();
@@ -1178,6 +1231,11 @@ fn rider_name(rows: &[RiderRow], key: usize) -> String {
 }
 
 /// Show the "Needs Review" tab: the held-only filter, the review button and the flagged rows.
+#[expect(
+    clippy::excessive_nesting,
+    clippy::too_many_lines,
+    reason = "the layout nests one builder closure per container, which the egui builder API requires and one screen's widget order reads top to bottom in a single function"
+)]
 fn review_tab(ui: &mut Ui, state: &mut AppState) {
     let rows = flagged_rows(state);
     let first_plate = rows.first().map(|row| row.plate.clone());

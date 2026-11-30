@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use rivercrossing_cards::{Card, high_card_draw};
 use rivercrossing_hands::compare::compare;
 use rivercrossing_hands::{EvaluatedHand, best_hand};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{Crossing, RideEngine};
 use crate::clock::{Clock, Timestamp};
@@ -226,13 +226,30 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     /// seeded from the shoe's stored seed salted with the fixed constant, so
     /// the draw replays from the persisted seed and never deals from the
     /// shoe. A ride with no equal-hand group appends nothing.
+    ///
+    /// One deck holds 52 cards. A tied field larger than that draws further
+    /// deterministic decks under derived seeds, so every tied entry still
+    /// receives a card, and the event's `overflow` key names every entry the
+    /// first deck could not cover.
     pub(super) fn record_tiebreak_draws(&mut self) {
         let groups = self.equal_hand_groups();
         if groups.is_empty() {
             return;
         }
         let tied: Vec<SnapshotEntry> = groups.into_iter().flatten().collect();
-        let cards = high_card_draw(self.shoe.seed() ^ TIEBREAK_DRAW_SEED_XOR, tied.len());
+        let seed = self.shoe.seed() ^ TIEBREAK_DRAW_SEED_XOR;
+        let mut cards = high_card_draw(seed, tied.len());
+        let first_deck = cards.len();
+        let mut deck = 1_u64;
+        while cards.len() < tied.len() {
+            let remaining = tied.len().saturating_sub(cards.len());
+            let drawn = high_card_draw(seed ^ deck, remaining);
+            if drawn.is_empty() {
+                break;
+            }
+            cards.extend(drawn);
+            deck = deck.saturating_add(1);
+        }
         let mut draws = Vec::new();
         let mut labels = Vec::new();
         for (result, drawn) in tied.iter().zip(cards) {
@@ -243,12 +260,20 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
             }));
             labels.push(format!("{} · {}", result.plate, drawn.code()));
         }
+        let overflow: Vec<String> = tied
+            .iter()
+            .skip(first_deck)
+            .map(|result| result.entry_id.0.clone())
+            .collect();
+        let mut payload = serde_json::Map::new();
+        payload.insert("draws".to_owned(), json!(draws));
+        payload.insert("summary".to_owned(), json!(labels.join(", ")));
+        if !overflow.is_empty() {
+            payload.insert("overflow".to_owned(), json!(overflow));
+        }
         self.append(Event {
             action: EventAction::TiebreakDraw,
-            payload: json!({
-                "draws": draws,
-                "summary": labels.join(", "),
-            }),
+            payload: Value::Object(payload),
         });
     }
 }

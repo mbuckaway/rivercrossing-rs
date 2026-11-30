@@ -28,17 +28,22 @@ const AVG_SPEED_WIDTH: f32 = 220.0;
 /// The appearance and console heads are the design's quiet `.section-label`s: a muted caption, not a
 /// ruled `Section`, whose fill width would stretch the dialog to its cap.
 pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
-    let Some(mut form) = state.settings_form.clone() else {
+    // Read the refusals first: the form borrow is mutable for the whole paint,
+    // so the error list cannot be borrowed again beside it.
+    let errors = state
+        .settings_errors
+        .as_ref()
+        .map(|errors| errors.join("; "));
+    let Some(form) = state.settings_form.as_mut() else {
         return;
     };
     group_head(ui, "Appearance");
-    appearance(ui, &mut form);
+    appearance(ui, form);
     group_head(ui, "Console");
-    console_group(ui, &mut form);
-    if let Some(errors) = &state.settings_errors {
-        notice(ui, "settings_infobar", Tone::Bad, errors.join("; "));
+    console_group(ui, form);
+    if let Some(message) = errors {
+        notice(ui, "settings_infobar", Tone::Bad, message);
     }
-    state.settings_form = Some(form);
 }
 
 /// Show a group's quiet heading, as the design's `.section-label` is.
@@ -88,6 +93,10 @@ fn appearance(ui: &mut Ui, form: &mut settings_form::FormValues) {
 }
 
 /// Show one stored appearance axis as a labelled select, its caption beside the control.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn axis(
     ui: &mut Ui,
     id: &'static str,
@@ -125,21 +134,23 @@ fn console_group(ui: &mut Ui, form: &mut settings_form::FormValues) {
         &mut form.verbose_logging,
     );
     field_caption(ui, "Avg Lap Time (kmh)");
-    // Craft's fill-width leaf measures against the form column, not the inner cell, so the field
-    // takes the row's left half — the design's narrow companion cell — instead of the whole width.
-    pair(ui, |left, _right| {
-        decimal_value(
-            left,
-            "avg_speed_spin",
-            "Avg Lap Time (kmh)",
-            &mut form.avg_speed_kmh,
-            AVG_SPEED_WIDTH,
-            settings_form::MIN_AVG_SPEED..=MAX_AVG_SPEED,
-        );
-    });
+    // The design's 220-point companion cell: a fixed cell plus a fill-width
+    // leaf, so the spin spans the cell rather than its own text.
+    decimal_value(
+        ui,
+        "avg_speed_spin",
+        "Avg Lap Time (kmh)",
+        &mut form.avg_speed_kmh,
+        AVG_SPEED_WIDTH,
+        settings_form::MIN_AVG_SPEED..=MAX_AVG_SPEED,
+    );
 }
 
 /// Show one check box under its frozen id.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn check(ui: &mut Ui, id: &'static str, label: &'static str, value: &mut bool) {
     ui.push_id(id, |ui| {
         let _ = Checkbox::new(Bind::bound(value)).label(label).show(ui);

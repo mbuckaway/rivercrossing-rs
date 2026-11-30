@@ -13,8 +13,7 @@ use rivercrossing_store::settings::{AppSettings, default_settings};
 use rstest::rstest;
 
 use super::{
-    FormValues, appearance_choice, appearance_entries, appearance_for_radio, apply, from_settings,
-    set_appearance,
+    FormValues, appearance_choice, appearance_entries, apply, from_settings, set_appearance,
 };
 
 // ------------------------------------------------------------- fixtures
@@ -454,45 +453,6 @@ fn test_settings_form_apply_given_two_bad_fields_names_both() {
         ]
     );
     assert_eq!(settings.sound_on, false);
-}
-
-// ------------------------------------------------- appearance_for_radio
-
-#[test]
-fn test_settings_form_appearance_for_radio_given_light_returns_light() {
-    // Arrange, Act
-    let appearance = appearance_for_radio(true, false);
-
-    // Assert
-    assert_eq!(appearance, "light");
-}
-
-#[test]
-fn test_settings_form_appearance_for_radio_given_dark_returns_dark() {
-    // Arrange, Act
-    let appearance = appearance_for_radio(false, true);
-
-    // Assert
-    assert_eq!(appearance, "dark");
-}
-
-#[test]
-fn test_settings_form_appearance_for_radio_given_neither_returns_system() {
-    // Arrange, Act
-    let appearance = appearance_for_radio(false, false);
-
-    // Assert
-    assert_eq!(appearance, "system");
-}
-
-#[test]
-fn test_settings_form_appearance_for_radio_given_both_returns_light() {
-    // Arrange: the dialog checks exactly one radio; Light wins if both read set.
-    // Act
-    let appearance = appearance_for_radio(true, true);
-
-    // Assert
-    assert_eq!(appearance, "light");
 }
 
 // ------------------------------------------------------- appearance_entries

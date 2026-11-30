@@ -247,9 +247,35 @@ fn test_render_given_a_closing_tag_in_a_name_escapes_the_record() {
     assert_eq!(
         (
             page.matches("</script>").count(),
-            page.contains("<\\/script>")
+            page.contains(r"\u003c/script\u003e"),
+            page.contains("<\\/script>"),
         ),
-        (1, true)
+        (1, true, false)
+    );
+}
+
+#[test]
+fn test_render_given_a_comment_open_script_in_a_name_keeps_the_record_element_closed() {
+    // Arrange
+    let mut rows = pair_field();
+    rows[0].result.name = "<!--<script>".to_owned();
+    let input = input_with(rows, ExportOptions::default());
+
+    // Act
+    let page = render(&input).expect("the page renders");
+    let record = embedded_record(&page);
+
+    // Assert
+    assert_eq!(
+        (
+            page.matches("</script>").count(),
+            record.contains('<'),
+            record_payload(&page)
+                .results
+                .first()
+                .map(|row| row.entry.clone()),
+        ),
+        (1, false, Some("<!--<script>".to_owned()))
     );
 }
 
@@ -268,6 +294,47 @@ fn test_render_given_a_closing_tag_in_a_name_round_trips_the_record() {
     assert_eq!(
         record.results.first().map(|row| row.entry.as_str()),
         Some("</script>")
+    );
+}
+
+#[test]
+fn test_render_given_a_quote_angle_and_ampersand_in_the_organizer_keeps_the_alt_attribute_closed() {
+    // Arrange
+    let mut input = input_with(pair_field(), ExportOptions::default());
+    input.ride.organizer = "Evil \" > &".to_owned();
+
+    // Act
+    let page = render(&input).expect("the page renders");
+
+    // Assert: the quote, the angle bracket and the ampersand stay entities, so
+    // the organizer cannot close `alt="…"` and open an attribute of its own.
+    assert_eq!(
+        (
+            page.contains("alt=\"Organizer: Evil &#34; &gt; &amp;\""),
+            page.contains("id=\"org-logo\""),
+            page.contains("Evil \"> &"),
+        ),
+        (true, true, false)
+    );
+}
+
+#[test]
+fn test_render_given_a_quote_angle_and_ampersand_in_the_logo_keeps_the_src_attribute_closed() {
+    // Arrange
+    let mut input = input_with(pair_field(), ExportOptions::default());
+    input.logo_src = Some("data:image/png;base64,\"><x>&".to_owned());
+
+    // Act
+    let page = render(&input).expect("the page renders");
+
+    // Assert: the logo path stays inside `src="…"` and opens no element.
+    assert_eq!(
+        (
+            page.contains("src=\"data:image/png;base64,&#34;&gt;&lt;x&gt;&amp;\""),
+            page.contains("id=\"org-logo\""),
+            page.contains("<x>"),
+        ),
+        (true, true, false)
     );
 }
 

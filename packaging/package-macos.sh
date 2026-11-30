@@ -92,8 +92,8 @@ main() {
     exit 1
   fi
 
-  if ! cp "target/${TARGET}/release/rivercrossing" \
-      "${APP}/Contents/MacOS/rivercrossing"; then
+  if ! cp "target/${TARGET}/release/RiverCrossing" \
+      "${APP}/Contents/MacOS/RiverCrossing"; then
     err "cannot copy the binary"
     exit 1
   fi
@@ -168,7 +168,7 @@ write_info_plist() {
   <key>CFBundleShortVersionString</key>
   <string>${VERSION}</string>
   <key>CFBundleExecutable</key>
-  <string>rivercrossing</string>
+  <string>RiverCrossing</string>
   <key>CFBundleIconFile</key>
   <string>RiverCrossing.icns</string>
   <key>CFBundlePackageType</key>

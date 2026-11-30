@@ -10,7 +10,7 @@ use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::testing::Fixture;
 use pretty_assertions::assert_eq;
 
-use super::{Tile, decode, preview, tile};
+use super::{MAX_BYTES, Tile, decode, preview, tile};
 use crate::ui::state::AppState;
 
 /// Return the rect that *show* allocates on a room of *room*.
@@ -63,6 +63,22 @@ fn test_decode_refuses_a_file_that_is_not_a_png() {
     let directory = tempfile::tempdir().expect("a temporary directory");
     let path = directory.path().join("logo.png");
     std::fs::write(&path, b"not a png").expect("the file writes");
+
+    // Act
+    let image = decode(&path);
+
+    // Assert
+    assert!(image.is_none());
+}
+
+#[test]
+fn test_decode_refuses_an_oversized_sparse_file() {
+    // Arrange: a sparse file needs no disk space, so the length check alone
+    // refuses it before any read.
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let path = directory.path().join("logo.png");
+    let file = std::fs::File::create(&path).expect("the file creates");
+    file.set_len(MAX_BYTES + 1).expect("the sparse file grows");
 
     // Act
     let image = decode(&path);

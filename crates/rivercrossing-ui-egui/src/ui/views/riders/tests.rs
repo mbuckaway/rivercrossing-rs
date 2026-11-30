@@ -16,6 +16,10 @@ use crate::ui::presenters::riders::RiderRow;
 use crate::ui::state::{AppState, RiderEditorRow, RiderSelection};
 
 /// Return one editor row over entry `e1`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
 fn row(plate: &str, name: &str, team: &str, rider_index: usize) -> RiderEditorRow {
     RiderEditorRow {
         row: RiderRow {

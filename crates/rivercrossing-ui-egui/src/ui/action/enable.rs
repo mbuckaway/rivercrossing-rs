@@ -49,16 +49,24 @@ pub(crate) struct GateState {
 }
 
 /// Return whether the action is enabled in the gate state.
+///
+/// An id that the table lists but no arm classifies stays disabled, and the
+/// classification test fails until the id is added deliberately.
 #[must_use]
 #[expect(
     clippy::trivially_copy_pass_by_ref,
     reason = "the frozen registry signature takes the gate state by reference"
 )]
 pub(crate) fn enabled(action: ActionId, gate: &GateState) -> bool {
+    classify(action, *gate).unwrap_or(false)
+}
+
+/// Return the action's §15 gate, or `None` when no arm classifies the id.
+fn classify(action: ActionId, gate: GateState) -> Option<bool> {
     if always_enabled(action) {
-        return true;
+        return Some(true);
     }
-    match action {
+    Some(match action {
         id::MI_NEW_RIDE => matches!(gate.phase, RidePhase::None),
         id::MI_DUPLICATE_RIDE
         | id::MI_IMPORT_CSV
@@ -90,8 +98,8 @@ pub(crate) fn enabled(action: ActionId, gate: &GateState) -> bool {
         id::MI_PREVIEW_HTML_BROWSER => is_finished(gate.phase) && gate.html_export,
         id::MI_PREVIEW_POSTER_HTML_BROWSER => is_finished(gate.phase) && gate.poster_export,
         id::MI_PREVIEW_PDF_BROWSER => is_finished(gate.phase) && gate.pdf_export,
-        _ => false,
-    }
+        _ => return None,
+    })
 }
 
 /// Return whether the action is available in every ride state.

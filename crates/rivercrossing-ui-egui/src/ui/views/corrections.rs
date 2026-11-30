@@ -103,8 +103,8 @@ pub(crate) fn set_start(ui: &mut Ui, state: &mut AppState) {
 
 /// Show the Crossing Detail's eight read-only values in the design's two equal columns, then the held
 /// card's status as a notice (`design/mockups/index.html`, `#s-crossing-detail`).
-pub(crate) fn detail(ui: &mut Ui, state: &mut AppState) {
-    let Some(detail) = state.crossing_detail.clone() else {
+pub(crate) fn detail(ui: &mut Ui, state: &AppState) {
+    let Some(detail) = state.crossing_detail.as_ref() else {
         return;
     };
     let model = &detail.model;

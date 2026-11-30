@@ -131,6 +131,10 @@ fn selection_at(state: &AppState, index: usize) -> bool {
 }
 
 /// Show the selected record as its read-only fields, stacked as the design's `.panel .body`.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one screen's widget order reads top to bottom in a single function"
+)]
 fn record_panel(ui: &mut Ui, state: &mut AppState) {
     let record = state
         .rider_editor
@@ -194,6 +198,10 @@ fn record_panel(ui: &mut Ui, state: &mut AppState) {
 
 /// Show the search and the Add, Edit and Delete buttons on one row above the split (§15b:
 /// `add_btn`, `edit_btn`, `delete_btn`).
+#[expect(
+    clippy::excessive_nesting,
+    reason = "the layout nests one builder closure per container, which the egui builder API requires"
+)]
 fn actions_row(ui: &mut Ui, state: &mut AppState) {
     let selected = state.rider_editor.selected.is_some();
     ui.horizontal(|ui| {

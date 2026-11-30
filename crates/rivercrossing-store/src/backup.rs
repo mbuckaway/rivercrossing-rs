@@ -29,6 +29,12 @@ const BACKUP_SUFFIX: &str = ".db";
 /// The suffix of the sibling backup directory.
 const DIR_SUFFIX: &str = ".backups";
 
+/// The sidecar suffixes that a restore moves aside.
+const SIDECAR_SUFFIXES: [&str; 2] = ["-wal", "-shm"];
+
+/// The suffix of a sidecar that is stashed during a restore.
+const STASH_SUFFIX: &str = ".restoring";
+
 /// The number of seconds in one hour.
 const SECONDS_PER_HOUR: i64 = 3_600;
 
@@ -79,23 +85,39 @@ pub fn run(path: &Path, keep: usize, clock: &dyn Clock) -> Result<PathBuf, Store
 
 /// Copy backup *src* back over the live path *dst*.
 ///
-/// Removes stale `-wal` and `-shm` sidecars beside *dst*, so a fresh main
-/// file is never paired with a WAL written against the old one. The live
-/// store must be closed when restoring.
+/// Moves the stale `-wal` and `-shm` sidecars beside *dst* aside before the
+/// main file is replaced, so a crash never pairs the new main file with a WAL
+/// written against the old one. The stashed sidecars are deleted after the
+/// copy commits; a sidecar that cannot be moved aborts before the copy, and a
+/// sidecar that cannot be deleted leaves the new main file openable because no
+/// `-wal`/`-shm` name survives. A failed copy puts the stashed sidecars back.
+/// The live store must be closed when restoring.
 ///
 /// # Errors
 ///
 /// Return [`StoreError::MissingBackupSource`] when *src* is not a file, and
-/// [`StoreError::Io`] when the copy or the sidecar removal fails.
+/// [`StoreError::Io`] when the sidecar move, the deletion, the copy or the
+/// sync fails.
 pub fn restore(src: &Path, dst: &Path) -> Result<(), StoreError> {
     if !src.is_file() {
         return Err(StoreError::MissingBackupSource {
             path: src.to_path_buf(),
         });
     }
+    let stashed = stash_sidecars(dst)?;
+    if let Err(error) = copy_and_sync(src, dst) {
+        return match restore_sidecars(&stashed) {
+            Ok(()) => Err(error),
+            Err(restore_error) => Err(restore_error.into()),
+        };
+    }
+    discard_stashed(&stashed)
+}
+
+/// Copy *src* over *dst* and force the copy to disk.
+fn copy_and_sync(src: &Path, dst: &Path) -> Result<(), StoreError> {
     std::fs::copy(src, dst)?;
-    sync_file(dst)?;
-    remove_sidecars(dst)
+    sync_file(dst)
 }
 
 /// The hourly scheduler that a caller ticks from its timer (R-54).
@@ -205,8 +227,15 @@ fn backup_stamp(now: Timestamp) -> String {
 }
 
 /// Force *path*'s bytes to disk, so a crash leaves no half-copy.
+///
+/// The file opens for writing because Windows `FlushFileBuffers`, which
+/// `sync_all` calls, refuses a read-only handle. A read-only open works on
+/// Unix but fails every backup and restore on Windows.
 fn sync_file(path: &Path) -> Result<(), StoreError> {
-    std::fs::File::open(path)?.sync_all()?;
+    std::fs::File::options()
+        .write(true)
+        .open(path)?
+        .sync_all()?;
     Ok(())
 }
 
@@ -230,15 +259,66 @@ fn prune(directory: &Path, keep: usize) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Remove the stale `-wal` and `-shm` sidecars beside *dst*.
-fn remove_sidecars(dst: &Path) -> Result<(), StoreError> {
-    let parent = dst.parent().unwrap_or(dst);
-    let name = dst.file_name().unwrap_or(dst.as_os_str()).to_string_lossy();
-    for suffix in ["-wal", "-shm"] {
-        let sidecar = parent.join(format!("{name}{suffix}"));
-        if sidecar.exists() {
-            std::fs::remove_file(sidecar)?;
+/// Move the stale `-wal` and `-shm` sidecars beside *dst* aside.
+///
+/// Each sidecar is renamed to `<name>.restoring`, so the live name never
+/// survives the main-file replacement and a leftover is easy to spot. Return
+/// the moved pairs so a failed copy can put them back.
+fn stash_sidecars(dst: &Path) -> Result<Vec<(PathBuf, PathBuf)>, StoreError> {
+    let mut stashed = Vec::with_capacity(SIDECAR_SUFFIXES.len());
+    for suffix in SIDECAR_SUFFIXES {
+        let sidecar = sidecar_path(dst, suffix);
+        let stash = stash_path(&sidecar);
+        remove_if_present(&stash)?;
+        if !sidecar.exists() {
+            continue;
         }
+        if let Err(error) = std::fs::rename(&sidecar, &stash) {
+            return match restore_sidecars(&stashed) {
+                Ok(()) => Err(error.into()),
+                Err(restore_error) => Err(restore_error.into()),
+            };
+        }
+        stashed.push((sidecar, stash));
+    }
+    Ok(stashed)
+}
+
+/// Rename every stashed sidecar back to its live name, newest first.
+fn restore_sidecars(stashed: &[(PathBuf, PathBuf)]) -> std::io::Result<()> {
+    for (sidecar, stash) in stashed.iter().rev() {
+        std::fs::rename(stash, sidecar)?;
     }
     Ok(())
+}
+
+/// Delete every stashed sidecar.
+fn discard_stashed(stashed: &[(PathBuf, PathBuf)]) -> Result<(), StoreError> {
+    for (_, stash) in stashed {
+        std::fs::remove_file(stash)?;
+    }
+    Ok(())
+}
+
+/// Return the path of *dst*'s sidecar with *suffix*.
+fn sidecar_path(dst: &Path, suffix: &str) -> PathBuf {
+    let parent = dst.parent().unwrap_or(dst);
+    let name = dst.file_name().unwrap_or(dst.as_os_str()).to_string_lossy();
+    parent.join(format!("{name}{suffix}"))
+}
+
+/// Return the stash path that a sidecar is moved to while the copy runs.
+fn stash_path(sidecar: &Path) -> PathBuf {
+    let mut name = sidecar.as_os_str().to_owned();
+    name.push(STASH_SUFFIX);
+    PathBuf::from(name)
+}
+
+/// Remove *path* when it exists; a leftover from an earlier failed restore.
+fn remove_if_present(path: &Path) -> Result<(), StoreError> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+    }
 }

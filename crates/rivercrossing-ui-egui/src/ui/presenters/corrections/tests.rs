@@ -15,8 +15,8 @@ use rstest::rstest;
 use time::{Date, Month, OffsetDateTime, Time};
 
 use super::{
-    CorrectionActions, add_crossing_at, assign_plate_to_miss, can_edit, card_text,
-    crossing_detail_fields, deal_manual, dnf_target, edit_crossing, mark_dnf, set_start, void_card,
+    CorrectionActions, add_crossing_at, can_edit, card_text, crossing_detail_fields, deal_manual,
+    dnf_target, edit_crossing, mark_dnf, set_start, void_card,
 };
 
 /// The ride name every fixture uses.
@@ -814,97 +814,6 @@ fn test_corrections_set_start_given_a_finished_ride_refuses() -> Result<(), Stri
     assert_eq!(
         outcome,
         Err("Correction refused: cannot set start time from finished".to_owned())
-    );
-    Ok(())
-}
-
-// ----------------------------------------------- assign_plate_to_miss
-
-#[test]
-fn test_corrections_assign_plate_to_miss_scores_the_miss() -> Result<(), String> {
-    // Arrange
-    let (mut engine, _roster) = running_engine(1, false)?;
-    let miss = engine
-        .record_miss(instant(11, 0, 0)?, "missed number")
-        .map_err(|error| error.to_string())?;
-    let miss_seq = miss
-        .payload
-        .get("miss_seq")
-        .and_then(serde_json::Value::as_u64)
-        .and_then(|value| u32::try_from(value).ok())
-        .ok_or_else(|| "the miss event named no miss".to_owned())?;
-
-    // Act
-    let outcome = assign_plate_to_miss(&mut engine, miss_seq, "202", "scored from the sheet")?;
-
-    // Assert
-    assert_eq!(outcome.notice, "Miss scored");
-    assert_eq!(outcome.event.action, EventAction::AssignPlateToMiss);
-    assert_eq!(engine.pending_misses().len(), 0);
-    assert_eq!(engine.crossings().len(), 1);
-    Ok(())
-}
-
-#[test]
-fn test_corrections_assign_plate_to_miss_given_a_blank_plate_refuses() -> Result<(), String> {
-    // Arrange
-    let (mut engine, _roster) = running_engine(1, false)?;
-
-    // Act
-    let outcome = assign_plate_to_miss(&mut engine, 1, "  ", "scored from the sheet");
-
-    // Assert
-    assert_eq!(
-        outcome,
-        Err("Enter a plate to assign to this miss.".to_owned())
-    );
-    Ok(())
-}
-
-#[test]
-fn test_corrections_assign_plate_to_miss_given_a_blank_reason_refuses() -> Result<(), String> {
-    // Arrange
-    let (mut engine, _roster) = running_engine(1, false)?;
-
-    // Act
-    let outcome = assign_plate_to_miss(&mut engine, 1, SOLO_PLATE, "");
-
-    // Assert
-    assert_eq!(outcome, Err("Enter a reason.".to_owned()));
-    Ok(())
-}
-
-#[test]
-fn test_corrections_assign_plate_to_miss_given_no_such_miss_refuses() -> Result<(), String> {
-    // Arrange
-    let (mut engine, _roster) = running_engine(1, false)?;
-
-    // Act
-    let outcome = assign_plate_to_miss(&mut engine, 9, SOLO_PLATE, "scored from the sheet");
-
-    // Assert
-    assert_eq!(
-        outcome,
-        Err("Could not assign: no pending miss with miss_seq 9".to_owned())
-    );
-    Ok(())
-}
-
-#[test]
-fn test_corrections_assign_plate_to_miss_given_an_unknown_plate_refuses() -> Result<(), String> {
-    // Arrange
-    let (mut engine, _roster) = running_engine(1, false)?;
-    let _miss = engine
-        .record_miss(instant(11, 0, 0)?, "missed number")
-        .map_err(|error| error.to_string())?;
-
-    // Act
-    let outcome = assign_plate_to_miss(&mut engine, 1, "999", "scored from the sheet");
-
-    // Assert
-    assert_eq!(
-        outcome,
-        Err("Could not assign: unknown plate: 999".to_owned())
     );
     Ok(())
 }

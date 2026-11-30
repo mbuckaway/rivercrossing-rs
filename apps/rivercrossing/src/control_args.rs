@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The debug-only control-flag parser, its usage text and the server-token notice.
+//!
+//! The binary reads these only in a debug build: a release build ignores both the flags and the
+//! `RIVERCROSSING_CONTROL_*` variables. The parser is pure and returns its refusal as text, so a
+//! unit test drives every flag without exiting the process.
+
+use std::io::Write;
+use std::path::PathBuf;
+
+use craft::automation::args::{
+    ControlOptions, OptionsError, Source, USAGE_EXIT_CODE, control_port,
+};
+
+#[cfg(test)]
+mod tests;
+
+/// The usage lines that `--help` prints.
+const USAGE: &str = "\
+usage: rivercrossing [--control <PORT>] [--control-token <HEX> | --control-token-file <PATH>]
+  --control <PORT>             listen on 127.0.0.1:<PORT> (0 picks a free port)
+  --control-token <HEX>        authenticate with a 64-hex token
+  --control-token-file <PATH>  read the 64-hex token from a file
+  --help, -h                   print these flags and exit
+";
+
+/// What the command line asked the app to do before it opens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ControlOutcome {
+    /// Print the usage and exit successfully.
+    Help,
+    /// Start the control server over these options.
+    Options(ControlOptions),
+}
+
+/// Parse `--control`, `--control-token`, `--control-token-file`, `--help` and `-h`.
+///
+/// # Errors
+///
+/// Return the usage-error text for an unrecognised argument, a flag with no value, or a
+/// `--control` value that is not a port.
+pub fn parse_control_flags(args: &[String]) -> Result<ControlOutcome, String> {
+    let mut options = ControlOptions::default();
+    let mut index = 0;
+    while let Some(argument) = args.get(index) {
+        match argument.as_str() {
+            "--help" | "-h" => return Ok(ControlOutcome::Help),
+            "--control" => {
+                let value = next_value(args, &mut index, "--control <PORT>")?;
+                let port = control_port(&value).map_err(|_| not_a_port(value))?;
+                options.port = Some(port);
+                options.sources.port = Some(Source::Flag);
+            }
+            "--control-token" => {
+                options.token = Some(next_value(args, &mut index, "--control-token <HEX>")?);
+                options.sources.token = Some(Source::Flag);
+            }
+            "--control-token-file" => {
+                options.token_file = Some(PathBuf::from(next_value(
+                    args,
+                    &mut index,
+                    "--control-token-file <PATH>",
+                )?));
+                options.sources.token_file = Some(Source::Flag);
+            }
+            other => return Err(format!("unrecognised argument `{other}`")),
+        }
+        index = index.saturating_add(1);
+    }
+    Ok(ControlOutcome::Options(options))
+}
+
+/// Return the value after the flag at `index`, advancing `index` onto it.
+///
+/// # Errors
+///
+/// Return the missing-value text when the flag is the last argument.
+fn next_value(args: &[String], index: &mut usize, what: &str) -> Result<String, String> {
+    *index = index.saturating_add(1);
+    args.get(*index)
+        .cloned()
+        .ok_or_else(|| format!("missing value for {what}"))
+}
+
+/// Return the usage text that `--help` prints.
+#[must_use]
+pub fn help_text() -> &'static str {
+    USAGE
+}
+
+/// Return the usage-error text for a `--control` value that is not a port.
+fn not_a_port(value: String) -> String {
+    OptionsError::NotAPort {
+        value,
+        shown: "--control <PORT>".to_owned(),
+    }
+    .to_string()
+}
+
+/// Return the server-token notice line.
+#[must_use]
+pub fn notice_text(options: &ControlOptions, token: &str) -> String {
+    options.token_notice(token)
+}
+
+/// Print the usage error with the `error: ` prefix and exit with the usage status.
+pub fn usage_exit(error: impl std::fmt::Display) -> ! {
+    writeln!(std::io::stderr(), "error: {error}").ok();
+    std::process::exit(USAGE_EXIT_CODE)
+}
+
+/// Print the control flags and exit successfully.
+pub fn help_exit() -> ! {
+    write!(std::io::stdout(), "{}", help_text()).ok();
+    std::process::exit(0)
+}
+
+/// Print the server-token notice to stderr, so a generated token is discoverable.
+pub fn notice(options: &ControlOptions, token: &str) {
+    writeln!(std::io::stderr(), "{}", notice_text(options, token)).ok();
+}

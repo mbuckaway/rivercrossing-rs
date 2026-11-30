@@ -62,7 +62,7 @@ pub(crate) fn rows(state: &AppState) -> Vec<MenuRow> {
                 _ => (None, None),
             };
             MenuRow {
-                section: section(row.id),
+                section: section(row.id).unwrap_or(MenuSection::Help),
                 id: row.id,
                 label: row.label,
                 shortcut: row.shortcut,
@@ -76,6 +76,10 @@ pub(crate) fn rows(state: &AppState) -> Vec<MenuRow> {
 }
 
 /// Show the menu bar and dispatch each activated row.
+#[expect(
+    clippy::excessive_nesting,
+    reason = "the layout nests one builder closure per container, which the egui builder API requires"
+)]
 pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
     let rows = rows(state);
     let activated: RefCell<Vec<ActionId>> = RefCell::new(Vec::new());

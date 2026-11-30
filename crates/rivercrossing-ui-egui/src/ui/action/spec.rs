@@ -161,57 +161,108 @@ impl MenuSection {
     }
 }
 
-/// Return the §15 menu section that holds the action.
+/// The File rows in §15 menu order.
+const FILE_ROWS: &[ActionId] = &[
+    id::MI_OPEN_LIBRARY,
+    id::MI_DUPLICATE_RIDE,
+    id::MI_IMPORT_CSV,
+    id::MI_EXPORT_CSV,
+    id::MI_BACKUP_NOW,
+    id::MI_SIMULATION,
+    id::WX_ID_PREFERENCES,
+    id::WX_ID_EXIT,
+];
+
+/// The Ride rows in §15 menu order.
+const RIDE_ROWS: &[ActionId] = &[
+    id::MI_NEW_RIDE,
+    id::MI_EDIT_RIDE,
+    id::MI_START_RIDE,
+    id::MI_STOP_RIDE,
+    id::MI_SET_START_TIME,
+    id::MI_FINISH_RIDE,
+    id::MI_REOPEN_RIDE,
+    id::MI_AUDIT_TRAIL,
+    id::MI_CLEAR_RIDE,
+];
+
+/// The Riders rows in §15 menu order.
+const RIDER_ROWS: &[ActionId] = &[
+    id::MI_RIDER_EDITOR,
+    id::MI_TEAM_EDITOR,
+    id::MI_CHECK_RIDER_ISSUES,
+    id::MI_MARK_DNF,
+];
+
+/// The Cards rows in §15 menu order.
+const CARD_ROWS: &[ActionId] = &[
+    id::MI_UNDO_CROSSING,
+    id::MI_ADD_CROSSING_AT,
+    id::MI_DEAL_MANUAL,
+];
+
+/// The Results rows in §15 menu order.
+const RESULT_ROWS: &[ActionId] = &[
+    id::MI_STANDINGS,
+    id::MI_EXPORT_HTML,
+    id::MI_EXPORT_PDF,
+    id::MI_EXPORT_POSTER,
+    id::MI_EXPORT_POSTER_HTML,
+    id::MI_EXPORT_RESULTS_CSV,
+    id::MI_PREVIEW_HTML_BROWSER,
+    id::MI_PREVIEW_POSTER_HTML_BROWSER,
+    id::MI_PREVIEW_PDF_BROWSER,
+    id::MI_PUBLISH_WORDPRESS,
+    id::MI_SHOW_TIMES,
+    id::MI_LAPS_BOARD,
+    id::MI_TIME_BOARD,
+    id::MI_FULL_FIELD,
+    id::MI_ALL_CARDS,
+    id::MI_SHOW_DNS_RIDERS,
+];
+
+/// The View rows in §15 menu order.
+const VIEW_ROWS: &[ActionId] = &[
+    id::MI_SHOW_TOTAL_TIMES,
+    id::MI_SHOW_LAP_TIME,
+    id::MI_DENSITY_COMPACT,
+    id::MI_DENSITY_COMFORTABLE,
+    id::MI_TEXT_SIZE_TINY,
+    id::MI_TEXT_SIZE_SMALL,
+    id::MI_TEXT_SIZE_MEDIUM,
+    id::MI_TEXT_SIZE_LARGE,
+];
+
+/// The Help rows in §15 menu order.
+const HELP_ROWS: &[ActionId] = &[
+    id::MI_USER_GUIDE,
+    id::MI_SHORTCUTS,
+    id::MI_SELFTEST,
+    id::WX_ID_ABOUT,
+];
+
+/// The seven §15 sections, each with its rows in menu order.
+const SECTION_ROWS: [(MenuSection, &[ActionId]); 7] = [
+    (MenuSection::File, FILE_ROWS),
+    (MenuSection::Ride, RIDE_ROWS),
+    (MenuSection::Riders, RIDER_ROWS),
+    (MenuSection::Cards, CARD_ROWS),
+    (MenuSection::Results, RESULT_ROWS),
+    (MenuSection::View, VIEW_ROWS),
+    (MenuSection::Help, HELP_ROWS),
+];
+
+/// Return the §15 menu section that holds the action, or `None` when no row
+/// lists it.
+///
+/// The classification is the table above, so every id in [`ACTIONS`] is named
+/// by exactly one section list; the classification test fails when a frozen id
+/// is missing rather than letting it fall into a Help bucket.
 #[must_use]
-pub(crate) fn section(action: ActionId) -> MenuSection {
-    match action {
-        id::MI_OPEN_LIBRARY
-        | id::MI_DUPLICATE_RIDE
-        | id::MI_IMPORT_CSV
-        | id::MI_EXPORT_CSV
-        | id::MI_BACKUP_NOW
-        | id::MI_SIMULATION
-        | id::WX_ID_PREFERENCES
-        | id::WX_ID_EXIT => MenuSection::File,
-        id::MI_NEW_RIDE
-        | id::MI_EDIT_RIDE
-        | id::MI_START_RIDE
-        | id::MI_STOP_RIDE
-        | id::MI_SET_START_TIME
-        | id::MI_FINISH_RIDE
-        | id::MI_REOPEN_RIDE
-        | id::MI_AUDIT_TRAIL
-        | id::MI_CLEAR_RIDE => MenuSection::Ride,
-        id::MI_RIDER_EDITOR | id::MI_TEAM_EDITOR | id::MI_CHECK_RIDER_ISSUES | id::MI_MARK_DNF => {
-            MenuSection::Riders
-        }
-        id::MI_UNDO_CROSSING | id::MI_ADD_CROSSING_AT | id::MI_DEAL_MANUAL => MenuSection::Cards,
-        id::MI_STANDINGS
-        | id::MI_EXPORT_HTML
-        | id::MI_EXPORT_PDF
-        | id::MI_EXPORT_POSTER
-        | id::MI_EXPORT_POSTER_HTML
-        | id::MI_EXPORT_RESULTS_CSV
-        | id::MI_PREVIEW_HTML_BROWSER
-        | id::MI_PREVIEW_POSTER_HTML_BROWSER
-        | id::MI_PREVIEW_PDF_BROWSER
-        | id::MI_PUBLISH_WORDPRESS
-        | id::MI_SHOW_TIMES
-        | id::MI_LAPS_BOARD
-        | id::MI_TIME_BOARD
-        | id::MI_FULL_FIELD
-        | id::MI_ALL_CARDS
-        | id::MI_SHOW_DNS_RIDERS => MenuSection::Results,
-        id::MI_SHOW_TOTAL_TIMES
-        | id::MI_SHOW_LAP_TIME
-        | id::MI_DENSITY_COMPACT
-        | id::MI_DENSITY_COMFORTABLE
-        | id::MI_TEXT_SIZE_TINY
-        | id::MI_TEXT_SIZE_SMALL
-        | id::MI_TEXT_SIZE_MEDIUM
-        | id::MI_TEXT_SIZE_LARGE => MenuSection::View,
-        _ => MenuSection::Help,
-    }
+pub(crate) fn section(action: ActionId) -> Option<MenuSection> {
+    SECTION_ROWS
+        .iter()
+        .find_map(|(section, rows)| rows.contains(&action).then_some(*section))
 }
 
 /// The keyboard key a shortcut uses.
