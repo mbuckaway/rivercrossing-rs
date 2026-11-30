@@ -12,9 +12,10 @@ Exit: 0 at or above the floor, 1 below it, 2 on a usage or input error.
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 
-def branch_totals(report: dict) -> tuple[int, int]:
+def branch_totals(report: dict[str, Any]) -> tuple[int, int]:
     """Return (covered, count) summed over every entry in the report."""
     covered = 0
     count = 0

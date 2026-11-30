@@ -98,6 +98,8 @@ fn classify(action: ActionId, gate: GateState) -> Option<bool> {
         id::MI_PREVIEW_HTML_BROWSER => is_finished(gate.phase) && gate.html_export,
         id::MI_PREVIEW_POSTER_HTML_BROWSER => is_finished(gate.phase) && gate.poster_export,
         id::MI_PREVIEW_PDF_BROWSER => is_finished(gate.phase) && gate.pdf_export,
+        // Unreachable for a frozen id: `test_classify_every_frozen_action_has_a_gate` walks every
+        // row of `ACTIONS` and fails until a new id is classified here.
         _ => return None,
     })
 }
@@ -152,6 +154,14 @@ const fn can_start(phase: RidePhase) -> bool {
         phase,
         RidePhase::Draft | RidePhase::Reopened | RidePhase::RunningStopped
     )
+}
+
+/// Return whether the plate entry records: only a live running ride takes a crossing.
+///
+/// The console's plate field, its hint and its Record button all read this one rule.
+#[must_use]
+pub(crate) const fn entry_open(phase: RidePhase) -> bool {
+    matches!(phase, RidePhase::Running)
 }
 
 /// Return whether the §15 correction rows are enabled: a running or reopened ride.

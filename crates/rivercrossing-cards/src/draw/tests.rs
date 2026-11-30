@@ -47,7 +47,7 @@ fn golden() -> GoldenFile {
 }
 
 #[test]
-fn draw_key_table_is_exact() {
+fn test_draw_key_table_is_exact() {
     // Arrange
     let file = golden();
 
@@ -68,7 +68,7 @@ fn draw_key_table_is_exact() {
 }
 
 #[test]
-fn draw_key_is_unique_over_fifty_two() {
+fn test_draw_key_is_unique_over_fifty_two() {
     // Act
     let mut keys: Vec<u8> = natural_deck(1)
         .iter()
@@ -82,7 +82,7 @@ fn draw_key_is_unique_over_fifty_two() {
 }
 
 #[test]
-fn joker_has_no_draw_key() {
+fn test_draw_joker_has_no_draw_key() {
     // Act
     let result = draw_key(&Card::Joker);
 
@@ -91,7 +91,7 @@ fn joker_has_no_draw_key() {
 }
 
 #[test]
-fn high_card_draw_is_seed_stable() {
+fn test_draw_high_card_draw_is_seed_stable() {
     // Arrange
     let file = golden();
     let expected: Vec<Card> = file
@@ -122,7 +122,7 @@ fn high_card_draw_is_seed_stable() {
 }
 
 #[test]
-fn high_card_draw_zero_is_empty() {
+fn test_draw_high_card_draw_zero_is_empty() {
     // Act
     let cards = high_card_draw(42, 0);
 
@@ -131,7 +131,7 @@ fn high_card_draw_zero_is_empty() {
 }
 
 #[test]
-fn high_card_draw_fifty_two_is_a_whole_deck() {
+fn test_draw_high_card_draw_fifty_two_is_a_whole_deck() {
     // Act
     let cards = high_card_draw(42, 52);
     let mut codes: Vec<String> = cards.iter().map(Card::code).collect();
@@ -145,7 +145,7 @@ fn high_card_draw_fifty_two_is_a_whole_deck() {
 }
 
 #[test]
-fn high_card_draw_matches_the_fresh_deck_prefix() {
+fn test_draw_high_card_draw_matches_the_fresh_deck_prefix() {
     // Arrange
     let file = golden();
     let entry = file
@@ -168,7 +168,7 @@ fn high_card_draw_matches_the_fresh_deck_prefix() {
 }
 
 #[test]
-fn high_card_draw_beyond_the_deck_is_capped() {
+fn test_draw_high_card_draw_beyond_the_deck_is_capped() {
     // Act
     let cards = high_card_draw(42, 100);
 

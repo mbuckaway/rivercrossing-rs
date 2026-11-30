@@ -29,7 +29,7 @@ const DEFAULT_JOKERS_PER_DECK: i32 = 1;
 /// The stored spelling of the jokers mode that spends one budget per ride.
 const DEFAULT_JOKERS_MODE: &str = "total";
 /// The oracle's default tie-break order, most important first (R-14).
-const DEFAULT_TIEBREAK_ORDER: [TieBreak; 3] =
+pub const DEFAULT_TIEBREAK_ORDER: [TieBreak; 3] =
     [TieBreak::HighCard, TieBreak::Laps, TieBreak::TotalTime];
 
 /// One tie-break criterion, most important first.

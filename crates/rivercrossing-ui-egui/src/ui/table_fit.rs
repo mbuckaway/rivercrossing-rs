@@ -270,8 +270,10 @@ fn share_equally(share: &mut Share<'_, '_>, indices: &[usize], slack: f32) {
     if indices.is_empty() {
         return;
     }
-    let count = u16::try_from(indices.len()).unwrap_or(u16::MAX);
-    let portion = slack / f32::from(count);
+    // A table cannot hold 65536 columns; the clamp keeps the divisor at one rather than inventing
+    // a 65535 placeholder.
+    let count = f32::from(u16::try_from(indices.len()).unwrap_or_default()).max(1.0);
+    let portion = slack / count;
     for index in indices {
         if let Some(width) = share.widths.get_mut(*index) {
             *width += portion;

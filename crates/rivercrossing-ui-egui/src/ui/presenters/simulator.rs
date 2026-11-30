@@ -742,6 +742,10 @@ fn require_generator_inputs(input: &GeneratorInput, max_team_size: i64) -> Resul
 }
 
 /// A 64-bit linear congruential generator, so one seed reproduces a run.
+///
+/// The generator stays hand-rolled on purpose: a simulated run must reproduce the same riders
+/// byte for byte on every build and every platform (a product parity requirement), so `rand`'s
+/// seeded `StdRng` — whose stream is not a stable contract — must not replace it.
 struct Seeded {
     /// The generator's current state.
     state: u64,

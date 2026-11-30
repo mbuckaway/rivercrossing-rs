@@ -14,11 +14,12 @@ use rivercrossing_cards::{JokersMode, Shoe};
 use rivercrossing_ride::{
     EntryId, EntryMode, PlateModel, RideConfig, RideConfigParams, RideEngine, SystemClock,
 };
-use rivercrossing_roster::roster::Roster;
+use rivercrossing_roster::roster::{Roster, TeamFields};
 
 use super::{RELAY_HELP, editor_body, form_body};
 use crate::ui::presenters::teams::TeamRow;
 use crate::ui::state::{AppState, LoadedRide, TeamEditorRow};
+use crate::ui::views::dialogs;
 
 /// Return one editor row.
 fn row(name: &str, plate: &str, members: usize) -> TeamEditorRow {
@@ -140,6 +141,85 @@ fn same_row(left: Rect, right: Rect) -> bool {
 }
 
 // ------------------------------------------------------------------ the split
+
+/// Return a ride holding the empty relay team "River Rats".
+fn ride_with_team() -> LoadedRide {
+    let config = RideConfig::new(RideConfigParams {
+        name: "GORBA EPIC 2026".to_owned(),
+        event_date: time::Date::from_calendar_date(2026, time::Month::June, 13)
+            .expect("the mockup date"),
+        venue: "GORBA Park".to_owned(),
+        lap_km: 7.5,
+        organizer: "GORBA".to_owned(),
+        scorer: "M. Buckaway".to_owned(),
+        entry_mode: EntryMode::Mixed,
+        plate_model: PlateModel::TeamRelay,
+        min_lap_s: 1200,
+        planned_duration_s: 14_400,
+        ..RideConfigParams::default()
+    })
+    .expect("the fixture config");
+    let mut roster = Roster::new(EntryMode::Mixed, 4, PlateModel::TeamRelay, Some(7))
+        .expect("the fixture roster");
+    roster
+        .create_empty_team(TeamFields {
+            display_name: "River Rats",
+            riders: Vec::new(),
+            plate: Some("101"),
+            logo_card: None,
+        })
+        .expect("the fixture team");
+    let shoe = Shoe::new(8, 1, 7, JokersMode::Total).expect("the fixture shoe");
+    let engine = RideEngine::new(config.clone(), shoe, SystemClock, roster.clone());
+    LoadedRide {
+        ride_id: 1,
+        config,
+        roster,
+        engine,
+    }
+}
+
+/// Return a state whose teams editor is open over the one-team ride, the team selected.
+fn ride_editor_state() -> Rc<RefCell<AppState>> {
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    {
+        let mut app = state.borrow_mut();
+        app.ride = Some(ride_with_team());
+        app.open_team_editor();
+        let entry = app
+            .team_editor
+            .rows
+            .first()
+            .expect("the team row")
+            .entry
+            .clone();
+        app.team_editor.selected = Some(entry);
+    }
+    state
+}
+
+#[test]
+fn test_editor_clicking_add_team_in_this_pass_keeps_the_forms_blank_name() {
+    // Arrange: the editor shows the selected team "River Rats".
+    let state = ride_editor_state();
+    let mut fixture = editor_fixture(&state);
+    let add = fixture.by_label("Add team…").expect("the Add button");
+
+    // Act: the click opens the Add form on top of the editor in this same pass.
+    fixture.click(&add);
+
+    // Assert: the editor's record did not overwrite the form's blank name.
+    let shown = state.borrow();
+    assert_eq!(
+        shown.dialogs.top().map(|dialog| dialog.id),
+        Some("add_team_dlg")
+    );
+    assert_eq!(
+        shown.dialogs.field("name_input"),
+        Some(""),
+        "the Add form keeps its blank name"
+    );
+}
 
 #[test]
 fn test_editor_puts_the_record_form_right_of_the_team_list() {
@@ -285,11 +365,19 @@ fn test_form_shows_the_logo_card_row_with_browse() {
 
     // Act
     let fixture = form_fixture(&state);
-    let browse = fixture.by_label("Browse…");
+    let browse = fixture
+        .by_label("Browse…")
+        .expect("the row carries Browse…");
 
-    // Assert: the mockup's "Logo card" row, not the raw NO LOGO word.
+    // Assert: the mockup's "Logo card" row, not the raw NO LOGO word, and its `pick_card_btn`
+    // keeps the frozen `{role:"Button", label:"Browse…"}` selector, enabled.
     assert!(paints(&fixture, "Logo card"), "the row is titled");
-    assert!(browse.is_some(), "the row carries Browse…");
+    assert_eq!(fixture.tree().name_of(browse.node), Some("Browse…"));
+    assert_eq!(fixture.tree().role_of(browse.node), Some(Role::BUTTON));
+    assert!(
+        !fixture.tree().is_disabled_key(browse.node),
+        "the Browse button is enabled"
+    );
     assert!(!paints(&fixture, "NO LOGO"), "the raw status word is gone");
 }
 
@@ -339,6 +427,6 @@ fn test_editor_clicking_the_filter_stores_it() {
     // Assert: the frozen field carries the filter to the presenter.
     assert_eq!(
         state.borrow().dialogs.field("single_member_only_chk"),
-        Some("true")
+        Some(dialogs::FIELD_ON)
     );
 }

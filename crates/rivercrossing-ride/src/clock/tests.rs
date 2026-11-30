@@ -12,7 +12,7 @@ fn a_past_instant() -> OffsetDateTime {
 }
 
 #[test]
-fn system_clock_reads_an_instant_after_the_past_reference() {
+fn test_system_clock_reads_an_instant_after_the_past_reference() {
     let now = SystemClock.now();
 
     assert!(
@@ -22,7 +22,7 @@ fn system_clock_reads_an_instant_after_the_past_reference() {
 }
 
 #[test]
-fn system_clock_is_a_zero_sized_unit_type() {
+fn test_system_clock_is_a_zero_sized_unit_type() {
     assert_eq!(
         std::mem::size_of::<SystemClock>(),
         0,

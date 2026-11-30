@@ -16,6 +16,3 @@ pub enum ZeroLapMode {
     /// Drop the entry outright.
     Hide,
 }
-
-#[cfg(test)]
-mod tests;

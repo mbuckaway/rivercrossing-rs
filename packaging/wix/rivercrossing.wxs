@@ -12,14 +12,24 @@
 
     <MediaTemplate EmbedCab="yes" />
 
+    <Icon Id="BrandIcon.ico" SourceFile="$(var.SourceDir)\rivercrossing.ico" />
+    <Property Id="ARPPRODUCTICON" Value="BrandIcon.ico" />
+
     <StandardDirectory Id="ProgramFilesFolder">
       <Directory Id="INSTALLFOLDER" Name="RiverCrossing" />
     </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
 
     <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
       <Component Id="MainExecutable" Guid="*">
         <File Id="MainExecutableFile"
-            Source="$(var.SourceDir)\rivercrossing.exe" KeyPath="yes" />
+            Source="$(var.SourceDir)\RiverCrossing.exe" KeyPath="yes" />
+        <Shortcut Id="AppStartMenuShortcut"
+            Advertise="yes"
+            Directory="ProgramMenuFolder"
+            Name="RiverCrossing"
+            WorkingDirectory="INSTALLFOLDER"
+            Icon="BrandIcon.ico" />
       </Component>
       <Component Id="BrandIcon" Guid="*">
         <File Id="BrandIconFile" Source="$(var.SourceDir)\rivercrossing.ico" />

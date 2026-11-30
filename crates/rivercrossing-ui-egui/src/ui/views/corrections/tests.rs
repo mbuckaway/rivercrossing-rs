@@ -262,38 +262,6 @@ fn test_detail_given_the_dialog_keeps_the_grid_inside_its_body() {
     );
 }
 
-#[test]
-fn test_detail_given_the_dialog_reads_the_columns_left_to_right() {
-    // Arrange
-    let (fixture, _pad) = detail_dialog_fixture();
-
-    // Act
-    let rider = text_rect(&fixture, "Rider").min.x;
-    let team = text_rect(&fixture, "Team").min.x;
-
-    // Assert
-    assert!(
-        team > rider,
-        "the columns read left to right: {rider} {team}"
-    );
-}
-
-#[test]
-fn test_detail_given_the_dialog_puts_the_notice_below_the_columns() {
-    // Arrange
-    let (fixture, _pad) = detail_dialog_fixture();
-
-    // Act
-    let team = text_rect(&fixture, "Team");
-    let notice = text_rect(&fixture, "Held card: No — credited");
-
-    // Assert
-    assert!(
-        notice.min.y > team.max.y,
-        "the notice follows the columns: {notice:?} {team:?}"
-    );
-}
-
 // --------------------------------------------------- correction dialogs
 
 /// Return a fixture showing *body* over *state*.
@@ -396,30 +364,6 @@ fn test_dnf_given_a_typed_entry_writes_it_to_the_entry_field() {
 }
 
 #[test]
-fn test_set_start_given_an_empty_date_shows_no_epoch_date() {
-    // Arrange
-    let state = Rc::new(RefCell::new(AppState::blank()));
-    state
-        .borrow_mut()
-        .dialogs
-        .open("set_start_dlg", None)
-        .expect("the start dialog opens");
-
-    // Act
-    let fixture = body_fixture(&state, set_start);
-
-    // Assert
-    let shows_epoch = fixture
-        .texts()
-        .iter()
-        .any(|run| run.text == "1/1/70" || run.text == "1970-01-01");
-    assert!(
-        !shows_epoch,
-        "an empty value shows no fabricated epoch date"
-    );
-}
-
-#[test]
 fn test_set_start_given_an_empty_date_shows_the_placeholder() {
     // Arrange
     let state = Rc::new(RefCell::new(AppState::blank()));
@@ -432,10 +376,18 @@ fn test_set_start_given_an_empty_date_shows_the_placeholder() {
     // Act
     let fixture = body_fixture(&state, set_start);
 
-    // Assert
+    // Assert: the placeholder stands in, and no fabricated epoch date paints in its place.
     assert!(
         fixture.texts().iter().any(|run| run.text == "YYYY-MM-DD"),
         "the empty date field offers its format as a placeholder"
+    );
+    let shows_epoch = fixture
+        .texts()
+        .iter()
+        .any(|run| run.text == "1/1/70" || run.text == "1970-01-01");
+    assert!(
+        !shows_epoch,
+        "an empty value shows no fabricated epoch date"
     );
 }
 
@@ -478,8 +430,8 @@ fn test_set_start_typing_an_iso_date_persists_it_to_the_dialog() {
 }
 
 #[test]
-fn test_set_start_given_a_non_iso_date_is_rejected_by_the_presenter() {
-    // Arrange: the field keeps whatever the operator types.
+fn test_set_start_given_a_non_iso_date_shows_the_typed_text() {
+    // Arrange: the field keeps whatever the operator types, for the presenter to refuse.
     let state = Rc::new(RefCell::new(AppState::blank()));
     state
         .borrow_mut()
@@ -491,19 +443,15 @@ fn test_set_start_given_a_non_iso_date_is_rejected_by_the_presenter() {
         .dialogs
         .set_field("start_date_picker", "13/06/2026")
         .expect("the date field");
+
+    // Act
     let fixture = body_fixture(&state, set_start);
 
-    // Act: the form hands the raw text to the presenter's validator.
-    let rejected = crate::ui::presenters::setup::parse_date("13/06/2026");
-
-    // Assert: the view shows the typed text unchanged, and the presenter refuses it.
+    // Assert: the view paints the typed text unchanged. The presenter's own negative-path test
+    // (`presenters::setup`, a bad date reports its message) holds the refusal.
     assert!(
         fixture.texts().iter().any(|run| run.text == "13/06/2026"),
         "the field shows the typed date unchanged"
-    );
-    assert_eq!(
-        rejected,
-        Err("Date must be YYYY-MM-DD, got '13/06/2026'".to_owned())
     );
 }
 

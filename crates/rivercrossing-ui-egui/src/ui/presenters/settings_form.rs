@@ -37,11 +37,11 @@ pub(crate) const TEXT_SIZE_CHOICES: [(&str, &str); 4] = [
     ("Large", "large"),
 ];
 
-/// The floor for the stored average rider speed, in km/h.
-const MIN_AVG_SPEED_KMH: f64 = 1.0;
+/// The floor for the stored average rider speed, in km/h, and the settings dialog's spin start.
+pub(crate) const MIN_AVG_SPEED: f64 = 1.0;
 
-/// The floor the settings dialog's spin starts at.
-pub(crate) const MIN_AVG_SPEED: f64 = MIN_AVG_SPEED_KMH;
+/// The ceiling for the settings dialog's average rider speed spin, in km/h.
+pub(crate) const MAX_AVG_SPEED: f64 = 200.0;
 
 /// The refusal for an appearance outside the three spellings.
 const APPEARANCE_UNKNOWN: &str = "Appearance must be system, light or dark";
@@ -151,10 +151,10 @@ pub(crate) fn apply(values: &FormValues, settings: &mut AppSettings) -> Vec<Stri
     settings.show_lap_time = values.show_lap_time;
     settings.verbose_logging = values.verbose_logging;
     if values.avg_speed_kmh.is_finite() {
-        if values.avg_speed_kmh < MIN_AVG_SPEED_KMH {
+        if values.avg_speed_kmh < MIN_AVG_SPEED {
             messages.push(AVG_SPEED_BELOW_FLOOR.to_owned());
         }
-        settings.avg_speed_kmh = values.avg_speed_kmh.max(MIN_AVG_SPEED_KMH);
+        settings.avg_speed_kmh = values.avg_speed_kmh.max(MIN_AVG_SPEED);
     } else {
         messages.push(AVG_SPEED_NOT_A_NUMBER.to_owned());
     }

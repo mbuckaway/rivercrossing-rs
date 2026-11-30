@@ -7,12 +7,13 @@ use std::path::{Path, PathBuf};
 
 use pretty_assertions::assert_eq;
 use rivercrossing_roster::enums::{EntryMode, EntryType, PlateModel, RideStatus};
+use rivercrossing_roster::plates::compare_numeric;
 use rivercrossing_roster::roster::{Roster, TeamFields};
 use rivercrossing_roster::types::{Entry, Rider};
-use rstest::rstest;
 
-use super::{MAX_PREVIEW_BYTES, check_size, compare_plates, next_plate, preview, preview_bytes};
+use super::{MAX_PREVIEW_BYTES, check_size, preview, preview_bytes};
 use crate::error::CsvIoError;
+use crate::header::NO_NAME_COLUMN;
 use crate::model::{
     ImportOptions, ImportPreview, ImportProblem, ParsedEntry, ParsedRider, PreviewFingerprint,
     ProblemCode,
@@ -23,9 +24,6 @@ const SOURCE: &str = "entries.csv";
 
 /// The canonical export header, in the column order the tests rely on.
 const HEADER: &str = "FIRSTNAME,LASTNAME,TYPE,TEAMNAME,PLATE,NOTES,SEX\n";
-
-/// The header problem text.
-const HEADER_PROBLEM: &str = "missing or malformed header: no first or last name column";
 
 /// The under-min team warning text for one rider.
 const UNDER_MIN_ONE: &str = "team of 1 rider is below the minimum of 2 (team-under-min)";
@@ -169,7 +167,7 @@ fn test_preview_given_an_empty_file_returns_one_header_conflict_at_row_one() {
     assert_eq!(counts(&preview), (0, 0, 0, 1, 0));
     assert_eq!(
         preview.conflicts,
-        vec![conflict(1, ProblemCode::Header, HEADER_PROBLEM)]
+        vec![conflict(1, ProblemCode::Header, NO_NAME_COLUMN)]
     );
     assert_eq!(preview.source_path, PathBuf::from(SOURCE));
 }
@@ -181,7 +179,7 @@ fn test_preview_given_no_name_column_returns_one_header_conflict_at_row_one() {
     assert_eq!(counts(&preview), (0, 0, 0, 1, 0));
     assert_eq!(
         preview.conflicts,
-        vec![conflict(1, ProblemCode::Header, HEADER_PROBLEM)]
+        vec![conflict(1, ProblemCode::Header, NO_NAME_COLUMN)]
     );
 }
 
@@ -1622,37 +1620,19 @@ fn test_preview_gorba_epic_scrubbed_fixture_allocates_unique_numeric_plates() {
 
 // ============================================================ plate helper
 
-#[rstest]
-#[case("1", "2")]
-#[case("9", "10")]
-#[case("19", "20")]
-#[case("99", "100")]
-#[case("0099", "100")]
-#[case("10", "11")]
-#[case("", "1")]
-fn test_preview_next_plate_given_digits_returns_the_successor(
-    #[case] digits: &str,
-    #[case] expected: &str,
-) {
-    assert_eq!(next_plate(digits), expected);
-}
-
 #[test]
-fn test_preview_compare_plates_given_different_lengths_orders_by_value() {
-    assert_eq!(compare_plates("9", "10"), Ordering::Less);
-}
+fn test_preview_pooled_numeric_equal_plates_take_the_rosters_first_wins_pick() {
+    // "7" and "07" compare equal numerically. The roster re-derives a pooled
+    // team's plate with `compare_numeric` and keeps the first minimum, so the
+    // preview must pick "7" (the first member) and add no lexicographic
+    // tie-break that would prefer "07".
+    let preview = run_on(
+        &pooled_roster(),
+        &csv("Bo,Two,team,Odd Ones,7,,\nAda,One,team,Odd Ones,07,,\n"),
+    );
 
-#[test]
-fn test_preview_compare_plates_given_a_numeric_tie_orders_as_equal() {
-    assert_eq!(compare_plates("07", "7"), Ordering::Equal);
-    assert_eq!(compare_plates("007", "7"), Ordering::Equal);
-    assert_eq!(compare_plates("7", "7"), Ordering::Equal);
-}
-
-#[test]
-fn test_preview_compare_plates_ignores_leading_zeros_when_ordering_by_value() {
-    assert_eq!(compare_plates("007", "8"), Ordering::Less);
-    assert_eq!(compare_plates("10", "009"), Ordering::Greater);
+    assert_eq!(compare_numeric("7", "07"), Ordering::Equal);
+    assert_eq!(preview.entries[0].plate, "7");
 }
 
 // ============================================================== the size cap

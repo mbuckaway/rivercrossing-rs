@@ -857,7 +857,7 @@ fn test_ui_publish_running_matches_the_golden() -> Result<(), Box<dyn Error>> {
     {
         let mut app = fixture.app.borrow_mut();
         app.load_ride_from(&db, id)?;
-        app.show_publish_running();
+        app.show_publish_running("https://example.test");
     }
     let mut harness = build_harness(&fixture.app)?;
 
@@ -877,7 +877,7 @@ fn test_ui_sim_running_matches_the_golden() -> Result<(), Box<dyn Error>> {
     {
         let mut app = fixture.app.borrow_mut();
         app.load_ride_from(&db, id)?;
-        app.show_sim_running();
+        app.show_sim_running(0.25);
     }
     let mut harness = build_harness(&fixture.app)?;
 

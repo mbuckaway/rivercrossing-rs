@@ -21,11 +21,20 @@ const TEAM_CONJUNCTIONS: [&str; 2] = ["and", "&"];
 /// `"Mary Anne  Knibbe"` and `"mary   anne knibbe"` share one key.
 #[must_use]
 pub fn rider_name_key(first_name: &str, last_name: &str) -> String {
-    format!("{first_name} {last_name}")
-        .to_lowercase()
-        .split_whitespace()
+    collapse_fold(&format!("{first_name} {last_name}"))
+}
+
+/// Return *raw* trimmed with each whitespace run collapsed and its letters
+/// lowercased.
+///
+/// The CSV preview and the rider-issue report both key a team name through
+/// this fold, so the two cannot disagree on what "the same team" means.
+#[must_use]
+pub fn collapse_fold(raw: &str) -> String {
+    raw.split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
+        .to_lowercase()
 }
 
 /// Return *raw*'s canonical display case.
@@ -73,6 +82,33 @@ pub fn team_name_key(name: &str) -> String {
         .flat_map(|token| token.chars())
         .filter(|character| character.is_alphanumeric())
         .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Group near-duplicate names by their [`team_name_key`].
+///
+/// Each group is the name seen first and the later `(name, item)` pairs that
+/// share its fuzzy key, in input order. A group that holds no later name is
+/// dropped, so every returned pair is a real near-duplicate. The caller passes
+/// distinct names and keeps the payload (its entry or its row) attached.
+#[must_use]
+pub fn near_duplicate_groups<'a, T>(
+    names: impl IntoIterator<Item = (&'a str, T)>,
+) -> Vec<(&'a str, Vec<(&'a str, T)>)> {
+    let mut groups: Vec<(&'a str, Vec<(&'a str, T)>)> = Vec::new();
+    for (name, item) in names {
+        let key = team_name_key(name);
+        match groups
+            .iter_mut()
+            .find(|(first, _)| team_name_key(first) == key)
+        {
+            Some((_, later)) => later.push((name, item)),
+            None => groups.push((name, Vec::new())),
+        }
+    }
+    groups
+        .into_iter()
+        .filter(|(_, later)| !later.is_empty())
         .collect()
 }
 

@@ -8,7 +8,7 @@ use rstest::rstest;
 
 use super::{
     KindError, SexCell, canonical_person_name, classify_sex, collapse_whitespace, derive_kind,
-    display_team_name, join_notes, normalize_team_name,
+    display_team_name, join_notes,
 };
 
 #[test]
@@ -19,21 +19,6 @@ fn test_normalize_collapse_whitespace_trims_and_collapses_runs() {
 #[test]
 fn test_normalize_collapse_whitespace_blank_cell_returns_empty() {
     assert_eq!(collapse_whitespace(" \t\n "), "");
-}
-
-#[test]
-fn test_normalize_team_name_folds_case_and_space_runs() {
-    assert_eq!(normalize_team_name("  Full   Send "), "full send");
-}
-
-#[test]
-fn test_normalize_team_name_bnba1_key_lacks_the_space() {
-    assert_eq!(normalize_team_name("BNBA1"), "bnba1");
-}
-
-#[test]
-fn test_normalize_team_name_bnba_1_key_keeps_the_space() {
-    assert_eq!(normalize_team_name("BNBA 1"), "bnba 1");
 }
 
 #[test]

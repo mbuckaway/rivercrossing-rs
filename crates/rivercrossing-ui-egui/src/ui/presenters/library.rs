@@ -7,6 +7,7 @@
 //! and `ui/views/dialogs.py`: the four canvas columns, the byte-exact
 //! type-to-confirm delete, and the duplicate prompt that names the ride.
 
+use rivercrossing_ride::RideStatus;
 use rivercrossing_store::RideRow;
 
 #[cfg(test)]
@@ -19,8 +20,8 @@ pub(crate) struct RideRowModel {
     pub(crate) name: String,
     /// The event date, `YYYY-MM-DD`.
     pub(crate) date: String,
-    /// The lifecycle status, upper case.
-    pub(crate) status: String,
+    /// The ride's lifecycle status; the view owns its spelling and tone.
+    pub(crate) status: RideStatus,
     /// The number of live entries.
     pub(crate) entries: u32,
 }
@@ -36,7 +37,7 @@ pub(crate) fn rows(store_rows: &[RideRow]) -> Vec<RideRowModel> {
         .map(|row| RideRowModel {
             name: row.name.clone(),
             date: date_text(row),
-            status: row.status.as_str().to_uppercase(),
+            status: row.status,
             entries: row.entries,
         })
         .collect()

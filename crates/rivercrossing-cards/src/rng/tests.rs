@@ -85,7 +85,7 @@ fn golden_deck_codes(seed: u64) -> Vec<String> {
 }
 
 #[test]
-fn getrandbits_matches_cpython_for_seed_zero() {
+fn test_rng_getrandbits_matches_cpython_for_seed_zero() {
     // Act
     let actual = draw_bits(0, 4);
 
@@ -94,7 +94,7 @@ fn getrandbits_matches_cpython_for_seed_zero() {
 }
 
 #[test]
-fn getrandbits_matches_cpython_for_seed_one() {
+fn test_rng_getrandbits_matches_cpython_for_seed_one() {
     // Act
     let actual = draw_bits(1, 4);
 
@@ -103,7 +103,7 @@ fn getrandbits_matches_cpython_for_seed_one() {
 }
 
 #[test]
-fn getrandbits_matches_cpython_for_seed_forty_two() {
+fn test_rng_getrandbits_matches_cpython_for_seed_forty_two() {
     // Act
     let actual = draw_bits(42, 4);
 
@@ -112,7 +112,7 @@ fn getrandbits_matches_cpython_for_seed_forty_two() {
 }
 
 #[test]
-fn getrandbits_matches_cpython_for_seed_above_two_to_the_sixty_two() {
+fn test_rng_getrandbits_matches_cpython_for_seed_above_two_to_the_sixty_two() {
     // Arrange
     let seed = 4_611_686_018_427_387_905;
 
@@ -127,7 +127,7 @@ fn getrandbits_matches_cpython_for_seed_above_two_to_the_sixty_two() {
 #[case(0)]
 #[case(1)]
 #[case(42)]
-fn randbelow_matches_cpython(#[case] seed: u64) {
+fn test_rng_randbelow_matches_cpython(#[case] seed: u64) {
     // Arrange
     let case = mt_fixture()
         .randbelow
@@ -146,7 +146,7 @@ fn randbelow_matches_cpython(#[case] seed: u64) {
 }
 
 #[test]
-fn randbelow_rejects_values_at_or_above_the_bound() {
+fn test_rng_randbelow_rejects_values_at_or_above_the_bound() {
     // Arrange
     let mut random = CpRandom::new(0);
 
@@ -158,7 +158,7 @@ fn randbelow_rejects_values_at_or_above_the_bound() {
 }
 
 #[test]
-fn randbelow_zero_and_one_return_zero() {
+fn test_rng_randbelow_zero_and_one_return_zero() {
     // Arrange
     let mut random = CpRandom::new(7);
 
@@ -170,7 +170,7 @@ fn randbelow_zero_and_one_return_zero() {
 }
 
 #[test]
-fn shuffle_matches_cpython_for_fifty_two_cards() {
+fn test_rng_shuffle_matches_cpython_for_fifty_two_cards() {
     // Arrange
     let mut cards = natural_deck(1);
 

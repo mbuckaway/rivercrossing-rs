@@ -46,7 +46,7 @@ egui_kittest = { workspace = true, features = ["snapshot", "wgpu"] }
 mockall = "=0.15.0"
 pretty_assertions = { workspace = true }
 rstest = { workspace = true }
-tempfile = "3"
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

@@ -798,26 +798,28 @@ impl AppState {
     /// Open the dialog a window target names, or refuse a window this release does not build.
     fn open_window(&mut self, window: &'static str) -> Result<(), DispatchError> {
         match window {
-            "ride_setup_dlg" => self.open_setup_dialog(time::OffsetDateTime::now_utc().date()),
-            "rider_editor_dlg" => self.open_rider_editor(),
-            "team_editor_dlg" => self.open_team_editor(),
-            "rider_issues_dlg" => self.open_rider_issues(),
+            dialogs::id::RIDE_SETUP_DLG => {
+                self.open_setup_dialog(time::OffsetDateTime::now_utc().date());
+            }
+            dialogs::id::RIDER_EDITOR_DLG => self.open_rider_editor(),
+            dialogs::id::TEAM_EDITOR_DLG => self.open_team_editor(),
+            dialogs::id::RIDER_ISSUES_DLG => self.open_rider_issues(),
             // The Import Riders CSV row asks the app for the platform picker; the app's logic
             // pass raises it and previews the picked file.
-            "csv_preview_dlg" => self.choose_csv = true,
-            "ride_library_dlg" => self.open_library(),
-            "audit_dlg" => self.open_audit(),
-            "settings_dlg" => self.open_settings(),
-            "selftest_dlg" => self.open_selftest(),
-            "edit_crossing_dlg" => self.open_add_crossing(),
-            "manual_deal_dlg" => self.open_manual_deal(),
-            "dnf_confirm_dlg" => self.open_dnf(),
-            "set_start_dlg" => self.open_set_start(),
-            "void_card_confirm_dlg" => self.open_void_card(),
-            "crossing_number_dlg" => self.open_crossing_number(),
-            "results_dlg" => self.open_results(),
-            "publish_wordpress_dlg" => self.open_publish(),
-            "simulation_dlg" => self.open_simulation(),
+            dialogs::id::CSV_PREVIEW_DLG => self.choose_csv = true,
+            dialogs::id::RIDE_LIBRARY_DLG => self.open_library(),
+            dialogs::id::AUDIT_DLG => self.open_audit(),
+            dialogs::id::SETTINGS_DLG => self.open_settings(),
+            dialogs::id::SELFTEST_DLG => self.open_selftest(),
+            dialogs::id::EDIT_CROSSING_DLG => self.open_add_crossing(),
+            dialogs::id::MANUAL_DEAL_DLG => self.open_manual_deal(),
+            dialogs::id::DNF_CONFIRM_DLG => self.open_dnf(),
+            dialogs::id::SET_START_DLG => self.open_set_start(),
+            dialogs::id::VOID_CARD_CONFIRM_DLG => self.open_void_card(),
+            dialogs::id::CROSSING_NUMBER_DLG => self.open_crossing_number(),
+            dialogs::id::RESULTS_DLG => self.open_results(),
+            dialogs::id::PUBLISH_WORDPRESS_DLG => self.open_publish(),
+            dialogs::id::SIMULATION_DLG => self.open_simulation(),
             _ => {
                 let Some(dialog) = dialogs::spec::spec(window) else {
                     return Err(DispatchError::NotImplemented(window));
@@ -1989,25 +1991,10 @@ impl AppState {
         let Some(row) = self.selected_issue() else {
             return Err(SELECT_ISSUE.to_owned());
         };
-        let converted = self
-            .ride
-            .as_mut()
-            .map(|ride| rider_issues::convert_to_solo(&mut ride.roster, &row));
-        match converted {
-            Some(Ok(entry)) => {
-                self.rider_issues.errors = None;
-                self.persist_roster();
-                self.refresh_models();
-                let _ = entry;
-                self.note("Converted the team-of-one to solo");
-                Ok(())
-            }
-            Some(Err(message)) => {
-                self.rider_issues.errors = Some(message.clone());
-                Err(message)
-            }
-            None => Err(NO_RIDE.to_owned()),
-        }
+        self.apply_issue_fix(
+            |roster| rider_issues::convert_to_solo(roster, &row).map(|_entry| ()),
+            "Converted the team-of-one to solo".to_owned(),
+        )
     }
 
     /// Give the selected missing-number rider the next free plate.
@@ -2022,24 +2009,10 @@ impl AppState {
         let Some(plate) = self.roster().map(Roster::next_free_plate) else {
             return Err(NO_RIDE.to_owned());
         };
-        let assigned = self
-            .ride
-            .as_mut()
-            .map(|ride| rider_issues::assign_plate(&mut ride.roster, &row, &plate));
-        match assigned {
-            Some(Ok(())) => {
-                self.persist_roster();
-                self.refresh_models();
-                self.rider_issues.errors = None;
-                self.note(format!("Assigned plate {plate}"));
-                Ok(())
-            }
-            Some(Err(message)) => {
-                self.rider_issues.errors = Some(message.clone());
-                Err(message)
-            }
-            None => Err(NO_RIDE.to_owned()),
-        }
+        self.apply_issue_fix(
+            |roster| rider_issues::assign_plate(roster, &row, &plate),
+            format!("Assigned plate {plate}"),
+        )
     }
 
     /// Renumber the selected duplicate claimant with the next free plate.
@@ -2054,16 +2027,32 @@ impl AppState {
         let Some(plate) = self.roster().map(Roster::next_free_plate) else {
             return Err(NO_RIDE.to_owned());
         };
-        let renumbered = self
-            .ride
-            .as_mut()
-            .map(|ride| rider_issues::renumber(&mut ride.roster, &row, &plate));
-        match renumbered {
+        self.apply_issue_fix(
+            |roster| rider_issues::renumber(roster, &row, &plate),
+            format!("Renumbered to {plate}"),
+        )
+    }
+
+    /// Apply one rider-issue fix to the open ride's roster, then persist and report it.
+    ///
+    /// The infobar keeps the presenter's refusal so the operator can correct it. An accepted fix
+    /// saves the roster, refreshes every editor model and replaces the refusal with *note*.
+    ///
+    /// # Errors
+    ///
+    /// Return the no-ride refusal and the presenter's own refusal.
+    fn apply_issue_fix(
+        &mut self,
+        fix: impl FnOnce(&mut Roster) -> Result<(), String>,
+        note: String,
+    ) -> Result<(), String> {
+        let applied = self.ride.as_mut().map(|ride| fix(&mut ride.roster));
+        match applied {
             Some(Ok(())) => {
                 self.persist_roster();
                 self.refresh_models();
                 self.rider_issues.errors = None;
-                self.note(format!("Renumbered to {plate}"));
+                self.note(note);
                 Ok(())
             }
             Some(Err(message)) => {
@@ -2973,11 +2962,11 @@ impl AppState {
     /// refusal, or an unknown-scenario message.
     pub(crate) fn review_dialog(&mut self, id: &str, path: Option<&Path>) -> Result<(), String> {
         match id {
-            "csv_preview_dlg" => {
+            dialogs::id::CSV_PREVIEW_DLG => {
                 let path = path.ok_or_else(|| "the csv preview needs a `path`".to_owned())?;
                 self.preview_csv(path)
             }
-            "resume_dlg" => {
+            dialogs::id::RESUME_DLG => {
                 let Some(ride) = self.ride.as_ref() else {
                     return Err(NO_RIDE.to_owned());
                 };
@@ -2999,14 +2988,15 @@ impl AppState {
                 self.reconcile_launch();
                 Ok(())
             }
-            "start_blocked_dlg" => {
+            dialogs::id::START_BLOCKED_DLG => {
                 if self.ride.is_none() {
                     return Err(NO_RIDE.to_owned());
                 }
                 self.start_ride();
                 Ok(())
             }
-            "publish_running_dlg" => {
+            dialogs::id::PUBLISH_RUNNING_DLG => {
+                // A capture names no site, so the placeholder stands in for one.
                 let url = if self.settings.wp_url.is_empty() {
                     "https://example.test"
                 } else {
@@ -3014,7 +3004,7 @@ impl AppState {
                 };
                 self.publish_status = format!("Publishing to {url}…");
                 self.dialogs
-                    .open("publish_running_dlg", None)
+                    .open(dialogs::id::PUBLISH_RUNNING_DLG, None)
                     .map_err(|_| "the publish progress window refuses to open".to_owned())?;
                 Ok(())
             }

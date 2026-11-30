@@ -6,6 +6,7 @@ use craft::egui::Ui;
 use craft::theme::variant::Tone;
 use craft::ui::contract::Show as _;
 use craft::ui::display::Text;
+use rivercrossing_ride::RideStatus;
 
 use super::dialogs::{
     BadgeCell, COUNT, DATE, NAME, STATUS, TableData, TableRow, stack_text_field_filled, table,
@@ -41,8 +42,8 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
                 badges: vec![(
                     STATUS,
                     BadgeCell {
-                        text: row.status.clone(),
-                        tone: status_tone(&row.status),
+                        text: row.status.as_str().to_uppercase(),
+                        tone: status_tone(row.status),
                     },
                 )],
             })
@@ -62,12 +63,12 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
 }
 
 /// Return the badge tone of a lifecycle status, as the design pairs each state with a colour.
-fn status_tone(status: &str) -> Tone {
+fn status_tone(status: RideStatus) -> Tone {
     match status {
-        "RUNNING" => Tone::Good,
-        "FINISHED" => Tone::Info,
-        "REOPENED" => Tone::Warn,
-        _ => Tone::Neutral,
+        RideStatus::Running => Tone::Good,
+        RideStatus::Finished => Tone::Info,
+        RideStatus::Reopened => Tone::Warn,
+        RideStatus::Draft => Tone::Neutral,
     }
 }
 

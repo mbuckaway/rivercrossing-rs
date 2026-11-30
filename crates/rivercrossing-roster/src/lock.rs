@@ -48,21 +48,5 @@ pub fn can_move_rider(status: RideStatus, plate_model: PlateModel) -> bool {
     status == RideStatus::Running || status == RideStatus::Reopened
 }
 
-/// Return `true`: a new plate may be entered in any ride state.
-///
-/// The window inventory lists the ride as open for new plates at any time.
-#[must_use]
-pub fn can_add_entry() -> bool {
-    true
-}
-
-/// Return `true`: a name-spelling fix is allowed in any ride state.
-///
-/// Spec S3 keeps name fixes open regardless of the ride status.
-#[must_use]
-pub fn can_fix_name() -> bool {
-    true
-}
-
 #[cfg(test)]
 mod tests;

@@ -39,10 +39,10 @@ fn test_library_rows_given_store_rows_maps_the_four_columns() -> Result<(), Stri
         models.first().map(|row| (
             row.name.as_str(),
             row.date.as_str(),
-            row.status.as_str(),
+            row.status,
             row.entries
         )),
-        Some(("GORBA EPIC 2026", "2026-09-20", "RUNNING", 12))
+        Some(("GORBA EPIC 2026", "2026-09-20", RideStatus::Running, 12))
     );
     Ok(())
 }
@@ -87,13 +87,12 @@ fn test_library_rows_given_a_one_digit_day_zero_pads_the_date() -> Result<(), St
 }
 
 #[rstest]
-#[case(RideStatus::Draft, "DRAFT")]
-#[case(RideStatus::Running, "RUNNING")]
-#[case(RideStatus::Finished, "FINISHED")]
-#[case(RideStatus::Reopened, "REOPENED")]
-fn test_library_rows_given_each_status_renders_it_upper_case(
+#[case::draft(RideStatus::Draft)]
+#[case::running(RideStatus::Running)]
+#[case::finished(RideStatus::Finished)]
+#[case::reopened(RideStatus::Reopened)]
+fn test_library_rows_given_each_status_carries_it(
     #[case] status: RideStatus,
-    #[case] expected: &str,
 ) -> Result<(), String> {
     // Arrange
     let store_row = RideRow {
@@ -104,11 +103,8 @@ fn test_library_rows_given_each_status_renders_it_upper_case(
     // Act
     let models = rows(&[store_row]);
 
-    // Assert
-    assert_eq!(
-        models.first().map(|row| row.status.as_str()),
-        Some(expected)
-    );
+    // Assert: the domain status travels on the row model; the view owns its spelling.
+    assert_eq!(models.first().map(|row| row.status), Some(status));
     Ok(())
 }
 

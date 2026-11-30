@@ -9,7 +9,7 @@ use craft::ui::display::{Progress, Text};
 
 use super::dialogs::{notice, pair, select_owned, stack_whole_field};
 use crate::ui::state::AppState;
-use crate::ui::state::exports::{count_label, count_value};
+use crate::ui::state::exports::count_value;
 
 #[cfg(test)]
 mod tests;
@@ -69,9 +69,9 @@ pub(crate) fn form_body(ui: &mut Ui, state: &mut AppState) {
 )]
 fn choices(ui: &mut Ui, state: &mut AppState, id: &'static str, label: &'static str) {
     let stored = state.dialogs.field(id).unwrap_or("0").to_owned();
-    let selected = count_label(count_value(&stored));
+    let selected = count_value(&stored).to_string();
     let options: Vec<(String, String)> = (0..=MAX_CHOICE)
-        .map(|value| (count_label(value), count_label(value)))
+        .map(|value| (value.to_string(), value.to_string()))
         .collect();
     crate::ui::views::dialogs::field_caption(ui, label);
     if let Some(picked) = select_owned(ui, id, label, &selected, &options) {

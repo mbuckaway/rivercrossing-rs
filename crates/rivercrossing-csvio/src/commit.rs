@@ -222,7 +222,7 @@ fn commit_pooled_solo(
         let id = roster.extract_rider_to_solo(&parsed.plate, IMPORT_REASON)?;
         let edit = SoloEdit {
             id,
-            rider: rider_differs(member.as_ref(), parsed.riders.first(), &parsed.plate)?,
+            rider: rider_differs(member.as_ref(), parsed.solo_rider(), &parsed.plate)?,
             notes: !parsed.notes.is_empty(),
         };
         if apply_solo_edits(roster, &edit, parsed)? {
@@ -478,7 +478,7 @@ impl SoloEdit {
     fn from_entry(entry: &Entry, parsed: &ParsedEntry) -> Result<Self, CsvIoError> {
         Ok(Self {
             id: entry.id(),
-            rider: rider_differs(entry.riders.first(), parsed.riders.first(), &entry.plate)?,
+            rider: rider_differs(entry.riders.first(), parsed.solo_rider(), &entry.plate)?,
             notes: entry.notes != parsed.notes,
         })
     }
@@ -647,8 +647,7 @@ fn relay_member(parsed: &ParsedRider) -> Rider {
 /// Return [`CsvIoError::RiderlessSolo`] when *parsed* holds no rider.
 fn solo_rider(parsed: &ParsedEntry) -> Result<Rider, CsvIoError> {
     parsed
-        .riders
-        .first()
+        .solo_rider()
         .map(rider_from)
         .ok_or_else(|| riderless_solo(&parsed.plate))
 }
@@ -660,8 +659,7 @@ fn solo_rider(parsed: &ParsedEntry) -> Result<Rider, CsvIoError> {
 /// Return [`CsvIoError::RiderlessSolo`] when *parsed* holds no rider.
 fn solo_rider_edit(parsed: &ParsedEntry) -> Result<RiderEdit<'_>, CsvIoError> {
     let rider = parsed
-        .riders
-        .first()
+        .solo_rider()
         .ok_or_else(|| riderless_solo(&parsed.plate))?;
     Ok(RiderEdit {
         first_name: &rider.first_name,

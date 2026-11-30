@@ -206,7 +206,7 @@ fn tree_mentions(tree: &AccessTree, needle: &str) -> bool {
 // ------------------------------------------------------------- the shell
 
 #[test]
-fn app_ui_renders_one_frame_without_panicking() {
+fn test_app_ui_renders_one_frame_without_panicking() {
     // Arrange: the console runs on the craft shell, so the frame needs the installed runtime that the
     // fixture provides.
     let (app, _directory) = headless_app(None);
@@ -215,16 +215,53 @@ fn app_ui_renders_one_frame_without_panicking() {
     // Act
     fixture.idle(2);
 
+    // Assert: the plate field is on the tree, typed and sized for a scorer to use.
+    let plate = fixture.by_label(PLATE_LABEL).expect("the plate field");
+    assert_eq!(fixture.tree().role_of(plate.node), Some(Role::TEXT_INPUT));
+    assert!(plate.rect.width() > 0.0, "the plate field shows: {plate:?}");
+}
+
+#[test]
+fn test_show_publish_running_names_the_given_site_and_opens_the_dialog() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+
+    // Act
+    app.borrow_mut().show_publish_running("https://club.test");
+
     // Assert
-    assert!(
-        fixture.by_label(PLATE_LABEL).is_some(),
-        "the console rendered its plate field"
+    assert_eq!(
+        app.borrow().state.publish_status,
+        "Publishing to https://club.test…"
+    );
+    assert_eq!(
+        app.borrow().state.dialogs.top().map(|dialog| dialog.id),
+        Some("publish_running_dlg")
+    );
+}
+
+#[test]
+fn test_show_sim_running_stores_the_given_progress_and_opens_the_dialog() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+
+    // Act
+    app.borrow_mut().show_sim_running(0.25);
+
+    // Assert
+    assert_eq!(
+        app.borrow().state.sim_progress.to_bits(),
+        0.25_f32.to_bits()
+    );
+    assert_eq!(
+        app.borrow().state.dialogs.top().map(|dialog| dialog.id),
+        Some("sim_running_dlg")
     );
 }
 
 #[rstest]
 #[case::this_platform(Os::current())]
-fn app_close_request_holds_and_asks_first(#[case] os: Os) {
+fn test_app_close_request_holds_and_asks_first(#[case] os: Os) {
     // Arrange
     let (app, _directory) = headless_app(None);
 
@@ -239,7 +276,7 @@ fn app_close_request_holds_and_asks_first(#[case] os: Os) {
 }
 
 #[test]
-fn app_close_request_closes_after_the_quit_is_confirmed() {
+fn test_app_close_request_closes_after_the_quit_is_confirmed() {
     // Arrange
     let (app, _directory) = headless_app(None);
     app.borrow_mut().quit_confirmed = true;
@@ -252,7 +289,7 @@ fn app_close_request_closes_after_the_quit_is_confirmed() {
 }
 
 #[test]
-fn app_close_request_closes_at_the_quit_deadline() {
+fn test_app_close_request_closes_at_the_quit_deadline() {
     // Arrange
     let (app, _directory) = headless_app(Some(Duration::from_secs(60)));
 
@@ -265,7 +302,7 @@ fn app_close_request_closes_at_the_quit_deadline() {
 
 #[rstest]
 #[case::this_platform(Os::current())]
-fn app_logic_minimizes_the_window_after_a_macos_close(#[case] os: Os) {
+fn test_app_logic_minimizes_the_window_after_a_macos_close(#[case] os: Os) {
     // Arrange
     let (app, _directory) = headless_app(None);
     let ctx = Context::default();
@@ -284,7 +321,7 @@ fn app_logic_minimizes_the_window_after_a_macos_close(#[case] os: Os) {
 }
 
 #[test]
-fn app_logic_minimizes_the_window_once() {
+fn test_app_logic_minimizes_the_window_once() {
     // Arrange
     let (app, _directory) = headless_app(None);
     let ctx = Context::default();
@@ -474,7 +511,7 @@ fn test_wants_gate_given_a_launch_reports_the_claim(
 }
 
 #[test]
-fn app_logic_emits_viewport_close_when_the_quit_deadline_passes() {
+fn test_app_logic_emits_viewport_close_when_the_quit_deadline_passes() {
     // Arrange
     let (app, _directory) = headless_app(Some(Duration::ZERO));
     let ctx = Context::default();
@@ -491,7 +528,7 @@ fn app_logic_emits_viewport_close_when_the_quit_deadline_passes() {
 }
 
 #[test]
-fn app_logic_emits_no_close_before_the_deadline() {
+fn test_app_logic_emits_no_close_before_the_deadline() {
     // Arrange
     let (app, _directory) = headless_app(None);
     let ctx = Context::default();
@@ -511,7 +548,7 @@ fn app_logic_emits_no_close_before_the_deadline() {
 }
 
 #[test]
-fn app_logic_emits_no_close_when_the_quit_deadline_is_in_the_future() {
+fn test_app_logic_emits_no_close_when_the_quit_deadline_is_in_the_future() {
     // Arrange
     let (app, _directory) = headless_app(Some(Duration::from_secs(3600)));
     let ctx = Context::default();
@@ -531,7 +568,7 @@ fn app_logic_emits_no_close_when_the_quit_deadline_is_in_the_future() {
 }
 
 #[test]
-fn app_new_tolerates_a_duration_too_large_for_the_clock() {
+fn test_app_new_tolerates_a_duration_too_large_for_the_clock() {
     // Arrange
     let (app, _directory) = headless_app(Some(Duration::MAX));
     let ctx = Context::default();
@@ -548,7 +585,7 @@ fn app_new_tolerates_a_duration_too_large_for_the_clock() {
 }
 
 #[test]
-fn app_tick_requests_a_frame_at_the_deadline() {
+fn test_app_tick_requests_a_frame_at_the_deadline() {
     // Arrange
     let (app, _directory) = headless_app(Some(Duration::from_secs(60)));
     let now = std::time::Instant::now();
@@ -561,7 +598,7 @@ fn app_tick_requests_a_frame_at_the_deadline() {
 }
 
 #[test]
-fn app_tick_requests_the_next_backup_hour() {
+fn test_app_tick_requests_the_next_backup_hour() {
     // Arrange
     let (app, _directory) = headless_app(None);
 

@@ -465,21 +465,22 @@ impl RiverCrossingApp {
         self.state.open_crossing_number();
     }
 
-    /// Open the publish progress window in its running state.
-    pub fn show_publish_running(&mut self) {
-        let url = if self.state.settings.wp_url.is_empty() {
-            "https://example.test".to_owned()
-        } else {
-            self.state.settings.wp_url.clone()
-        };
+    /// Open the publish progress window in its running state for *url*.
+    ///
+    /// The review harness supplies the site it wants the window to name, so production holds no
+    /// placeholder address.
+    pub fn show_publish_running(&mut self, url: &str) {
         format!("Publishing to {url}…").clone_into(&mut self.state.publish_status);
         let _ = self.state.dialogs.open("publish_running_dlg", None);
     }
 
-    /// Open the simulation progress window in its running state.
-    pub fn show_sim_running(&mut self) {
+    /// Open the simulation progress window in its running state at *progress*.
+    ///
+    /// The review harness supplies the fraction it wants the window to show, so production holds no
+    /// placeholder reading.
+    pub fn show_sim_running(&mut self, progress: f32) {
         "Simulating…".clone_into(&mut self.state.sim_status);
-        self.state.sim_progress = 0.25;
+        self.state.sim_progress = progress;
         let _ = self.state.dialogs.open("sim_running_dlg", None);
     }
 

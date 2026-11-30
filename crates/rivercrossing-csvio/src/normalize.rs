@@ -26,16 +26,6 @@ pub(crate) fn collapse_whitespace(raw: &str) -> String {
     raw.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Return the case-folded team merge key (R-24).
-///
-/// The key trims, collapses internal whitespace and lowercases, so `"Full
-/// Send"` and `"full   send"` share one key. The key keeps the space that the
-/// file spells, so `BNBA1` and `BNBA 1` stay two teams.
-#[must_use]
-pub(crate) fn normalize_team_name(raw: &str) -> String {
-    collapse_whitespace(raw).to_lowercase()
-}
-
 /// Return the team name as the file spells it, whitespace-collapsed.
 #[must_use]
 pub(crate) fn display_team_name(raw: &str) -> String {

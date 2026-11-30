@@ -36,21 +36,10 @@ use super::results::ranked_sections;
 #[cfg(test)]
 mod tests;
 
-/// The packaged card bitmaps that a team's logo card resolves to.
-///
-/// A release install ships the bitmaps beside the binary in a platform-specific
-/// spot: `cards/` on Windows, `Contents/Resources/cards` in the macOS app
-/// bundle, and `../lib/rivercrossing/cards` under a Linux `.deb`/`.rpm`. The
-/// first existing layout wins; the `CARGO_MANIFEST_DIR` fallback keeps
-/// `cargo test` and a source-tree `cargo run` working.
-///
 /// The bitmap scale the page embeds: the 2x variant stays crisp at ~48 px.
 const LOGO_SCALE: &str = "-2x";
 
 /// Return the first existing packaged card-asset directory rooted at *`exe_dir`*.
-///
-/// `None` when none of the three install layouts is present, so the caller can
-/// fall back to the source-tree layout during development.
 fn packaged_card_assets_dir(exe_dir: &Path) -> Option<PathBuf> {
     [
         exe_dir.join("cards"),
@@ -61,18 +50,64 @@ fn packaged_card_assets_dir(exe_dir: &Path) -> Option<PathBuf> {
     .find(|candidate| candidate.is_dir())
 }
 
-/// Return the packaged card-asset directory, or the source-tree fallback.
-fn card_assets_dir() -> PathBuf {
-    let fallback = PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../design/assets/cards"
-    ));
+/// Return the packaged card-asset directory below *`exe_dir`*, or the development fallback.
+///
+/// A release install ships the bitmaps beside the binary in a platform-specific spot: `cards/` on
+/// Windows, `Contents/Resources/cards` in the macOS app bundle, and
+/// `../lib/rivercrossing/cards` under a Linux `.deb`/`.rpm`. A release binary that finds none of
+/// them refuses instead of reading the build machine's source tree, whose absolute path must never
+/// reach a shipped binary.
+///
+/// # Errors
+///
+/// Return the packaged-path refusal in a release build when none of the three layouts is present.
+fn card_assets_dir_from(exe_dir: Option<&Path>) -> Result<PathBuf, String> {
+    if let Some(found) = exe_dir.and_then(packaged_card_assets_dir) {
+        return Ok(found);
+    }
+    development_card_assets_dir()
+}
+
+/// Return the packaged card-asset directory for the running binary.
+///
+/// # Errors
+///
+/// Return the packaged-path refusal in a release build when none of the three layouts is present.
+fn card_assets_dir() -> Result<PathBuf, String> {
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|path| path.parent().map(Path::to_path_buf));
-    exe_dir
-        .and_then(|dir| packaged_card_assets_dir(&dir))
-        .unwrap_or(fallback)
+    card_assets_dir_from(exe_dir.as_deref())
+}
+
+/// Return the source-tree card directory that a debug build falls back to.
+///
+/// The path keeps `cargo test` and a source-tree `cargo run` working; a release build carries no
+/// such path and takes the other definition below.
+///
+/// # Errors
+///
+/// Never returns an error.
+#[cfg(debug_assertions)]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the signature matches the release definition, which returns the packaged-path refusal"
+)]
+fn development_card_assets_dir() -> Result<PathBuf, String> {
+    Ok(PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../design/assets/cards"
+    )))
+}
+
+/// Return the packaged-path refusal: a release build carries no source-tree fallback.
+///
+/// # Errors
+///
+/// Always return the packaged-path refusal.
+#[cfg(not(debug_assertions))]
+fn development_card_assets_dir() -> Result<PathBuf, String> {
+    Err("the packaged card assets are missing beside the binary".to_owned())
 }
 
 /// The stored code of the joker, which has its own asset name.
@@ -165,8 +200,8 @@ fn export_options(settings: &AppSettings) -> ExportOptions {
 
 /// Return the roster's team logos as `plate -> data URI`.
 ///
-/// A team with no logo card, or a code with no packaged asset behind it,
-/// contributes no entry, so the page simply renders nothing for that row.
+/// A team with no logo card, a code with no packaged asset behind it, or a build with no card
+/// directory contributes no entry, so the page simply renders nothing for that row.
 fn team_logo_srcs(roster: &Roster) -> BTreeMap<String, String> {
     roster
         .entries()
@@ -174,7 +209,8 @@ fn team_logo_srcs(roster: &Roster) -> BTreeMap<String, String> {
         .filter(|entry| entry.kind == EntryType::Team)
         .filter_map(|entry| {
             let key = asset_key(entry.logo_card.as_deref()?)?;
-            let bytes = std::fs::read(card_asset_path(&key)).ok()?;
+            let path = card_asset_path(&key).ok()?;
+            let bytes = std::fs::read(path).ok()?;
             Some((entry.plate.clone(), png_data_uri(&bytes)))
         })
         .collect()
@@ -190,8 +226,12 @@ fn ride_logo_src(config: &RideConfig) -> Option<String> {
 }
 
 /// Return the path of the bitmap for asset *key*.
-fn card_asset_path(key: &str) -> PathBuf {
-    card_assets_dir().join(format!("{key}{LOGO_SCALE}.png"))
+///
+/// # Errors
+///
+/// Return the card-asset directory's refusal.
+fn card_asset_path(key: &str) -> Result<PathBuf, String> {
+    card_assets_dir().map(|dir| dir.join(format!("{key}{LOGO_SCALE}.png")))
 }
 
 /// Return the bitmap filename stem for the stored card *code*.

@@ -26,6 +26,8 @@ use crate::types::{AuditEvent, Entry, Rider};
 
 /// The smallest team that the ride setup accepts (R-12).
 pub const MIN_TEAM_SIZE: u32 = 2;
+/// [`MIN_TEAM_SIZE`] as the `usize` that a rider count compares against.
+pub const MIN_TEAM_SIZE_USIZE: usize = MIN_TEAM_SIZE as usize;
 /// The largest team that the ride setup accepts (R-12).
 const MAX_TEAM_SIZE_LIMIT: u32 = 10;
 
@@ -196,6 +198,14 @@ impl Roster {
         self.max_team_size
     }
 
+    /// Return this ride's largest team as the `usize` that a rider count uses.
+    ///
+    /// The ride-setup validation keeps `max_team_size` inside 2..=10, so the
+    /// conversion can never saturate on any supported target.
+    pub(crate) fn max_team_size_usize(&self) -> usize {
+        usize::try_from(self.max_team_size).unwrap_or(usize::MAX)
+    }
+
     /// Return this ride's plate policy (R-16).
     #[must_use]
     pub fn plate_model(&self) -> PlateModel {
@@ -356,8 +366,8 @@ impl Roster {
             plate,
             logo_card,
         } = fields;
-        let size = u32::try_from(riders.len()).unwrap_or(u32::MAX);
-        if !(MIN_TEAM_SIZE..=self.max_team_size).contains(&size) {
+        let size = riders.len();
+        if !(MIN_TEAM_SIZE_USIZE..=self.max_team_size_usize()).contains(&size) {
             return Err(RosterError::TeamSize {
                 message: format!(
                     "team size must be between {MIN_TEAM_SIZE} and {}, got {size}",
@@ -695,12 +705,7 @@ impl Roster {
         let in_use = plates::plates_in_use_owned(&self.entries);
         let Some((index, old_plate)) =
             self.entries.iter().enumerate().find_map(|(index, entry)| {
-                entry
-                    .riders
-                    .iter()
-                    .find(|rider| rider.plate.as_deref() == Some(rider_plate))
-                    .and_then(|rider| rider.plate.clone())
-                    .map(|plate| (index, plate))
+                member_rider_plate(entry, rider_plate).map(|plate| (index, plate.to_owned()))
             })
         else {
             return Err(rider_not_found());
@@ -805,27 +810,38 @@ impl Roster {
     /// entry is no member, [`RosterError::RiderNotFound`] when a `rider_pooled`
     /// team names no member, and whatever the dispatched primitive returns.
     pub fn change_plate(&mut self, change: PlateChange<'_>) -> Result<(), RosterError> {
-        let Some(kind) = self.entry_by_key(&change.entry.0).map(|entry| entry.kind) else {
+        let Some((kind, current)) = self
+            .entry_by_key(&change.entry.0)
+            .map(|entry| (entry.kind, entry.plate.clone()))
+        else {
             return Err(entry_not_found(change.entry));
         };
         match kind {
-            EntryType::Solo => self.change_solo_target(change),
-            EntryType::Team => self.change_team_target(change),
+            EntryType::Solo => self.change_solo_target(change, &current),
+            EntryType::Team => self.change_team_target(change, &current),
         }
     }
 
     /// Dispatch a solo entry's plate change, skipping an unchanged value.
-    fn change_solo_target(&mut self, change: PlateChange<'_>) -> Result<(), RosterError> {
-        if change.plate == self.current_plate(change.entry) {
+    fn change_solo_target(
+        &mut self,
+        change: PlateChange<'_>,
+        current: &str,
+    ) -> Result<(), RosterError> {
+        if change.plate == current {
             return Ok(());
         }
         self.change_solo_plate(change.entry, change.plate)
     }
 
     /// Dispatch a team's plate change by the ride's plate model.
-    fn change_team_target(&mut self, change: PlateChange<'_>) -> Result<(), RosterError> {
+    fn change_team_target(
+        &mut self,
+        change: PlateChange<'_>,
+        current: &str,
+    ) -> Result<(), RosterError> {
         if self.plate_model != PlateModel::RiderPooled {
-            if change.plate == self.current_plate(change.entry) {
+            if change.plate == current {
                 return Ok(());
             }
             return self.change_team_plate(change.entry, change.plate);
@@ -836,31 +852,21 @@ impl Roster {
                     .to_owned(),
             });
         };
-        let Some(current_plate) = self.member_plate(change.entry, rider_plate) else {
+        let Some(member_plate) = self.member_plate(change.entry, rider_plate) else {
             return Err(rider_not_found());
         };
-        if current_plate == change.plate {
+        if member_plate == change.plate {
             return Ok(());
         }
         self.change_pooled_rider_plate(rider_plate, change.plate)
     }
 
-    /// Return the plate that *id* currently names, or an empty string.
-    fn current_plate(&self, id: &EntryId) -> String {
-        self.entry_by_key(&id.0)
-            .map_or_else(String::new, |entry| entry.plate.clone())
-    }
-
     /// Return the plate that the member *`rider_plate`* currently carries on
     /// *id*'s entry.
     fn member_plate(&self, id: &EntryId, rider_plate: &str) -> Option<String> {
-        self.entry_by_key(&id.0).and_then(|entry| {
-            entry
-                .riders
-                .iter()
-                .find(|rider| rider.plate.as_deref() == Some(rider_plate))
-                .and_then(|rider| rider.plate.clone())
-        })
+        self.entry_by_key(&id.0)
+            .and_then(|entry| member_rider_plate(entry, rider_plate))
+            .map(str::to_owned)
     }
 
     // ------------------------------------------------------------ helpers
@@ -989,7 +995,15 @@ pub(crate) fn entry_not_found(id: &EntryId) -> RosterError {
     RosterError::EntryNotFound { key: id.0.clone() }
 }
 
-/// Return the plate that the member *`rider_plate`* currently carries.
+/// Return the plate that the member *plate* names on *entry*.
+fn member_rider_plate<'a>(entry: &'a Entry, plate: &str) -> Option<&'a str> {
+    entry
+        .riders
+        .iter()
+        .find(|rider| rider.plate.as_deref() == Some(plate))
+        .and_then(|rider| rider.plate.as_deref())
+}
+
 /// Assign *plate* to the member *`rider_plate`* names, and return its name.
 fn rename_member(entry: &mut Entry, rider_plate: &str, plate: &str) -> String {
     let mut rider_name = String::new();

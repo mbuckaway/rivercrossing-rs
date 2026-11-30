@@ -25,26 +25,24 @@ pub(crate) fn disallow_window_tabs() {
 ///
 /// `AppKit` names the first menu after `NSProcessInfo.processName` — the executable,
 /// `rivercrossing` — and overwrites the title a menu bar is installed with. The app is
-/// `RiverCrossing`, so the title is set back after installation. Returns whether the title differed
-/// and was corrected; the driver calls it once per pass, which is two cheap `AppKit` reads when the
-/// title already matches.
-pub(crate) fn retitle_app_menu(name: &str) -> bool {
+/// `RiverCrossing`, so the title is set back after installation. The driver calls it once per
+/// pass, which is two cheap `AppKit` reads when the title already matches.
+pub(crate) fn retitle_app_menu(name: &str) {
     use objc2::MainThreadMarker;
     use objc2_app_kit::NSApplication;
     use objc2_foundation::NSString;
 
     let Some(mtm) = MainThreadMarker::new() else {
-        return false;
+        return;
     };
     let Some(menu) = NSApplication::sharedApplication(mtm).mainMenu() else {
-        return false;
+        return;
     };
     let Some(item) = menu.itemAtIndex(0) else {
-        return false;
+        return;
     };
     if item.title().to_string() == name {
-        return false;
+        return;
     }
     item.setTitle(&NSString::from_str(name));
-    true
 }

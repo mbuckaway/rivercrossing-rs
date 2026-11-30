@@ -29,6 +29,27 @@ fn state_with_setup_dialog() -> Result<AppState, String> {
     Ok(state)
 }
 
+/// The fields an organizer fills on the ride setup form.
+const SETUP_FIELDS: [(&str, &str); 9] = [
+    ("name_input", "GORBA EPIC 2026"),
+    ("date_picker", "2026-11-25"),
+    ("start_time_picker", "08:00"),
+    ("venue_input", "Sea to Sky Gondola"),
+    ("lap_km_spin", "8.0"),
+    ("organizer_input", "GORBA"),
+    ("scorer_input", "K. Singh"),
+    ("duration_input", "6:00"),
+    ("min_lap_input", "20:00"),
+];
+
+/// Write every ride setup field a completed form carries.
+fn fill_setup_form(state: &mut AppState) -> Result<(), String> {
+    SETUP_FIELDS
+        .into_iter()
+        .try_for_each(|(field, value)| state.dialogs.set_field(field, value))
+        .map_err(|_| "the setup field".to_owned())
+}
+
 // ------------------------------------------------------------- ui.command
 
 #[test]
@@ -508,27 +529,8 @@ fn test_dialog_cancel_clears_a_pending_native_without_a_command() -> Result<(), 
 #[test]
 fn test_dialog_confirm_submits_the_setup_form() -> Result<(), String> {
     // Arrange
-    let mut state = empty_state();
-    state
-        .dialogs
-        .open("ride_setup_dlg", None)
-        .map_err(|_| "the setup dialog".to_owned())?;
-    for (field, value) in [
-        ("name_input", "GORBA EPIC 2026"),
-        ("date_picker", "2026-11-25"),
-        ("start_time_picker", "08:00"),
-        ("venue_input", "Sea to Sky Gondola"),
-        ("lap_km_spin", "8.0"),
-        ("organizer_input", "GORBA"),
-        ("scorer_input", "K. Singh"),
-        ("duration_input", "6:00"),
-        ("min_lap_input", "20:00"),
-    ] {
-        state
-            .dialogs
-            .set_field(field, value)
-            .map_err(|_| "the setup field".to_owned())?;
-    }
+    let mut state = state_with_setup_dialog()?;
+    fill_setup_form(&mut state)?;
 
     // Act
     let reply = dialog(&mut state, "ui.dialog.confirm", &json!({}))?;

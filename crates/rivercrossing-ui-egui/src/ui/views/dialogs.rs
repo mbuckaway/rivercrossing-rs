@@ -13,7 +13,7 @@ use std::borrow::Cow;
 
 use craft::behavior::ColumnKey;
 use craft::behavior::overlay::MinWidth;
-use craft::behavior::{DisplayOrder, ItemSource, NavShape, Selection};
+use craft::behavior::{DisplayOrder, ItemSource, NavShape, Selection, SelectionChange};
 use craft::egui::{
     Align, Align2, Color32, FontId, Layout, Rect, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder,
     WidgetInfo, pos2, vec2,
@@ -25,7 +25,8 @@ use craft::theme::{Rgba, Srgba};
 use craft::ui::choice::{Checkbox, Radio, RadioGroup};
 use craft::ui::contract::overlay::{OverlayFit, ViewportShare};
 use craft::ui::contract::{
-    Bind, Entry, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
+    Bind, CollectionEvent, Entry, Props as _, Show as _, ShowCollection as _, ShowContainer as _,
+    Sizing,
 };
 use craft::ui::dialog::Dialog;
 use craft::ui::display::{Badge, Shade, Text};
@@ -103,6 +104,12 @@ const TIER_NARROW: f32 = 440.0;
 const TIER_DEFAULT: f32 = 760.0;
 const TIER_WIDE: f32 = 980.0;
 
+/// The overlay's width share of the viewport: the mockup's `min(tier, 96%)` sizing.
+const OVERLAY_WIDTH_SHARE: f32 = 0.96;
+
+/// The overlay's height share of the viewport, so a dialog taller than the window scrolls.
+const OVERLAY_HEIGHT_SHARE: f32 = 0.9;
+
 /// The name column, shared by the dialogs whose first column names a row.
 pub(crate) const NAME: ColumnKey = ColumnKey::new("name");
 /// The plate column.
@@ -155,10 +162,11 @@ enum Activation {
 
 /// Show the top dialog, when one is open.
 pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
-    let Some(top) = state.dialogs.top().cloned() else {
+    // The id is `&'static str`, so the read ends here and the body can take the state mutably.
+    let Some(id) = state.dialogs.top().map(|dialog| dialog.id) else {
         return;
     };
-    let Some(spec) = spec::spec(top.id) else {
+    let Some(spec) = spec::spec(id) else {
         return;
     };
     let mut open = true;
@@ -172,7 +180,10 @@ pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
                     // cap to keep the tier whenever the window can hold it; the height cap stays
                     // so a tall dialog scrolls.
                     overlay
-                        .fit(OverlayFit::ContentCapped(ViewportShare::new(0.96, 0.9)))
+                        .fit(OverlayFit::ContentCapped(ViewportShare::new(
+                            OVERLAY_WIDTH_SHARE,
+                            OVERLAY_HEIGHT_SHARE,
+                        )))
                         .min_width(MinWidth::Points(tier(spec)))
                 })
                 .buttons(footer_buttons(state, spec))
@@ -283,17 +294,17 @@ pub(crate) fn tier(spec: &DialogSpec) -> f32 {
     TIER_DEFAULT
 }
 
-/// The dialog frame's 1 pt border on each side, in points.
-const FRAME_BORDER: f32 = 2.0;
+/// The dialog frame's border width on each side, in points.
+const FRAME_BORDER_EACH_SIDE: f32 = 1.0;
 
 /// Return the body width for *spec*: the content width that pins the frame to its tier.
 ///
 /// The overlay floor asks the layer for the same width; the body carries it, because the pinned
 /// craft build caps a floating dialog at 80% of the room, and the frame still adds the regular pad
-/// on both sides plus a one-point border.
+/// on both sides plus a one-point border on each side.
 pub(crate) fn body_min_width(ui: &Ui, spec: &DialogSpec) -> f32 {
     let pad = Env::of(ui).tokens.space.pad.regular;
-    (tier(spec) - 2.0 * pad - FRAME_BORDER).max(0.0)
+    (tier(spec) - 2.0 * pad - 2.0 * FRAME_BORDER_EACH_SIDE).max(0.0)
 }
 
 /// Return the footer buttons: the frozen labels, roles and enabled states.
@@ -855,8 +866,8 @@ fn text_field_sized(
     let mut value = stored.clone();
     ui.push_id(id, |ui| {
         field_caption(ui, label);
-        // A content-sized field collapses to its text, and an empty field has none; the minimum
-        // width keeps a form field readable without a fill that would overrun a two-column cell.
+        // An empty content-sized field collapses to its text; the caller that needs a wider box
+        // passes `Sizing::FillWidth` instead.
         let _ = TextField::new(label, Bind::bound(&mut value))
             .lines(lines)
             .sizing(sizing)
@@ -1229,6 +1240,22 @@ pub(crate) fn select_owned(
     choices.get(picked).map(|(_, value)| value.clone())
 }
 
+// ---------------------------------------------------------------------- tabs
+
+/// Return the tab the user picked: a selection change, an activation, or the overflow menu's pick.
+///
+/// The console's review notebook and the results notebook both drive their `TabStrip` through it.
+pub(crate) fn tab_pick<E>(events: &[CollectionEvent<u8, E>], picked: Option<u8>) -> Option<u8> {
+    events
+        .iter()
+        .find_map(|event| match event {
+            CollectionEvent::Selection(SelectionChange::Set(keys)) => keys.last().copied(),
+            CollectionEvent::Activate(key) => Some(*key),
+            _ => None,
+        })
+        .or(picked)
+}
+
 /// Show a select of *names* with *current* picked; return the picked index.
 #[expect(
     clippy::too_many_arguments,
@@ -1255,6 +1282,10 @@ fn pick(
     picked
 }
 
+/// The `"true"` spelling a check box writes into a dialog's frozen field map; the other value is
+/// `"false"`. The field map holds text, so the protocol lives in one named place.
+pub(crate) const FIELD_ON: &str = "true";
+
 /// Show a check box bound to a dialog's `"true"`/`"false"` field; return the new value when it
 /// changed.
 #[expect(
@@ -1267,7 +1298,7 @@ pub(crate) fn stack_flag(
     id: &'static str,
     label: &'static str,
 ) -> Option<bool> {
-    let stored = state.dialogs.field(id) == Some("true");
+    let stored = state.dialogs.field(id) == Some(FIELD_ON);
     let mut on = stored;
     ui.push_id(id, |ui| {
         let _ = Checkbox::new(Bind::bound(&mut on)).label(label).show(ui);

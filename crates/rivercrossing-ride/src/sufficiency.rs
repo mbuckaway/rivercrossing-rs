@@ -14,6 +14,9 @@ use crate::roster_view::EntrySnapshot;
 /// The number of natural cards in one deck.
 const DECK_SIZE: u64 = 52;
 
+/// The number of seconds in one hour.
+const SECONDS_PER_HOUR: f64 = 3600.0;
+
 /// The card-sufficiency verdict for one ride.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sufficiency {
@@ -76,7 +79,7 @@ pub fn estimate_cards_needed(
     {
         return None;
     }
-    let lap_seconds = config.lap_km / avg_speed_kmh * 3600.0;
+    let lap_seconds = config.lap_km / avg_speed_kmh * SECONDS_PER_HOUR;
     let laps_per_entry = ceil_to_u32(f64::from(config.planned_duration_s) / lap_seconds)?;
     let draw_units = match config.plate_model {
         PlateModel::RiderPooled => entries.iter().map(|entry| entry.riders.len()).sum(),

@@ -9,7 +9,7 @@ use std::path::{Component, Path};
 use serde_json::{Value, json};
 
 use crate::ui::action::effect::DispatchError;
-use crate::ui::action::id::ActionId;
+use crate::ui::action::id::{self, ActionId};
 use crate::ui::action::spec;
 use crate::ui::dialogs::spec::{self as dialog_spec, Button};
 use crate::ui::dialogs::stack::{DialogError, DialogEvent, Key};
@@ -136,12 +136,13 @@ pub(crate) fn dialog(state: &mut AppState, method: &str, params: &Value) -> Resu
 ///
 /// Only the console's action buttons are clickable by action id. The plate field is addressed by
 /// its field id (`plate_input`), and every other action is menu-only, so drive it with
-/// `ui.command`.
+/// `ui.command`. Each arm matches the frozen registry constant, so an id rename cannot silently
+/// drop a click target.
 pub(crate) fn action_target(action: &str) -> Option<(&'static str, &'static str)> {
-    match action {
-        "mi_start_ride" => Some(("Button", console::START_RIDE_LABEL)),
-        "mi_stop_ride" => Some(("Button", console::STOP_RIDE_LABEL)),
-        "mi_undo_crossing" => Some(("Button", console::UNDO_LABEL)),
+    match action_id(action)? {
+        id::MI_START_RIDE => Some(("Button", console::START_RIDE_LABEL)),
+        id::MI_STOP_RIDE => Some(("Button", console::STOP_RIDE_LABEL)),
+        id::MI_UNDO_CROSSING => Some(("Button", console::UNDO_LABEL)),
         _ => None,
     }
 }

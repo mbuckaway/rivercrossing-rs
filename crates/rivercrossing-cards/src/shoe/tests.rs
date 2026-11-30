@@ -91,7 +91,7 @@ fn deal_until_joker(shoe: &mut Shoe) -> Option<Card> {
 }
 
 #[test]
-fn same_seed_same_sequence() {
+fn test_shoe_same_seed_same_sequence() {
     // Arrange
     let mut first = Shoe::new(2, 1, 1234, JokersMode::PerDeck).expect("the config is valid");
     let mut second = Shoe::new(2, 1, 1234, JokersMode::PerDeck).expect("the config is valid");
@@ -105,7 +105,7 @@ fn same_seed_same_sequence() {
 }
 
 #[test]
-fn different_seed_differs() {
+fn test_shoe_different_seed_differs() {
     // Arrange
     let mut first = Shoe::new(1, 0, 0, JokersMode::PerDeck).expect("the config is valid");
     let mut second = Shoe::new(1, 0, 1, JokersMode::PerDeck).expect("the config is valid");
@@ -119,7 +119,7 @@ fn different_seed_differs() {
 }
 
 #[test]
-fn composition_has_every_card_deck_times() {
+fn test_shoe_composition_has_every_card_deck_times() {
     // Arrange
     let mut shoe = Shoe::new(2, 1, 9, JokersMode::PerDeck).expect("the config is valid");
     let deck = natural_deck(1);
@@ -139,7 +139,7 @@ fn composition_has_every_card_deck_times() {
 }
 
 #[test]
-fn deal_returns_zero_based_index() {
+fn test_shoe_deal_returns_zero_based_index() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, 0, JokersMode::PerDeck).expect("the config is valid");
 
@@ -152,7 +152,7 @@ fn deal_returns_zero_based_index() {
 }
 
 #[test]
-fn deal_past_the_end_is_empty() {
+fn test_shoe_deal_past_the_end_is_empty() {
     // Arrange
     let mut shoe = Shoe::replay(1, 0, 0, 52, 1, JokersMode::PerDeck).expect("the replay works");
 
@@ -165,7 +165,7 @@ fn deal_past_the_end_is_empty() {
 }
 
 #[test]
-fn dealt_and_remaining_track_the_index() {
+fn test_shoe_dealt_and_remaining_track_the_index() {
     // Arrange
     let shoe = Shoe::replay(1, 0, 0, 3, 1, JokersMode::PerDeck).expect("the replay works");
 
@@ -178,7 +178,7 @@ fn dealt_and_remaining_track_the_index() {
 }
 
 #[test]
-fn new_rejects_zero_decks() {
+fn test_shoe_new_rejects_zero_decks() {
     // Act
     let result = Shoe::new(0, 0, 0, JokersMode::PerDeck).map(|_shoe| ());
 
@@ -193,7 +193,7 @@ fn new_rejects_zero_decks() {
 }
 
 #[test]
-fn new_rejects_more_than_ten_jokers_per_deck() {
+fn test_shoe_new_rejects_more_than_ten_jokers_per_deck() {
     // Act
     let result = Shoe::new(1, 11, 0, JokersMode::PerDeck).map(|_shoe| ());
 
@@ -208,7 +208,7 @@ fn new_rejects_more_than_ten_jokers_per_deck() {
 }
 
 #[test]
-fn new_accepts_ten_jokers_per_deck() {
+fn test_shoe_new_accepts_ten_jokers_per_deck() {
     // Act
     let shoe = Shoe::new(1, 10, 0, JokersMode::Total).expect("10 jokers is the limit");
 
@@ -218,7 +218,7 @@ fn new_accepts_ten_jokers_per_deck() {
 }
 
 #[test]
-fn reshuffle_moves_to_cycle_two_with_seed_plus_one() {
+fn test_shoe_reshuffle_moves_to_cycle_two_with_seed_plus_one() {
     // Arrange
     let reshuffle = golden().reshuffle;
     let mode = mode_of(&reshuffle.mode);
@@ -253,7 +253,7 @@ fn reshuffle_moves_to_cycle_two_with_seed_plus_one() {
 }
 
 #[test]
-fn reshuffle_keeps_the_stored_seed() {
+fn test_shoe_reshuffle_keeps_the_stored_seed() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, 12345, JokersMode::PerDeck).expect("the config is valid");
 
@@ -266,7 +266,7 @@ fn reshuffle_keeps_the_stored_seed() {
 }
 
 #[test]
-fn restitute_returns_the_last_card() {
+fn test_shoe_restitute_returns_the_last_card() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, 0, JokersMode::PerDeck).expect("the config is valid");
     let (first, _index) = shoe.deal().expect("the first card");
@@ -282,7 +282,7 @@ fn restitute_returns_the_last_card() {
 }
 
 #[test]
-fn restitute_rejects_a_different_card() {
+fn test_shoe_restitute_rejects_a_different_card() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, 0, JokersMode::PerDeck).expect("the config is valid");
     let (_first, _index) = shoe.deal().expect("the first card");
@@ -301,7 +301,7 @@ fn restitute_rejects_a_different_card() {
 }
 
 #[test]
-fn restitute_before_any_deal_errors() {
+fn test_shoe_restitute_before_any_deal_errors() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, 0, JokersMode::PerDeck).expect("the config is valid");
 
@@ -318,7 +318,7 @@ fn restitute_before_any_deal_errors() {
 }
 
 #[test]
-fn closed_shoe_rejects_deal_reshuffle_and_restitute() {
+fn test_shoe_closed_shoe_rejects_deal_reshuffle_and_restitute() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, 0, JokersMode::PerDeck).expect("the config is valid");
     shoe.close();
@@ -336,7 +336,7 @@ fn closed_shoe_rejects_deal_reshuffle_and_restitute() {
 }
 
 #[test]
-fn reopen_continues_the_sequence() {
+fn test_shoe_reopen_continues_the_sequence() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, 0, JokersMode::PerDeck).expect("the config is valid");
     let (_first, _index) = shoe.deal().expect("the first card");
@@ -352,7 +352,7 @@ fn reopen_continues_the_sequence() {
 }
 
 #[test]
-fn replay_reproduces_a_live_shoe() {
+fn test_shoe_replay_reproduces_a_live_shoe() {
     // Arrange
     let mut live = Shoe::new(1, 0, 42, JokersMode::PerDeck).expect("the config is valid");
     let live_codes = codes_of(&drain(&mut live));
@@ -369,7 +369,7 @@ fn replay_reproduces_a_live_shoe() {
 }
 
 #[test]
-fn replay_advances_the_cycle_before_dealing() {
+fn test_shoe_replay_advances_the_cycle_before_dealing() {
     // Arrange
     let mut expected = Shoe::new(1, 0, 7, JokersMode::PerDeck).expect("the config is valid");
     drain(&mut expected);
@@ -386,7 +386,7 @@ fn replay_advances_the_cycle_before_dealing() {
 }
 
 #[test]
-fn replay_rejects_a_bad_config() {
+fn test_shoe_replay_rejects_a_bad_config() {
     // Act
     let result = Shoe::replay(0, 0, 0, 0, 1, JokersMode::PerDeck).map(|_shoe| ());
 
@@ -401,7 +401,7 @@ fn replay_rejects_a_bad_config() {
 }
 
 #[test]
-fn replay_past_the_end_is_empty() {
+fn test_shoe_replay_past_the_end_is_empty() {
     // Act
     let result = Shoe::replay(1, 0, 0, 53, 1, JokersMode::PerDeck).map(|_shoe| ());
 
@@ -410,7 +410,7 @@ fn replay_past_the_end_is_empty() {
 }
 
 #[test]
-fn restitute_keeps_the_budget_for_a_natural_in_total_mode() {
+fn test_shoe_restitute_keeps_the_budget_for_a_natural_in_total_mode() {
     // Arrange
     let mut shoe = Shoe::new(1, 1, 0, JokersMode::Total).expect("the config is valid");
     let (card, _index) = shoe.deal().expect("the first card");
@@ -425,7 +425,7 @@ fn restitute_keeps_the_budget_for_a_natural_in_total_mode() {
 }
 
 #[test]
-fn total_mode_spends_the_budget_once() {
+fn test_shoe_total_mode_spends_the_budget_once() {
     // Arrange
     let mut shoe = Shoe::new(1, 1, 0, JokersMode::Total).expect("the config is valid");
 
@@ -444,7 +444,7 @@ fn total_mode_spends_the_budget_once() {
 }
 
 #[test]
-fn total_mode_carries_a_partial_budget_across_cycles() {
+fn test_shoe_total_mode_carries_a_partial_budget_across_cycles() {
     // Arrange
     let mut shoe = Shoe::new(1, 2, 7, JokersMode::Total).expect("the config is valid");
 
@@ -464,7 +464,7 @@ fn total_mode_carries_a_partial_budget_across_cycles() {
 }
 
 #[test]
-fn per_deck_mode_redeals_jokers_every_cycle() {
+fn test_shoe_per_deck_mode_redeals_jokers_every_cycle() {
     // Arrange
     let mut shoe = Shoe::new(2, 1, 0, JokersMode::PerDeck).expect("the config is valid");
 
@@ -481,7 +481,7 @@ fn per_deck_mode_redeals_jokers_every_cycle() {
 }
 
 #[test]
-fn naturals_never_touch_the_joker_budget() {
+fn test_shoe_naturals_never_touch_the_joker_budget() {
     // Arrange
     let mut shoe = Shoe::new(1, 1, 0, JokersMode::Total).expect("the config is valid");
 
@@ -494,7 +494,7 @@ fn naturals_never_touch_the_joker_budget() {
 }
 
 #[test]
-fn restitute_restores_a_spent_joker_budget() {
+fn test_shoe_restitute_restores_a_spent_joker_budget() {
     // Arrange
     let mut shoe = Shoe::new(1, 1, 0, JokersMode::Total).expect("the config is valid");
     let joker = deal_until_joker(&mut shoe).expect("the cycle holds a joker");
@@ -510,7 +510,7 @@ fn restitute_restores_a_spent_joker_budget() {
 }
 
 #[test]
-fn seed_plus_cycle_wraps_without_panicking() {
+fn test_shoe_seed_plus_cycle_wraps_without_panicking() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, u64::MAX, JokersMode::PerDeck).expect("the config is valid");
     let mut wrapped = Shoe::new(1, 0, 0, JokersMode::PerDeck).expect("the config is valid");
@@ -585,7 +585,7 @@ fn seed_plus_cycle_wraps_without_panicking() {
 #[case(57)]
 #[case(58)]
 #[case(59)]
-fn golden_shoe_sequences_match_the_oracle(#[case] index: usize) {
+fn test_shoe_golden_shoe_sequences_match_the_oracle(#[case] index: usize) {
     // Arrange
     let entry = golden()
         .shoe
@@ -609,7 +609,7 @@ fn golden_shoe_sequences_match_the_oracle(#[case] index: usize) {
 }
 
 #[test]
-fn composition_matches_the_rank_major_order() {
+fn test_shoe_composition_matches_the_rank_major_order() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, 0, JokersMode::PerDeck).expect("the config is valid");
     let deck = natural_deck(1);
@@ -630,7 +630,7 @@ fn composition_matches_the_rank_major_order() {
 // ----------------------------------------------------------- reconfigure
 
 #[test]
-fn reconfigure_rebuilds_cycle_one_from_the_stored_seed() {
+fn test_shoe_reconfigure_rebuilds_cycle_one_from_the_stored_seed() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, 4242, JokersMode::PerDeck).expect("the config is valid");
     drain(&mut shoe);
@@ -647,7 +647,7 @@ fn reconfigure_rebuilds_cycle_one_from_the_stored_seed() {
 }
 
 #[test]
-fn reconfigure_keeps_the_stored_seed() {
+fn test_shoe_reconfigure_keeps_the_stored_seed() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, 777, JokersMode::PerDeck).expect("the config is valid");
 
@@ -660,7 +660,7 @@ fn reconfigure_keeps_the_stored_seed() {
 }
 
 #[test]
-fn reconfigure_resets_the_deal_position_and_cycle() {
+fn test_shoe_reconfigure_resets_the_deal_position_and_cycle() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, 7, JokersMode::PerDeck).expect("the config is valid");
     let _first = shoe.deal().expect("the first card");
@@ -677,7 +677,7 @@ fn reconfigure_resets_the_deal_position_and_cycle() {
 }
 
 #[test]
-fn reconfigure_restores_the_joker_budget_in_total_mode() {
+fn test_shoe_reconfigure_restores_the_joker_budget_in_total_mode() {
     // Arrange
     let mut shoe = Shoe::new(1, 2, 11, JokersMode::Total).expect("the config is valid");
     let joker = deal_until_joker(&mut shoe).expect("the cycle holds a joker");
@@ -697,7 +697,7 @@ fn reconfigure_restores_the_joker_budget_in_total_mode() {
 }
 
 #[test]
-fn reconfigure_switches_the_jokers_mode() {
+fn test_shoe_reconfigure_switches_the_jokers_mode() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, 99, JokersMode::Total).expect("the config is valid");
     drain(&mut shoe);
@@ -716,7 +716,7 @@ fn reconfigure_switches_the_jokers_mode() {
 }
 
 #[test]
-fn reconfigure_shrinks_a_multi_deck_shoe() {
+fn test_shoe_reconfigure_shrinks_a_multi_deck_shoe() {
     // Arrange
     let mut shoe = Shoe::new(8, 1, 5, JokersMode::PerDeck).expect("the config is valid");
     drain(&mut shoe);
@@ -731,7 +731,7 @@ fn reconfigure_shrinks_a_multi_deck_shoe() {
 }
 
 #[test]
-fn reconfigure_accepts_ten_jokers() {
+fn test_shoe_reconfigure_accepts_ten_jokers() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, 0, JokersMode::Total).expect("the config is valid");
 
@@ -745,7 +745,7 @@ fn reconfigure_accepts_ten_jokers() {
 }
 
 #[test]
-fn reconfigure_rejects_zero_decks_and_changes_nothing() {
+fn test_shoe_reconfigure_rejects_zero_decks_and_changes_nothing() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, 3, JokersMode::PerDeck).expect("the config is valid");
     let mut reference = Shoe::new(1, 0, 3, JokersMode::PerDeck).expect("the config is valid");
@@ -768,7 +768,7 @@ fn reconfigure_rejects_zero_decks_and_changes_nothing() {
 }
 
 #[test]
-fn reconfigure_rejects_more_than_ten_jokers_and_changes_nothing() {
+fn test_shoe_reconfigure_rejects_more_than_ten_jokers_and_changes_nothing() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, 3, JokersMode::PerDeck).expect("the config is valid");
 
@@ -788,7 +788,7 @@ fn reconfigure_rejects_more_than_ten_jokers_and_changes_nothing() {
 }
 
 #[test]
-fn reconfigure_accepts_the_largest_per_deck_configuration() {
+fn test_shoe_reconfigure_accepts_the_largest_per_deck_configuration() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, 0, JokersMode::PerDeck).expect("the config is valid");
 
@@ -802,7 +802,7 @@ fn reconfigure_accepts_the_largest_per_deck_configuration() {
 }
 
 #[test]
-fn jokers_in_cycle_for_the_largest_per_deck_configuration_is_not_capped() {
+fn test_shoe_jokers_in_cycle_for_the_largest_per_deck_configuration_is_not_capped() {
     // Act
     let shoe = Shoe::new(255, 10, 1, JokersMode::PerDeck).expect("the largest config is valid");
 
@@ -811,7 +811,7 @@ fn jokers_in_cycle_for_the_largest_per_deck_configuration_is_not_capped() {
 }
 
 #[test]
-fn reconfigure_when_closed_is_refused_and_changes_nothing() {
+fn test_shoe_reconfigure_when_closed_is_refused_and_changes_nothing() {
     // Arrange
     let mut shoe = Shoe::new(1, 0, 3, JokersMode::PerDeck).expect("the config is valid");
     let mut reference = Shoe::new(1, 0, 3, JokersMode::PerDeck).expect("the config is valid");

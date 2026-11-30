@@ -145,6 +145,27 @@ pub(crate) fn whole_seconds(seconds: f64) -> u64 {
     seconds.max(0.0).trunc() as u64
 }
 
+/// Return the entry's recorded lap time at *seq*, or zero when the lap is not recorded.
+///
+/// The crossing lapped *seq* reads the entry's `seq - 1`-th recorded time; a zero lap reads the
+/// first one, as the console's feed always has.
+#[must_use]
+pub(crate) fn lap_time_at(times: &[f64], seq: u32) -> f64 {
+    usize::try_from(seq.saturating_sub(1))
+        .ok()
+        .and_then(|index| times.get(index))
+        .copied()
+        .unwrap_or(0.0)
+}
+
+/// Return the entry's running total from the gun through *seq*, or zero when nothing is recorded.
+#[must_use]
+pub(crate) fn total_time_at(times: &[f64], seq: u32) -> f64 {
+    usize::try_from(seq)
+        .ok()
+        .map_or(0.0, |count| times.iter().take(count).sum())
+}
+
 /// Return the seconds that the console's clocks show for *engine*.
 ///
 /// A draft ride shows zero, a live running ride reads the wall clock, a stopped ride keeps the
@@ -404,27 +425,16 @@ impl<'a> FeedContext<'a> {
 
     /// Return the crossing's derived lap time, or zero when it is unknown.
     fn lap_time(&self, crossing: &Crossing) -> f64 {
-        let index = usize::try_from(crossing.seq.saturating_sub(1)).ok();
-        index
-            .and_then(|index| {
-                self.times
-                    .get(&crossing.entry_id)
-                    .and_then(|times| times.get(index))
-                    .copied()
-            })
-            .unwrap_or(0.0)
+        self.times
+            .get(&crossing.entry_id)
+            .map_or(0.0, |times| lap_time_at(times, crossing.seq))
     }
 
     /// Return the running total from the gun to the crossing, or zero when it is unknown.
     fn total_time(&self, crossing: &Crossing) -> f64 {
-        usize::try_from(crossing.seq)
-            .ok()
-            .and_then(|seq| {
-                self.times
-                    .get(&crossing.entry_id)
-                    .map(|times| times.iter().take(seq).sum())
-            })
-            .unwrap_or(0.0)
+        self.times
+            .get(&crossing.entry_id)
+            .map_or(0.0, |times| total_time_at(times, crossing.seq))
     }
 
     /// Return whether the crossing's lap is under the ride's minimum lap.

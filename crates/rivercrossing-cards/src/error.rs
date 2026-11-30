@@ -25,6 +25,12 @@ pub enum CardsError {
         /// The text that failed to parse.
         code: String,
     },
+    /// A number is not a rank value.
+    #[error("{value} is not a valid rank value")]
+    InvalidRank {
+        /// The number that names no rank.
+        value: u8,
+    },
     /// A joker has no draw key.
     #[error("a joker has no draw key")]
     JokerHasNoDrawKey,

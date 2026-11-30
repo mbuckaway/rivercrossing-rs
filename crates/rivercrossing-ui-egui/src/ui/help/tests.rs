@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Unit tests for the bundled user guide: its content, its write and the platform opener.
+//! Unit tests for the bundled user guide: its content and its per-user write.
 
-use rstest::rstest;
-
-use super::{USER_GUIDE, USER_GUIDE_FILE, opener_for, write_user_guide};
+use super::{USER_GUIDE, USER_GUIDE_FILE, write_user_guide};
 
 /// The chapter and appendix anchors the guide must carry.
 const GUIDE_ANCHORS: [&str; 13] = [
@@ -126,21 +124,4 @@ fn test_write_user_guide_given_the_page_name_taken_by_a_directory_refuses() -> R
         "unexpected message: {message}"
     );
     Ok(())
-}
-
-#[rstest]
-#[case("macos", "open", &[][..])]
-#[case("linux", "xdg-open", &[][..])]
-#[case("freebsd", "xdg-open", &[][..])]
-#[case("windows", "cmd", &["/C", "start", ""][..])]
-fn test_opener_for_names_the_platform_command(
-    #[case] os: &str,
-    #[case] program: &str,
-    #[case] leading: &[&str],
-) {
-    // Act
-    let opener = opener_for(os);
-
-    // Assert
-    assert_eq!(opener, (program, leading));
 }

@@ -39,6 +39,8 @@ csv = "1"
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 rstest = "0.28"
 pretty_assertions = "1"
+# Isolated temporary directories for the file- and store-touching tests.
+tempfile = "3"
 # Wall-clock instants for the ride engine: ISO-8601 payloads (Rfc3339) and epoch seconds.
 time = { version = "0.3", features = ["serde", "formatting", "parsing"] }
 # Console sound cues: WAV playback through cpal. No default codecs; the three

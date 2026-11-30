@@ -4,13 +4,17 @@
 # Build the Linux x86_64 binary and package it as versioned .deb and .rpm files.
 #
 # Usage: packaging/package-linux.sh
+#
+# Exceeds the 100-line shell guideline by design: the staging and nfpm .deb/.rpm
+# flow must run on the Linux CI host to be verifiable, so it stays here.
 
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly ROOT
-VERSION="$(grep -m1 '^version = ' "${ROOT}/Cargo.toml" \
-  | sed 's/^version = "\(.*\)"/\1/')"
+# shellcheck source=version.sh
+. "${ROOT}/packaging/version.sh"
+VERSION="$RC_VERSION"
 readonly VERSION
 OUT="${ROOT}/target/package"
 readonly OUT

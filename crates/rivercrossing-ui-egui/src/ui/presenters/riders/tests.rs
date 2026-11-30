@@ -904,16 +904,19 @@ fn test_rows_given_a_solo_and_a_team_lists_every_rider_with_its_cells() -> Resul
                 plate: "101".to_owned(),
                 name: "Ada Lovelace".to_owned(),
                 team: "solo".to_owned(),
+                sex: None,
             },
             RiderRow {
                 plate: "201".to_owned(),
                 name: "Grace Hopper".to_owned(),
                 team: "Alpha".to_owned(),
+                sex: None,
             },
             RiderRow {
                 plate: "202".to_owned(),
                 name: "Alan Turing".to_owned(),
                 team: "Alpha".to_owned(),
+                sex: None,
             },
         ]
     );
@@ -1407,6 +1410,7 @@ fn test_row_matches_is_case_insensitive_and_a_blank_search_matches() {
         plate: "101".to_owned(),
         name: "Ada Lovelace".to_owned(),
         team: "solo".to_owned(),
+        sex: None,
     };
 
     // Act

@@ -218,6 +218,23 @@ fn test_accepted_task_reads_the_stock_and_publish_buttons() {
 }
 
 #[test]
+fn test_a_retry_box_is_an_error_level() {
+    // Act
+    let message = super::message_box(
+        &task(NativeTask::RetryPublish),
+        "Publish",
+        "The publish failed. Retry?",
+    );
+
+    // Assert
+    assert_eq!(message.level, MessageLevel::Error);
+    assert_eq!(
+        message.buttons,
+        MessageButtons::OkCancelCustom("Retry".to_owned(), "Cancel".to_owned())
+    );
+}
+
+#[test]
 fn test_ask_file_queues_the_save_picker_and_returns_its_path() {
     // Arrange
     let wanted = std::path::PathBuf::from("/tmp/results.html");

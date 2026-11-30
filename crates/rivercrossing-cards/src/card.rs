@@ -28,7 +28,7 @@ pub enum Suit {
 
 impl Suit {
     /// The four suits in draw-key order: clubs, diamonds, hearts, spades.
-    pub(crate) const ALL: [Self; 4] = [Self::Clubs, Self::Diamonds, Self::Hearts, Self::Spades];
+    pub const ALL: [Self; 4] = [Self::Clubs, Self::Diamonds, Self::Hearts, Self::Spades];
 
     /// Return the code letter of this suit.
     #[must_use]
@@ -100,7 +100,7 @@ pub enum Rank {
 
 impl Rank {
     /// The thirteen ranks from two to ace.
-    pub(crate) const ALL: [Self; 13] = [
+    pub const ALL: [Self; 13] = [
         Self::Two,
         Self::Three,
         Self::Four,
@@ -126,14 +126,12 @@ impl Rank {
     ///
     /// # Errors
     ///
-    /// Return [`CardsError::InvalidCode`] when `value` is not in `2..=14`.
+    /// Return [`CardsError::InvalidRank`] when `value` is not in `2..=14`.
     pub fn from_u8(value: u8) -> Result<Self, CardsError> {
         Self::ALL
             .into_iter()
             .find(|rank| rank.value() == value)
-            .ok_or_else(|| CardsError::InvalidCode {
-                code: value.to_string(),
-            })
+            .ok_or(CardsError::InvalidRank { value })
     }
 
     /// Return the code token of this rank.

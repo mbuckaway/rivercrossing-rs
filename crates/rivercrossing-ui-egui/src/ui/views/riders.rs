@@ -18,7 +18,7 @@ use super::dialogs::{
     NAME, PLATE, SEX, TEAM, TableData, TableRow, field_caption, notice, pair, select_owned, split,
     stack_select, stack_text_field, table, value,
 };
-use crate::ui::state::{AppState, RiderEditorRow, RiderSelection};
+use crate::ui::state::{AppState, RiderSelection};
 use crate::ui::table_fit::FitColumn;
 
 #[cfg(test)]
@@ -91,7 +91,7 @@ fn roster_rows(state: &AppState, visible: &[usize]) -> TableData {
             cells: vec![
                 (PLATE, row.row.plate.clone()),
                 (TEAM, row.row.team.clone()),
-                (SEX, sex_cell(state, row)),
+                (SEX, row.row.sex.clone().unwrap_or_default()),
             ],
             ..TableRow::default()
         });
@@ -105,17 +105,6 @@ fn roster_rows(state: &AppState, visible: &[usize]) -> TableData {
         ],
         rows,
     }
-}
-
-/// Return one row's Sex cell: the rider's recorded sex, or the blank choice's text.
-fn sex_cell(state: &AppState, row: &RiderEditorRow) -> String {
-    state
-        .rider_record(&RiderSelection {
-            entry: row.entry.clone(),
-            rider_index: row.rider_index,
-        })
-        .and_then(|record| record.sex)
-        .unwrap_or_default()
 }
 
 /// Return whether the row at *index* is the selected record.

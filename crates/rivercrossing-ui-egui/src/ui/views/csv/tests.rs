@@ -139,6 +139,25 @@ fn test_csv_body_given_a_refusal_shows_the_infobar() {
 }
 
 #[test]
+fn test_csv_body_given_no_preview_shows_the_prompt_and_no_rows() {
+    // Arrange: no CSV file has been previewed.
+    let state = Rc::new(RefCell::new(AppState::blank()));
+
+    // Act
+    let fixture = preview_fixture(&state);
+    let shown: Vec<&str> = fixture
+        .texts()
+        .iter()
+        .map(|run| run.text.as_str())
+        .collect();
+
+    // Assert: the prompt stands in for the summary, and no conflict row or warning paints.
+    assert!(shown.contains(&"Choose a CSV file to preview."));
+    assert!(!shown.contains(&"Duplicate plate"));
+    assert!(!shown.contains(&"Import is disabled while conflicts remain."));
+}
+
+#[test]
 fn test_csv_body_given_no_conflict_shows_no_warning() {
     // Arrange
     let state = preview_state(Vec::new());

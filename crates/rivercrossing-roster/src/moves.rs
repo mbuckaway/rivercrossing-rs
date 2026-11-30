@@ -42,6 +42,19 @@ struct Destination {
     size: usize,
 }
 
+/// The live entry that a move validated as a source.
+#[derive(Debug, Clone, Copy)]
+struct LiveFacts {
+    /// The entry's index in the live list.
+    index: usize,
+    /// The entry's kind.
+    kind: EntryType,
+    /// Whether the entry carries recorded data.
+    has_data: bool,
+    /// The entry's current rider count.
+    size: usize,
+}
+
 impl Roster {
     /// Move the rider that *`rider_plate`* names onto the team that *to* names.
     ///
@@ -73,15 +86,15 @@ impl Roster {
         &mut self,
         rider_plate: &str,
         to: &EntryId,
-        reason: &str,
+        _reason: &str,
     ) -> Result<(), RosterError> {
         // The destination is refused before the rider, as this path always has.
-        self.move_destination(to)?;
+        let destination = self.move_destination(to)?;
         let Some((source_index, rider_index, _kind)) = self.rider_position(rider_plate) else {
             return Err(rider_not_found());
         };
         let source = EntryId(self.entry_key(source_index));
-        self.move_rider_at(&source, rider_index, to, reason)
+        self.move_rider_validated(destination, &source, rider_index)
     }
 
     /// Move the rider at *index* on *from* onto the team that *to* names.
@@ -117,20 +130,38 @@ impl Roster {
         _reason: &str,
     ) -> Result<(), RosterError> {
         let destination = self.move_destination(to)?;
-        let Some((source_index, _, _, size)) = self.live_entry_facts(from) else {
+        self.move_rider_validated(destination, from, index)
+    }
+
+    /// Move the rider at *index* on *from* into the validated *destination*.
+    ///
+    /// Both the plate-addressed move and the index-addressed move validate the
+    /// destination once and land here, so the lock check and the entry scan run
+    /// exactly once per move.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the move fixes the validated destination, the source entry and the rider index"
+    )]
+    fn move_rider_validated(
+        &mut self,
+        destination: Destination,
+        from: &EntryId,
+        index: usize,
+    ) -> Result<(), RosterError> {
+        let Some(facts) = self.live_entry_facts(from) else {
             return Err(entry_not_found(from));
         };
-        if index >= size {
+        if index >= facts.size {
             return Err(RosterError::InvalidMove {
                 message: format!("entry {} has no rider at index {index}", from.0),
             });
         }
         let model = self.plate_model();
-        let rider = self.take_rider(source_index, index);
+        let rider = self.take_rider(facts.index, index);
         let rider_name = rider.full_name();
         let to_plate = self.place_rider(destination.slot, rider);
-        if !self.source_is_empty(source_index) {
-            recompute(model, self.entry_at(Slot::Live(source_index)));
+        if !self.source_is_empty(facts.index) {
+            recompute(model, self.entry_at(Slot::Live(facts.index)));
         }
         let from_plate = self
             .entry_by_key(&from.0)
@@ -139,7 +170,7 @@ impl Roster {
             "move_rider",
             json!({"rider_name": rider_name, "from_plate": from_plate, "to_plate": to_plate}),
         );
-        if self.source_is_empty(source_index) {
+        if self.source_is_empty(facts.index) {
             self.dissolve_emptied(from);
         }
         Ok(())
@@ -285,18 +316,18 @@ impl Roster {
     /// ride has left draft.
     pub fn remove_rider(&mut self, entry: &EntryId, index: usize) -> Result<(), RosterError> {
         let status = self.status();
-        let Some((entry_index, kind, has_data, size)) = self.live_entry_facts(entry) else {
+        let Some(facts) = self.live_entry_facts(entry) else {
             return Err(entry_not_found(entry));
         };
-        if kind == EntryType::Solo {
+        if facts.kind == EntryType::Solo {
             return self.delete_entry(entry);
         }
-        if index >= size {
+        if index >= facts.size {
             return Err(rider_not_found());
         }
-        if !lock::can_delete_entry(status, has_data) {
+        if !lock::can_delete_entry(status, facts.has_data) {
             return Err(RosterError::Locked {
-                message: delete_refusal(status, has_data),
+                message: delete_refusal(status, facts.has_data),
             });
         }
         let model = self.plate_model();
@@ -306,7 +337,7 @@ impl Roster {
                 clippy::indexing_slicing,
                 reason = "the index came from the same, unmodified entry vector"
             )]
-            let target = &mut entries[entry_index];
+            let target = &mut entries[facts.index];
             let rider = target.riders.remove(index);
             let rider_name = rider.full_name();
             let emptied = target.riders.is_empty();
@@ -346,8 +377,8 @@ impl Roster {
                 message: "move_rider's destination must be a team entry".to_owned(),
             });
         }
-        let next_size = u32::try_from(destination.size + 1).unwrap_or(u32::MAX);
-        if next_size > self.max_team_size() {
+        let next_size = destination.size.saturating_add(1);
+        if next_size > self.max_team_size_usize() {
             return Err(RosterError::InvalidMove {
                 message: "move would exceed the destination team's max size".to_owned(),
             });
@@ -371,8 +402,8 @@ impl Roster {
                 message: "add_rider_to_team requires a team entry".to_owned(),
             });
         }
-        let next_size = u32::try_from(destination.size + 1).unwrap_or(u32::MAX);
-        if next_size > self.max_team_size() {
+        let next_size = destination.size.saturating_add(1);
+        if next_size > self.max_team_size_usize() {
             return Err(RosterError::TeamSize {
                 message: format!(
                     "team size must be at most {}, got {next_size}",
@@ -416,12 +447,17 @@ impl Roster {
     }
 
     /// Return the live entry's position, kind, data flag and rider count.
-    fn live_entry_facts(&self, id: &EntryId) -> Option<(usize, EntryType, bool, usize)> {
+    fn live_entry_facts(&self, id: &EntryId) -> Option<LiveFacts> {
         self.entries()
             .iter()
             .enumerate()
             .find(|(_, target)| target.key == id.0)
-            .map(|(position, target)| (position, target.kind, target.has_data, target.riders.len()))
+            .map(|(index, target)| LiveFacts {
+                index,
+                kind: target.kind,
+                has_data: target.has_data,
+                size: target.riders.len(),
+            })
     }
 
     /// Return the live or retired entry that *slot* names.

@@ -10,7 +10,6 @@
 
 #![forbid(unsafe_code)]
 
-pub mod audit;
 pub mod enums;
 pub mod error;
 pub mod lock;

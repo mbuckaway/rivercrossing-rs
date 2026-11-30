@@ -20,7 +20,7 @@ pub(crate) const LOWEST_RANK_VALUE: u8 = 2;
 /// The highest rank value, ace.
 pub(crate) const HIGHEST_RANK_VALUE: u8 = 14;
 /// The values that the wheel straight holds; it plays five high.
-pub(crate) const WHEEL: [u8; 5] = [2, 3, 4, 5, 14];
+pub const WHEEL: [u8; 5] = [2, 3, 4, 5, 14];
 /// The high card of the wheel straight.
 const WHEEL_HIGH: u8 = 5;
 /// The rank span of a straight that is not the wheel.
@@ -29,24 +29,10 @@ const STRAIGHT_SPAN: u8 = 4;
 const ROYAL: [u8; 5] = [10, 11, 12, 13, 14];
 /// The ten straights by high card, highest first; five names the wheel.
 pub(crate) const STRAIGHT_WINDOWS: [u8; 10] = [14, 13, 12, 11, 10, 9, 8, 7, 6, 5];
-/// The suits in declaration order: clubs, diamonds, hearts, spades.
-pub(crate) const SUITS: [Suit; 4] = [Suit::Clubs, Suit::Diamonds, Suit::Hearts, Suit::Spades];
-/// The thirteen ranks, lowest first.
-pub(crate) const RANKS: [Rank; 13] = [
-    Rank::Two,
-    Rank::Three,
-    Rank::Four,
-    Rank::Five,
-    Rank::Six,
-    Rank::Seven,
-    Rank::Eight,
-    Rank::Nine,
-    Rank::Ten,
-    Rank::Jack,
-    Rank::Queen,
-    Rank::King,
-    Rank::Ace,
-];
+/// The suits in declaration order, borrowed from the card crate.
+pub(crate) const SUITS: [Suit; 4] = Suit::ALL;
+/// The thirteen ranks, lowest first, borrowed from the card crate.
+pub(crate) const RANKS: [Rank; 13] = Rank::ALL;
 
 /// One evaluated hand; `(cls, tiebreak)` totally orders hands.
 ///
@@ -306,8 +292,11 @@ fn raw_rank_tiebreak(count: u8, values: &[u8]) -> Vec<u8> {
 }
 
 /// Return the card count as a tiebreak prefix.
+///
+/// The evaluator sees at most five cards, so the count fits in a byte.
+#[expect(clippy::expect_used, reason = "the evaluator sees at most five cards")]
 fn card_count(values: &[u8]) -> u8 {
-    u8::try_from(values.len()).unwrap_or(u8::MAX)
+    u8::try_from(values.len()).expect("a hand holds at most five cards")
 }
 
 /// Return the natural cards of a list, in order.

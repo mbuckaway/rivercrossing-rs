@@ -5,7 +5,7 @@
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
-use super::{can_add_entry, can_delete_entry, can_edit_structure, can_fix_name, can_move_rider};
+use super::{can_delete_entry, can_edit_structure, can_move_rider};
 use crate::enums::{PlateModel, RideStatus};
 
 // ----------------------------------------------------- can_edit_structure
@@ -58,16 +58,4 @@ fn test_can_move_rider_given_a_status_and_a_plate_model_matches_r17(
     #[case] expected: bool,
 ) {
     assert_eq!(can_move_rider(status, plate_model), expected);
-}
-
-// ---------------------------------------------------------- always open
-
-#[test]
-fn test_can_add_entry_is_always_true() {
-    assert!(can_add_entry());
-}
-
-#[test]
-fn test_can_fix_name_is_always_true() {
-    assert!(can_fix_name());
 }

@@ -65,7 +65,7 @@ pub(crate) struct RiderFormValues {
     pub(crate) sex: Option<String>,
 }
 
-/// One rider-editor row: the Plate, Name and Team cells.
+/// One rider-editor row: the Plate, Name, Team and Sex cells.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RiderRow {
     /// The Plate cell, shaped by the ride's plate model.
@@ -74,6 +74,8 @@ pub(crate) struct RiderRow {
     pub(crate) name: String,
     /// The Team cell: the team's name, or [`SOLO_TEAM_CELL`].
     pub(crate) team: String,
+    /// The Sex cell: the rider's recorded sex, or `None` for the blank choice.
+    pub(crate) sex: Option<String>,
 }
 
 /// One blocking conflict in the CSV preview: the file row and its problem.
@@ -272,6 +274,7 @@ pub(crate) fn rows(roster: &Roster) -> Vec<RiderRowEntry> {
                         },
                         name: rider.full_name(),
                         team: team_cell(entry),
+                        sex: rider.sex.clone(),
                     },
                 })
         })

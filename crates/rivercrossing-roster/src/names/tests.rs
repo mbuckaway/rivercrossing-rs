@@ -5,7 +5,53 @@
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
-use super::{canonical_person_name, rider_name_key, team_name_key};
+use super::{
+    canonical_person_name, collapse_fold, near_duplicate_groups, rider_name_key, team_name_key,
+};
+
+#[rstest]
+#[case("  Full   Send ", "full send")]
+#[case("BNBA1", "bnba1")]
+#[case("BNBA 1", "bnba 1")]
+#[case("", "")]
+#[case("   ", "")]
+fn test_collapse_fold_given_a_name_returns_the_trimmed_folded_spelling(
+    #[case] raw: &str,
+    #[case] expected: &str,
+) {
+    assert_eq!(collapse_fold(raw), expected);
+}
+
+#[test]
+fn test_near_duplicate_groups_given_distinct_names_returns_no_group() {
+    let groups = near_duplicate_groups([("Alpha", 1), ("Beta", 2)]);
+
+    assert_eq!(groups.len(), 0);
+}
+
+#[test]
+fn test_near_duplicate_groups_given_one_fuzzy_pair_returns_the_first_and_the_later() {
+    let groups = near_duplicate_groups([("Good 2 Go", 1), ("Good 2Go", 2)]);
+
+    assert_eq!(groups, vec![("Good 2 Go", vec![("Good 2Go", 2)])]);
+}
+
+#[test]
+fn test_near_duplicate_groups_given_a_later_name_sharing_the_key_appends_it() {
+    let groups = near_duplicate_groups([("Good 2 Go", 1), ("Beta", 2), ("Good 2Go", 3)]);
+
+    assert_eq!(groups, vec![("Good 2 Go", vec![("Good 2Go", 3)])]);
+}
+
+#[test]
+fn test_near_duplicate_groups_keeps_the_first_names_payload_with_it() {
+    let groups = near_duplicate_groups([("Win Win More Win", "a"), ("Win Win and more Win", "b")]);
+
+    assert_eq!(
+        groups,
+        vec![("Win Win More Win", vec![("Win Win and more Win", "b")])]
+    );
+}
 
 #[rstest]
 #[case("Mary Anne", "Knibbe", "mary anne knibbe")]

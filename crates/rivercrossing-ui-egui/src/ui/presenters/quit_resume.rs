@@ -8,66 +8,11 @@
 //! plain confirm, and a session that left a ride running opens the resume
 //! dialog at the next launch.
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the EPIC-12c views wire these decisions in a later phase; phase 1 unit-tests them"
-    )
-)]
-
-use rivercrossing_ride::{RideStatus, Timestamp};
+use rivercrossing_ride::Timestamp;
 use rivercrossing_store::{PreviousSession, SessionState};
 
 #[cfg(test)]
 mod tests;
-
-/// The plain quit confirm's frozen title.
-pub(crate) const EXIT_CONFIRM_TITLE: &str = "Quit RiverCrossing?";
-
-/// The plain quit confirm's frozen message.
-pub(crate) const EXIT_CONFIRM_MESSAGE: &str = "Are you sure you want to quit? No ride is running.";
-
-/// The plain quit confirm's affirmative label.
-pub(crate) const EXIT_CONFIRM_OK_LABEL: &str = "Quit";
-
-/// The plain quit confirm's safe label.
-pub(crate) const EXIT_CONFIRM_CANCEL_LABEL: &str = "Cancel";
-
-/// The confirm dialog that quitting asks through.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum QuitDialog {
-    /// The wall-clock warning for a RUNNING ride.
-    Running,
-    /// The plain no-ride-running confirm.
-    Normal,
-}
-
-/// The button that ended a quit confirm.
-///
-/// [`QuitChoice::FinishFirst`] is reachable only from [`QuitDialog::Running`]:
-/// the plain confirm carries no finish-first button, so its view never forms
-/// that choice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum QuitChoice {
-    /// Quit now.
-    Quit,
-    /// Finish the ride first.
-    FinishFirst,
-    /// Stay in the app.
-    Cancel,
-}
-
-/// What the app does after a quit confirm.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum QuitOutcome {
-    /// Quit now.
-    Quit,
-    /// Finish the ride first.
-    FinishFirst,
-    /// Stay in the app.
-    Cancel,
-}
 
 /// The launch prompt that the previous session warrants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,31 +23,6 @@ pub(crate) enum LaunchChoice {
     Resume,
     /// Open the ride library.
     Library,
-}
-
-/// Return the quit confirm that *status* asks through.
-///
-/// A RUNNING ride keeps its wall-clock warning whether or not the operator
-/// stopped it: quitting does not stop the ride. `stopped` is the console's own
-/// reading, kept in the signature so the view passes the state it renders; the
-/// oracle's rule is the status alone. Every other status has no running ride
-/// to protect and gets the plain confirm.
-pub(crate) fn dialog_for_status(status: RideStatus, _stopped: bool) -> QuitDialog {
-    if status == RideStatus::Running {
-        QuitDialog::Running
-    } else {
-        QuitDialog::Normal
-    }
-}
-
-/// Map the quit confirm's button to the app's outcome.
-#[must_use]
-pub(crate) const fn outcome_for(choice: QuitChoice) -> QuitOutcome {
-    match choice {
-        QuitChoice::Quit => QuitOutcome::Quit,
-        QuitChoice::FinishFirst => QuitOutcome::FinishFirst,
-        QuitChoice::Cancel => QuitOutcome::Cancel,
-    }
 }
 
 /// Return the running quit dialog's message, which names the ride.
@@ -157,10 +77,4 @@ pub(crate) fn continue_message(
         )),
         SessionState::CleanQuit => Err(format!("no resume copy for {}", state.as_str())),
     }
-}
-
-/// Return the error that a ride whose replay failed reports.
-#[must_use]
-pub(crate) fn replay_message(ride_name: &str, reason: &str) -> String {
-    format!("cannot open ride {ride_name}: {reason}")
 }

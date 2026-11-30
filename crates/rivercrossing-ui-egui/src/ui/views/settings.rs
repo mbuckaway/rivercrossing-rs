@@ -12,13 +12,11 @@ use craft::ui::display::{Shade, Text};
 
 use super::dialogs::{decimal_value, field_caption, notice, pair, select_owned, select_value};
 use crate::ui::presenters::settings_form;
+use crate::ui::presenters::settings_form::{MAX_AVG_SPEED, MIN_AVG_SPEED};
 use crate::ui::state::AppState;
 
 #[cfg(test)]
 mod tests;
-
-/// The average speed's highest offered value.
-const MAX_AVG_SPEED: f64 = 200.0;
 
 /// The average-speed field's width: the mockup caps it at 220 points inside the console group.
 const AVG_SPEED_WIDTH: f32 = 220.0;
@@ -142,7 +140,7 @@ fn console_group(ui: &mut Ui, form: &mut settings_form::FormValues) {
         "Avg Lap Time (kmh)",
         &mut form.avg_speed_kmh,
         AVG_SPEED_WIDTH,
-        settings_form::MIN_AVG_SPEED..=MAX_AVG_SPEED,
+        MIN_AVG_SPEED..=MAX_AVG_SPEED,
     );
 }
 

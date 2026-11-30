@@ -254,157 +254,6 @@ fn tree_mentions(tree: &Value, text: &str) -> bool {
     })
 }
 
-/// Assert the disabled console controls answer a click and a type without failing.
-fn assert_console_click_and_type(client: &mut ControlClient) -> SmokeResult {
-    let clicked = client.call(
-        "ui.click",
-        json!({"selector": {"role": "Button", "label": "Record"}}),
-    )?;
-    assert_eq!(clicked, Value::Null);
-
-    // The entry is closed with no ride, so the typed text reaches nothing and nothing breaks.
-    let typed = client.call(
-        "ui.type",
-        json!({"selector": {"role": "TextInput", "label": "Plate"}, "text": "abc"}),
-    )?;
-    assert_eq!(typed, Value::Null);
-    let tree = client.call("ui.accessTree", json!({}))?;
-    assert!(
-        !tree_nodes(&tree).is_empty(),
-        "the console still renders after the input: {tree}"
-    );
-    Ok(())
-}
-
-/// Fill the remaining setup fields, confirm the form and wait for the ride to load.
-fn assert_setup_commits_and_loads(client: &mut ControlClient) -> SmokeResult {
-    for (field, value) in [
-        ("venue_input", "Smoke Venue"),
-        ("organizer_input", "Smoke Club"),
-        ("scorer_input", "Smoke Scorer"),
-    ] {
-        let reply = client.call("ui.set", json!({"field": field, "value": value}))?;
-        assert_eq!(reply, json!({"ok": true}));
-    }
-    let confirmed = client.call("ui.dialog.confirm", json!({}))?;
-    assert_eq!(
-        confirmed.get("event"),
-        Some(&json!("confirmed")),
-        "the setup form commits: {confirmed}"
-    );
-    for _ in 0..100 {
-        let tree = client.call("ui.accessTree", json!({}))?;
-        if tree_mentions(&tree, "smoke ride") {
-            return Ok(());
-        }
-    }
-    Err("the ride did not load within 100 access-tree polls".into())
-}
-
-/// Assert the ride-gated rider editor opens and `ui.dialog.cancel` closes it.
-fn assert_rider_editor_round_trip(client: &mut ControlClient) -> SmokeResult {
-    let opened = client.call("ui.command", json!({"name": "mi_rider_editor"}))?;
-    assert_eq!(opened, json!({"ok": true}));
-    let tree = client.call("ui.accessTree", json!({}))?;
-    assert!(
-        tree_mentions(&tree, "Search riders"),
-        "the rider editor is open: {tree}"
-    );
-    let cancelled = client.call("ui.dialog.cancel", json!({}))?;
-    assert_eq!(
-        cancelled.get("event"),
-        Some(&json!("cancelled")),
-        "the editor reports its cancel: {cancelled}"
-    );
-    let after = client.call("ui.accessTree", json!({}))?;
-    assert!(
-        !tree_mentions(&after, "Search riders"),
-        "the editor closed: {after}"
-    );
-    Ok(())
-}
-
-/// Assert the Preferences row opens the Settings dialog and `ui.dialog.cancel` closes it.
-fn assert_settings_round_trip(client: &mut ControlClient) -> SmokeResult {
-    let opened = client.call("ui.command", json!({"name": "wxID_PREFERENCES"}))?;
-    assert_eq!(opened, json!({"ok": true}));
-    let tree = client.call("ui.accessTree", json!({}))?;
-    assert!(
-        tree_mentions(&tree, "Verbose logging"),
-        "the settings dialog is open: {tree}"
-    );
-    assert!(
-        tree_mentions(&tree, "Appearance"),
-        "the settings form shows its appearance section: {tree}"
-    );
-    let cancelled = client.call("ui.dialog.cancel", json!({}))?;
-    assert_eq!(
-        cancelled.get("event"),
-        Some(&json!("cancelled")),
-        "the settings dialog reports its cancel: {cancelled}"
-    );
-    let after = client.call("ui.accessTree", json!({}))?;
-    assert!(
-        !tree_mentions(&after, "Verbose logging"),
-        "the settings dialog closed: {after}"
-    );
-    Ok(())
-}
-
-/// Assert `mi_standings` opens the results window and `ui.dialog.cancel` closes it.
-fn assert_results_round_trip(client: &mut ControlClient) -> SmokeResult {
-    let opened = client.call("ui.command", json!({"name": "mi_standings"}))?;
-    assert_eq!(opened, json!({"ok": true}));
-    let tree = client.call("ui.accessTree", json!({}))?;
-    assert!(
-        tree_mentions(&tree, "Standings"),
-        "the results window is open: {tree}"
-    );
-    assert!(
-        tree_mentions(&tree, "Place"),
-        "the results board shows its columns: {tree}"
-    );
-    let cancelled = client.call("ui.dialog.cancel", json!({}))?;
-    assert_eq!(
-        cancelled.get("event"),
-        Some(&json!("cancelled")),
-        "the results window reports its cancel: {cancelled}"
-    );
-    let after = client.call("ui.accessTree", json!({}))?;
-    assert!(
-        !tree_mentions(&after, "Place"),
-        "the results window closed: {after}"
-    );
-    Ok(())
-}
-
-/// Assert the Exit row raises the native confirmation, and `ui.dialog.cancel` dismisses it.
-fn assert_native_confirm_cancels(client: &mut ControlClient) -> SmokeResult {
-    let opened = client.call("ui.command", json!({"name": "wxID_EXIT"}))?;
-    assert_eq!(opened, json!({"ok": true}));
-    let tree = client.call("ui.accessTree", json!({}))?;
-    assert!(
-        tree_mentions(&tree, "Quit RiverCrossing?"),
-        "the quit confirmation is open: {tree}"
-    );
-    let cancelled = client.call("ui.dialog.cancel", json!({}))?;
-    assert_eq!(
-        cancelled.get("event"),
-        Some(&json!("cancelled")),
-        "the confirmation reports its cancel: {cancelled}"
-    );
-    // The access tree is the last rendered pass; the native modal clears on the next frame, so poll
-    // for it to disappear rather than reading one stale tree.
-    for _ in 0..100 {
-        let after = client.call("ui.accessTree", json!({}))?;
-        if !tree_mentions(&after, "Quit RiverCrossing?") {
-            return Ok(());
-        }
-    }
-    let after = client.call("ui.accessTree", json!({}))?;
-    Err(format!("the confirmation did not close: {after}").into())
-}
-
 /// Assert `mi_new_ride` answers ok and the settled tree shows the setup dialog.
 fn assert_command_opens_setup(client: &mut ControlClient) -> SmokeResult {
     let opened = client.call("ui.command", json!({"name": "mi_new_ride"}))?;
@@ -413,27 +262,6 @@ fn assert_command_opens_setup(client: &mut ControlClient) -> SmokeResult {
     assert!(
         tree_mentions(&tree, "Ride Setup"),
         "the setup dialog is open: {tree}"
-    );
-    Ok(())
-}
-
-/// Assert a selector click and a selector type reach the setup form's name field.
-fn assert_click_and_type(client: &mut ControlClient) -> SmokeResult {
-    let selector = json!({"role": "TextInput", "label": "Ride name"});
-    let clicked = client.call("ui.click", json!({"selector": selector}))?;
-    assert_eq!(clicked, Value::Null);
-
-    let typed = client.call(
-        "ui.type",
-        json!({"selector": selector, "text": "smoke ride"}),
-    )?;
-    assert_eq!(typed, Value::Null);
-    let tree = client.call("ui.accessTree", json!({}))?;
-    assert!(
-        tree_nodes(&tree)
-            .iter()
-            .any(|node| node.get("value") == Some(&json!("smoke ride"))),
-        "the settled tree shows the typed name: {tree}"
     );
     Ok(())
 }
@@ -469,18 +297,6 @@ fn assert_screenshot(client: &mut ControlClient, workspace: &Path) -> SmokeResul
     Ok(())
 }
 
-/// Assert the window survives a resize and still answers.
-fn assert_resize(client: &mut ControlClient) -> SmokeResult {
-    let resized = client.call("ui.resize", json!({"width": 900, "height": 700}))?;
-    assert_eq!(resized, Value::Null);
-    let after_resize = client.call("ui.accessTree", json!({}))?;
-    assert!(
-        !tree_nodes(&after_resize).is_empty(),
-        "the window survives a resize: {after_resize}"
-    );
-    Ok(())
-}
-
 /// Assert `app_quit` replies and the process exits successfully.
 fn assert_quit(client: &mut ControlClient, app: ControlProcess) -> SmokeResult {
     let bye = client.call("ui.command", json!({"name": "app_quit"}))?;
@@ -503,29 +319,11 @@ fn control_channel_smoke() -> SmokeResult {
     thread::sleep(SETTLE_DELAY);
     let mut client = ControlClient::connect(address, CONTROL_TOKEN)?;
 
-    // Act and assert: one live-channel step per helper.
+    // Act and assert: the authorized sequence only. Every other window (console, exit confirm,
+    // setup, rider editor, settings, results) and the resize seam have a Tier A semantic or golden
+    // test, so this smoke stays on the four authorized channel operations.
     step("access tree", assert_access_tree(&mut client))?;
-    step(
-        "console click and type",
-        assert_console_click_and_type(&mut client),
-    )?;
-    step(
-        "exit confirmation",
-        assert_native_confirm_cancels(&mut client),
-    )?;
     step("new ride command", assert_command_opens_setup(&mut client))?;
-    step("setup click and type", assert_click_and_type(&mut client))?;
-    step("setup commits", assert_setup_commits_and_loads(&mut client))?;
-    step(
-        "rider editor round trip",
-        assert_rider_editor_round_trip(&mut client),
-    )?;
-    step(
-        "settings round trip",
-        assert_settings_round_trip(&mut client),
-    )?;
-    step("results round trip", assert_results_round_trip(&mut client))?;
     step("screenshot", assert_screenshot(&mut client, &workspace))?;
-    step("resize", assert_resize(&mut client))?;
     step("app_quit", assert_quit(&mut client, app))
 }

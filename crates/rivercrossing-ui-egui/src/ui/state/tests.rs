@@ -2965,7 +2965,7 @@ fn test_set_library_rows_renders_and_clamps_the_selection() {
     // Assert
     assert_eq!(state.library.rows.len(), 2);
     assert_eq!(state.library.rows[0].name, "GORBA EPIC 2026");
-    assert_eq!(state.library.rows[0].status, "RUNNING");
+    assert_eq!(state.library.rows[0].status, RideStatus::Running);
     assert_eq!(state.library.rows[0].date, "2026-09-20");
     assert_eq!(state.library.selected, None);
 }
@@ -4341,8 +4341,8 @@ fn test_open_simulation_prefills_the_saved_settings() -> Result<(), String> {
         Some("simulation_dlg")
     );
     assert_eq!(state.dialogs.field("riders_spin"), Some("120"));
-    let (riders, teams, _solo, laps, _interval, _a, _b, _c) = state.simulation_counts();
-    assert_eq!((riders, teams, laps), (120, 20, 3));
+    let counts = state.simulation_counts();
+    assert_eq!((counts.riders, counts.teams, counts.laps), (120, 20, 3));
     Ok(())
 }
 

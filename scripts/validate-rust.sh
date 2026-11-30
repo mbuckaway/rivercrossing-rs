@@ -1,19 +1,19 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 #
 # rivercrossing-rs per-PR validation gate (CODINGSTANDARDS-RUST.md).
 # Run from the workspace root. No `set -e` — check every exit code explicitly
 # (CODINGSTANDARDS-SHELL.md).
 
-set -u
+set -uo pipefail
 
-NIGHTLY="nightly-2026-11-05"
-OUT="target/gate"
+readonly NIGHTLY="nightly-2026-11-05"
+readonly OUT="target/gate"
 
 step() { printf '\n== %s ==\n' "$1"; }
 fail() { printf 'GATE FAILED: %s (exit %s)\n' "$1" "$2" >&2; exit 1; }
 
-mkdir -p "$OUT"
+mkdir -p "$OUT" || fail "mkdir target/gate" "$?"
 
 step "fmt"
 cargo fmt --all -- --check || fail "fmt" "$?"
@@ -59,7 +59,7 @@ step "release check (debug-gated control path inert)"
 cargo check -p rivercrossing --release --locked || fail "release check" "$?"
 
 step "unit + coverage (line AND branch, 90/90)"
-cargo +"$NIGHTLY" llvm-cov clean --workspace
+cargo +"$NIGHTLY" llvm-cov clean --workspace || fail "llvm-cov clean" "$?"
 cargo +"$NIGHTLY" llvm-cov nextest --workspace --branch --no-report -P unit --locked || fail "llvm-cov nextest" "$?"
 # The egui view layer and thin entry points are excluded, per CODINGSTANDARDS-RUST.md:
 # the binaries' main, the shell app (which owns the untestable eframe entry point), the
@@ -67,7 +67,18 @@ cargo +"$NIGHTLY" llvm-cov nextest --workspace --branch --no-report -P unit --lo
 # glue (Tier B only; its pure helpers are unit-tested), and the WordPress network
 # adapter (its agent policy is unit-tested; only the socket call is unreachable offline).
 # Everything else must hold 90% line AND 90% branch.
-COVERAGE_IGNORE='src/main\.rs|xtask/src/main\.rs|crates/rivercrossing-ui-egui/src/ui/app\.rs|crates/rivercrossing-ui-egui/src/ui/views/|crates/rivercrossing-ui-egui/src/ui/ids\.rs|crates/rivercrossing-ui-egui/src/ui/automation/channel\.rs|crates/rivercrossing-wordpress/src/transport\.rs'
+COVERAGE_IGNORE_PATTERNS=(
+  'src/main\.rs'
+  'xtask/src/main\.rs'
+  'crates/rivercrossing-ui-egui/src/ui/app\.rs'
+  'crates/rivercrossing-ui-egui/src/ui/views/'
+  'crates/rivercrossing-ui-egui/src/ui/ids\.rs'
+  'crates/rivercrossing-ui-egui/src/ui/automation/channel\.rs'
+  'crates/rivercrossing-wordpress/src/transport\.rs'
+)
+readonly COVERAGE_IGNORE_PATTERNS
+COVERAGE_IGNORE="$(IFS='|'; printf '%s' "${COVERAGE_IGNORE_PATTERNS[*]}")"
+readonly COVERAGE_IGNORE
 cargo +"$NIGHTLY" llvm-cov report --fail-under-lines 90 \
   --ignore-filename-regex "$COVERAGE_IGNORE" \
   || fail "line coverage" "$?"

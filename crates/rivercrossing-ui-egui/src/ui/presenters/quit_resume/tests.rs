@@ -3,16 +3,12 @@
 //! Unit tests for the quit-confirm and resume-dialog decision cores.
 
 use pretty_assertions::assert_eq;
-use rivercrossing_ride::{RideStatus, Timestamp};
+use rivercrossing_ride::Timestamp;
 use rivercrossing_store::{PreviousSession, SessionState};
 use rstest::rstest;
 use time::{Date, Month, OffsetDateTime, Time};
 
-use super::{
-    EXIT_CONFIRM_CANCEL_LABEL, EXIT_CONFIRM_MESSAGE, EXIT_CONFIRM_OK_LABEL, EXIT_CONFIRM_TITLE,
-    LaunchChoice, QuitChoice, QuitDialog, QuitOutcome, continue_message, dialog_for_status,
-    launch_choice, outcome_for, replay_message, running_exit_message,
-};
+use super::{LaunchChoice, continue_message, launch_choice, running_exit_message};
 
 // ------------------------------------------------------------- fixtures
 
@@ -31,70 +27,6 @@ fn session(state: SessionState, ride_id: Option<i64>) -> Result<PreviousSession,
         ride_id,
         ended_at: Some(instant(12, 41)?),
     })
-}
-
-// ---------------------------------------------------- dialog_for_status
-
-#[test]
-fn test_quit_dialog_for_status_given_running_returns_the_running_dialog() {
-    // Arrange, Act
-    let dialog = dialog_for_status(RideStatus::Running, false);
-
-    // Assert
-    assert_eq!(dialog, QuitDialog::Running);
-}
-
-#[test]
-fn test_quit_dialog_for_status_given_a_stopped_running_ride_keeps_the_running_dialog() {
-    // Arrange: a stopped ride is still RUNNING, and quitting does not stop it.
-    // Act
-    let dialog = dialog_for_status(RideStatus::Running, true);
-
-    // Assert
-    assert_eq!(dialog, QuitDialog::Running);
-}
-
-#[rstest]
-#[case(RideStatus::Draft)]
-#[case(RideStatus::Finished)]
-#[case(RideStatus::Reopened)]
-fn test_quit_dialog_for_status_given_any_other_status_returns_the_normal_dialog(
-    #[case] status: RideStatus,
-) {
-    // Arrange, Act
-    let dialog = dialog_for_status(status, false);
-
-    // Assert
-    assert_eq!(dialog, QuitDialog::Normal);
-}
-
-// ------------------------------------------------------------ outcome
-
-#[test]
-fn test_quit_outcome_for_given_quit_returns_quit() {
-    // Arrange, Act
-    let outcome = outcome_for(QuitChoice::Quit);
-
-    // Assert
-    assert_eq!(outcome, QuitOutcome::Quit);
-}
-
-#[test]
-fn test_quit_outcome_for_given_finish_first_returns_finish_first() {
-    // Arrange, Act
-    let outcome = outcome_for(QuitChoice::FinishFirst);
-
-    // Assert
-    assert_eq!(outcome, QuitOutcome::FinishFirst);
-}
-
-#[test]
-fn test_quit_outcome_for_given_cancel_returns_cancel() {
-    // Arrange, Act
-    let outcome = outcome_for(QuitChoice::Cancel);
-
-    // Assert
-    assert_eq!(outcome, QuitOutcome::Cancel);
 }
 
 // ------------------------------------------------------------- messages
@@ -122,24 +54,6 @@ fn test_quit_running_exit_message_given_two_rides_differs_per_ride() {
     assert_ne!(first, second);
     assert_eq!(second.starts_with("Club poker night"), true);
     assert_eq!(second.contains("GORBA EPIC 2026"), false);
-}
-
-#[test]
-fn test_quit_normal_confirm_copy_is_frozen() {
-    // Arrange, Act
-    let title = EXIT_CONFIRM_TITLE;
-    let message = EXIT_CONFIRM_MESSAGE;
-    let ok = EXIT_CONFIRM_OK_LABEL;
-    let cancel = EXIT_CONFIRM_CANCEL_LABEL;
-
-    // Assert
-    assert_eq!(title, "Quit RiverCrossing?");
-    assert_eq!(
-        message,
-        "Are you sure you want to quit? No ride is running."
-    );
-    assert_eq!(ok, "Quit");
-    assert_eq!(cancel, "Cancel");
 }
 
 // ---------------------------------------------------- continue_message
@@ -264,32 +178,4 @@ fn test_quit_launch_choice_given_a_session_and_rides_returns_the_prompt(
     // Assert
     assert_eq!(choice, expected);
     Ok(())
-}
-
-// -------------------------------------------------------- replay_message
-
-#[test]
-fn test_quit_replay_message_names_the_ride_and_the_replay_error() {
-    // Arrange, Act
-    let message = replay_message("GORBA EPIC 2026", "no crossing with entry_id abc seq 3");
-
-    // Assert
-    assert_eq!(
-        message,
-        "cannot open ride GORBA EPIC 2026: no crossing with entry_id abc seq 3"
-    );
-}
-
-#[test]
-fn test_quit_replay_message_given_two_rides_differs_per_ride() {
-    // Arrange, Act
-    let first = replay_message("GORBA EPIC 2026", "a drifted roster");
-    let second = replay_message("Club poker night", "a drifted roster");
-
-    // Assert
-    assert_ne!(first, second);
-    assert_eq!(
-        second.starts_with("cannot open ride Club poker night: "),
-        true
-    );
 }

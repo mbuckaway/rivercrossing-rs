@@ -38,8 +38,8 @@ import hashlib
 import hmac
 import re
 import sys
+from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Iterable
 
 ALPHABET = "bcdfghjklmnpqrstvwxz"
 
@@ -83,6 +83,24 @@ QUOTE_TRANSLATION = str.maketrans("", "", "'\"\u2018\u2019\u201c\u201d")
 WHITESPACE_TOKEN = re.compile(r"\S+")
 
 
+def _alpha_positions(value: str) -> list[int]:
+    """Return the indices of *value*'s alphabetic characters."""
+    return [index for index, char in enumerate(value) if char.isalpha()]
+
+
+def _replace_letters(
+    value: str, letters: str, positions: list[int], *, preserve_case: bool
+) -> str:
+    """Write each letter into *value* at *positions*, preserving case."""
+    out = list(value)
+    for position, replacement in zip(positions, letters):
+        if preserve_case:
+            is_upper = value[position].isupper()
+            replacement = replacement.upper() if is_upper else replacement.lower()
+        out[position] = replacement
+    return "".join(out)
+
+
 class Scrubber:
     """A deterministic, salt-keyed synthetic value generator."""
 
@@ -98,12 +116,14 @@ class Scrubber:
         out: list[str] = []
         counter = 0
         while len(out) < count:
-            digest = hmac.new(self._salt, payload + b"|" + str(counter).encode(), hashlib.sha256).digest()
+            digest = hmac.new(
+                self._salt, payload + b"|" + str(counter).encode(), hashlib.sha256
+            ).digest()
             out.extend(ALPHABET[byte % len(ALPHABET)] for byte in digest)
             counter += 1
         return "".join(out[:count])
 
-    def _unique(self, column: str, value: str, build) -> str:
+    def _unique(self, column: str, value: str, build: Callable[[int], str]) -> str:
         key = (column, value)
         if key in self._cache:
             return self._cache[key]
@@ -118,19 +138,11 @@ class Scrubber:
 
     def name(self, column: str, value: str) -> str:
         """Replace each letter positionally, preserving length, case and punctuation."""
+        positions = _alpha_positions(value)
 
         def build(attempt: int) -> str:
-            letters = self._letters((column, value), sum(char.isalpha() for char in value), attempt)
-            out: list[str] = []
-            index = 0
-            for char in value:
-                if char.isalpha():
-                    synthetic = letters[index]
-                    index += 1
-                    out.append(synthetic.upper() if char.isupper() else synthetic.lower())
-                else:
-                    out.append(char)
-            return "".join(out)
+            letters = self._letters((column, value), len(positions), attempt)
+            return _replace_letters(value, letters, positions, preserve_case=True)
 
         return self._unique(column, value, build)
 
@@ -160,12 +172,14 @@ class Scrubber:
     def medical(self, value: str) -> str:
         if not value.strip():
             return value
-        return self._unique(
-            "medical",
-            value,
-            lambda attempt: MEDICAL_POOL[attempt % len(MEDICAL_POOL)]
-            + ("" if attempt < len(MEDICAL_POOL) else f" (variant {attempt // len(MEDICAL_POOL)})"),
-        )
+
+        def build(attempt: int) -> str:
+            base = MEDICAL_POOL[attempt % len(MEDICAL_POOL)]
+            if attempt < len(MEDICAL_POOL):
+                return base
+            return f"{base} (variant {attempt // len(MEDICAL_POOL)})"
+
+        return self._unique("medical", value, build)
 
     def meal(self, value: str, observed: list[str]) -> str:
         if not value.strip():
@@ -176,20 +190,11 @@ class Scrubber:
             return value
         return unique[(unique.index(value) + 1) % len(unique)]
 
-    def shirt(self, value: str, observed: list[str]) -> str:
-        return self.meal(value, observed)
-
     def synthetic_team_key(self, key: str, attempt: int = 0) -> str:
-        letters = self._letters(("team-key", key), sum(char.isalpha() for char in key), attempt)
-        out: list[str] = []
-        index = 0
-        for char in key:
-            if char.isalpha():
-                out.append(letters[index])
-                index += 1
-            else:
-                out.append(char)
-        return "".join(out)
+        """Replace each letter positionally, leaving punctuation and digits in place."""
+        positions = _alpha_positions(key)
+        letters = self._letters(("team-key", key), len(positions), attempt)
+        return _replace_letters(key, letters, positions, preserve_case=False)
 
 
 def kept_positions(name: str) -> list[int]:
@@ -217,18 +222,12 @@ def rebuild_team(name: str, synthetic_key: str) -> str:
         raise ValueError(
             f"team {name!r} keeps {len(positions)} characters but its key is {synthetic_key!r}"
         )
-    replacements = dict(zip(positions, synthetic_key))
-    out: list[str] = []
-    for index, char in enumerate(name):
-        replacement = replacements.get(index)
-        if replacement is None:
-            out.append(char)
-        else:
-            out.append(replacement.upper() if char.isupper() else replacement.lower())
-    return "".join(out)
+    return _replace_letters(name, synthetic_key, positions, preserve_case=True)
 
 
-def scrub_team_names(rows: list[list[str]], scrubber: Scrubber, team_name_key) -> list[list[str]]:
+def scrub_team_names(
+    rows: list[list[str]], scrubber: Scrubber, team_name_key: Callable[[str], str]
+) -> list[list[str]]:
     groups: dict[str, list[str]] = {}
     for row in rows:
         name = row[COL_TEAM]
@@ -336,7 +335,7 @@ def main(argv: list[str]) -> int:
         row[COL_EMERGENCY_PHONE] = scrubber.phone(row[COL_EMERGENCY_PHONE])
         row[COL_MEDICAL] = scrubber.medical(row[COL_MEDICAL])
         row[COL_MEAL] = scrubber.meal(row[COL_MEAL], meals)
-        row[COL_SHIRT] = scrubber.shirt(row[COL_SHIRT], shirts)
+        row[COL_SHIRT] = scrubber.meal(row[COL_SHIRT], shirts)
 
     scrub_team_names(data, scrubber, team_name_key)
 

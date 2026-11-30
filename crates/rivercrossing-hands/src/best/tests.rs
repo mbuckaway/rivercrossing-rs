@@ -28,21 +28,6 @@ fn key(hand: &EvaluatedHand) -> (HandClass, Vec<u8>) {
     (hand.cls(), hand.tiebreak().to_vec())
 }
 
-fn assert_pool_never_weakens(pool: &[Card]) {
-    for size in 1..pool.len() {
-        let smaller_window = pool.get(..size);
-        let larger_window = pool.get(..size.saturating_add(1));
-        if let (Some(smaller_cards), Some(larger_cards)) = (smaller_window, larger_window) {
-            let smaller = best_hand(smaller_cards);
-            let larger = best_hand(larger_cards);
-            assert!(
-                key(&smaller) <= key(&larger),
-                "the pool of {size} cards weakened when card {size} arrived"
-            );
-        }
-    }
-}
-
 #[test]
 fn test_best_hand_empty_pool_is_a_high_card_with_a_zero_count_tiebreak() {
     // Act
@@ -152,16 +137,26 @@ fn test_best_hand_uncapped_pool_is_linear_not_exponential() {
     assert_eq!(key(&replay), key(&hand));
 }
 
-#[test]
-fn test_best_hand_add_a_card_never_weakens_the_hand() {
+#[rstest]
+fn test_best_hand_adding_a_card_never_weakens_the_hand(
+    #[values(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19)] size: usize,
+) {
     // Arrange
     let pool = high_card_draw(20_260_807, 20);
+    let smaller = pool.get(..size).expect("the pool holds the prefix");
+    let larger = pool
+        .get(..size.saturating_add(1))
+        .expect("the pool holds the prefix");
 
     // Act
-    assert_pool_never_weakens(&pool);
+    let smaller_key = key(&best_hand(smaller));
+    let larger_key = key(&best_hand(larger));
 
     // Assert
-    assert_eq!(pool.len(), 20);
+    assert!(
+        smaller_key <= larger_key,
+        "the pool of {size} cards weakened when card {size} arrived"
+    );
 }
 
 #[rstest]

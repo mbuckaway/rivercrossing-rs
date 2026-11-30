@@ -10,7 +10,10 @@ use pretty_assertions::assert_eq;
 use rivercrossing_cards::Card;
 use rivercrossing_hands::{EvaluatedHand, HandClass, best_hand};
 
-use super::{RANK_WORD, full_house_label, hand_name, highest_count_rank, word};
+use super::{
+    RANK_WORD, full_house_label, hand_name, highest_count_rank, kicker_label, straight_label,
+    two_pair_label, word,
+};
 use crate::error::StandingsError;
 
 /// Evaluate the best hand of the space-separated card *codes*.
@@ -254,4 +257,74 @@ fn test_hand_name_rank_word_lookup_has_no_word_past_ace() {
 
     // Assert
     assert_eq!(looked_up, "");
+}
+
+#[test]
+fn test_hand_name_two_pair_label_without_two_pairs_returns_malformed_hand() {
+    // Act
+    let outcome = two_pair_label(&[10, 10, 3, 2, 1]);
+
+    // Assert
+    assert_eq!(
+        outcome,
+        Err(StandingsError::MalformedHand {
+            class: HandClass::TwoPair,
+        })
+    );
+}
+
+#[test]
+fn test_hand_name_straight_label_without_a_rank_returns_malformed_hand() {
+    // Act
+    let outcome = straight_label(HandClass::Straight, &[]);
+
+    // Assert
+    assert_eq!(
+        outcome,
+        Err(StandingsError::MalformedHand {
+            class: HandClass::Straight,
+        })
+    );
+}
+
+#[test]
+fn test_hand_name_straight_flush_label_without_a_rank_returns_malformed_hand() {
+    // Act
+    let outcome = straight_label(HandClass::StraightFlush, &[]);
+
+    // Assert
+    assert_eq!(
+        outcome,
+        Err(StandingsError::MalformedHand {
+            class: HandClass::StraightFlush,
+        })
+    );
+}
+
+#[test]
+fn test_hand_name_high_card_label_without_a_rank_returns_malformed_hand() {
+    // Act
+    let outcome = kicker_label(HandClass::HighCard, "", &[]);
+
+    // Assert
+    assert_eq!(
+        outcome,
+        Err(StandingsError::MalformedHand {
+            class: HandClass::HighCard,
+        })
+    );
+}
+
+#[test]
+fn test_hand_name_flush_label_without_a_rank_returns_malformed_hand() {
+    // Act
+    let outcome = kicker_label(HandClass::Flush, " high", &[]);
+
+    // Assert
+    assert_eq!(
+        outcome,
+        Err(StandingsError::MalformedHand {
+            class: HandClass::Flush,
+        })
+    );
 }

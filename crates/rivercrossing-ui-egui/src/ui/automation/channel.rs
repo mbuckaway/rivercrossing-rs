@@ -23,6 +23,9 @@ use super::selector::{Candidate, Selector, resolve};
 use crate::ui::ids;
 use crate::ui::state::AppState;
 
+#[cfg(test)]
+mod tests;
+
 /// The largest viewport side `ui.resize` accepts, in points.
 const MAX_VIEWPORT_SIDE: f32 = 16_384.0;
 

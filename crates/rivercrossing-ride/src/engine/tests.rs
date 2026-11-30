@@ -174,7 +174,6 @@ fn solo_and_team() -> Vec<EntrySnapshot> {
 struct DnfWrite {
     id: EntryId,
     plate: String,
-    rider: bool,
     reason: String,
 }
 
@@ -350,15 +349,14 @@ impl RosterView for FakeRoster {
         self.state.borrow_mut().data.push(id.clone());
     }
 
-    fn set_entry_dnf(&mut self, id: &EntryId, plate: &str, rider: bool, reason: &str) {
+    fn set_entry_dnf(&mut self, id: &EntryId, plate: &str, reason: &str) {
         let mut state = self.state.borrow_mut();
         state.dnf.push(DnfWrite {
             id: id.clone(),
             plate: plate.to_owned(),
-            rider,
             reason: reason.to_owned(),
         });
-        if !rider && let Some(entry) = state.entries.iter_mut().find(|entry| &entry.id == id) {
+        if let Some(entry) = state.entries.iter_mut().find(|entry| &entry.id == id) {
             entry.is_dnf = true;
         }
     }
@@ -1597,6 +1595,30 @@ fn test_record_crossing_without_a_start_instant_is_refused() {
 }
 
 #[test]
+fn test_crossing_result_refusal_given_a_refusal_returns_the_reason() {
+    // Arrange
+    let mut fixture = stopped_fixture();
+
+    // Act
+    let result = fixture.engine.record_crossing("12", None);
+
+    // Assert
+    assert_eq!(result.refusal(), Some("ride is stopped"));
+}
+
+#[test]
+fn test_crossing_result_refusal_given_a_success_returns_none() {
+    // Arrange
+    let mut fixture = running_fixture();
+
+    // Act
+    let result = fixture.engine.record_crossing("12", Some(at(10, 2, 0)));
+
+    // Assert
+    assert_eq!(result.refusal(), None);
+}
+
+#[test]
 fn test_record_crossing_credits_lap_one_from_the_actual_start() {
     // Arrange
     let config = config_with(RideConfigParams {
@@ -2747,6 +2769,7 @@ fn test_undo_last_removes_the_lap_and_restitutes_the_card() {
                 "seq": 2,
                 "crossed_at": "2026-09-20T10:32:00",
                 "card": second_card.code(),
+                "retired": false,
                 "reason": "Undo last crossing",
             }),
         }
@@ -2854,6 +2877,7 @@ fn test_undo_last_with_a_closed_shoe_retires_the_card_without_error() {
 
     // Assert
     assert_eq!(event.payload.get("card"), Some(&json!(card.code())));
+    assert_eq!(event.payload.get("retired"), Some(&json!(true)));
     assert_eq!(fixture.engine.crossings(), Vec::new());
     assert_eq!(fixture.engine.shoe.dealt(), 1);
 }
@@ -2883,6 +2907,7 @@ fn test_undo_last_after_a_later_deal_retires_the_card() {
 
     // Assert
     assert_eq!(event.payload.get("card"), Some(&json!(card.code())));
+    assert_eq!(event.payload.get("retired"), Some(&json!(true)));
     assert_eq!(fixture.engine.crossings(), Vec::new());
     assert_eq!(fixture.engine.shoe.dealt(), 2);
 }
@@ -5768,7 +5793,6 @@ fn test_mark_dnf_of_a_solo_entry_calls_set_entry_dnf_with_the_reason() {
         vec![DnfWrite {
             id: EntryId("key-12".to_owned()),
             plate: "12".to_owned(),
-            rider: false,
             reason: "mechanical failure".to_owned(),
         }]
     );
@@ -7482,6 +7506,7 @@ fn test_apply_stop_event_replays_the_payload_instant_and_reason() {
     // Assert
     assert_eq!(result, Ok(()));
     assert_eq!(fixture.engine.stopped(), true);
+    assert_eq!(fixture.engine.stopped_at(), Some(at(10, 7, 30)));
     assert_eq!(fixture.engine.events().last(), Some(&event));
 }
 

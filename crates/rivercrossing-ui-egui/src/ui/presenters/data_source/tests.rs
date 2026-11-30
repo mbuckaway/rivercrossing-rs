@@ -14,7 +14,8 @@ use rstest::rstest;
 
 use super::{
     FeedRow, StopLight, card_text, clock_fraction, clock_seconds, counters, current_lap, feed_rows,
-    filter_rows, format_duration, is_miss, review_rows, status_text, stop_light_mode, time_text,
+    filter_rows, format_duration, is_miss, lap_time_at, review_rows, status_text, stop_light_mode,
+    time_text, total_time_at,
 };
 
 /// The ride name every fixture uses.
@@ -774,6 +775,16 @@ fn test_clock_seconds_is_zero_when_stopped_without_a_frozen_reading() -> Result<
     Ok(())
 }
 
+/// Return a finished fixture engine, reopened when *reopen* is set.
+fn finished_engine(reopen: bool) -> Result<RideEngine<Roster, SystemClock>, String> {
+    let mut engine = running_engine(&fixture_config(1200, true)?, &solo_roster()?)?;
+    engine.finish(&[]).map_err(|error| error.to_string())?;
+    if reopen {
+        engine.reopen().map_err(|error| error.to_string())?;
+    }
+    Ok(engine)
+}
+
 #[rstest]
 #[case(true)]
 #[case(false)]
@@ -781,11 +792,7 @@ fn test_clock_seconds_reads_the_closed_elapsed_for_a_closed_ride(
     #[case] reopen: bool,
 ) -> Result<(), String> {
     // Arrange
-    let mut engine = running_engine(&fixture_config(1200, true)?, &solo_roster()?)?;
-    engine.finish(&[]).map_err(|error| error.to_string())?;
-    if reopen {
-        engine.reopen().map_err(|error| error.to_string())?;
-    }
+    let engine = finished_engine(reopen)?;
 
     // Act
     let seconds = clock_seconds(&engine, Some(99.0));
@@ -823,6 +830,44 @@ fn test_feed_rows_carry_the_running_total() -> Result<(), String> {
         "the second lap's total is the sum: {newest:?}"
     );
     Ok(())
+}
+
+#[rstest]
+#[case(1, Some(50.0))]
+#[case(2, Some(75.0))]
+#[case(0, Some(50.0))]
+#[case(9, Some(0.0))]
+fn test_lap_time_at_given_a_seq_reads_the_recorded_lap(
+    #[case] seq: u32,
+    #[case] expected: Option<f64>,
+) {
+    // Arrange: two recorded laps.
+    let times = [50.0, 75.0];
+
+    // Act
+    let lap = lap_time_at(&times, seq);
+
+    // Assert
+    assert_eq!(Some(lap), expected);
+}
+
+#[rstest]
+#[case(0, Some(0.0))]
+#[case(1, Some(50.0))]
+#[case(2, Some(125.0))]
+#[case(9, Some(125.0))]
+fn test_total_time_at_given_a_seq_sums_through_the_lap(
+    #[case] seq: u32,
+    #[case] expected: Option<f64>,
+) {
+    // Arrange: two recorded laps.
+    let times = [50.0, 75.0];
+
+    // Act
+    let total = total_time_at(&times, seq);
+
+    // Assert
+    assert_eq!(Some(total), expected);
 }
 
 #[test]
