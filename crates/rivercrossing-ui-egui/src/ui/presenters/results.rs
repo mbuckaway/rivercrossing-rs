@@ -17,14 +17,6 @@
 //! The engine's snapshot already carries every row's name, kind, sex and hand,
 //! so the standings model takes no roster parameter.
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the results window and the export composition read every field of this model"
-    )
-)]
-
 use rivercrossing_ride::{
     Event, EventAction, RideEngine, RideStatus, SnapshotKind, SystemClock, TieBreak,
 };
@@ -94,8 +86,6 @@ pub(crate) struct StandingsModel {
     pub(crate) solo: Vec<StandingsRowModel>,
     /// Whether a correction landed after the last export.
     pub(crate) stale: bool,
-    /// Whether the ride was finished over a failed evaluator self-test.
-    pub(crate) self_test_unverified: bool,
 }
 
 /// The export watermark that an open results window holds.
@@ -146,7 +136,6 @@ pub(crate) fn standings_model(
         teams: teams.iter().map(row_model).collect(),
         solo: solo.iter().map(row_model).collect(),
         stale: has_correction_since(engine.events(), export_watermark),
-        self_test_unverified: engine.self_test_unverified(),
     })
 }
 

@@ -4341,8 +4341,8 @@ fn test_open_simulation_prefills_the_saved_settings() -> Result<(), String> {
         Some("simulation_dlg")
     );
     assert_eq!(state.dialogs.field("riders_spin"), Some("120"));
-    let (riders, teams, _solo, laps, _interval, _a, _b, _c) = state.simulation_counts();
-    assert_eq!((riders, teams, laps), (120, 20, 3));
+    let counts = state.simulation_counts();
+    assert_eq!((counts.riders, counts.teams, counts.laps), (120, 20, 3));
     Ok(())
 }
 

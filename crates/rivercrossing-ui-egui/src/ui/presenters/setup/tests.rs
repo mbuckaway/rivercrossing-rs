@@ -589,14 +589,20 @@ fn test_params_take_the_tie_break_order_the_list_names(
     #[case] expected: [&str; 3],
 ) {
     // Arrange
-    let mut fields = complete_fields();
-    if let Some(stored) = stored {
-        fields.insert("tiebreak_list".to_owned(), stored.to_owned());
-    }
+    let fields = fields_with_tiebreak(stored);
 
     // Act
     let params = params_from_fields(&fields).expect("the complete form passes");
 
     // Assert
     assert_eq!(params.tiebreak_order.map(|item| item.as_str()), expected);
+}
+
+/// Return a complete field map, with the tie-break list set when *stored* names one.
+fn fields_with_tiebreak(stored: Option<&str>) -> std::collections::BTreeMap<String, String> {
+    let mut fields = complete_fields();
+    if let Some(stored) = stored {
+        fields.insert("tiebreak_list".to_owned(), stored.to_owned());
+    }
+    fields
 }

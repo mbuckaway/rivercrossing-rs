@@ -18,7 +18,7 @@ use rivercrossing_roster::roster::Roster;
 use rivercrossing_roster::types::Entry;
 use time::{Date, Time};
 
-use super::data_source::{format_duration, whole_seconds};
+use super::data_source::{format_duration, lap_time_at, total_time_at, whole_seconds};
 use super::setup::parse_date;
 
 #[cfg(test)]
@@ -430,6 +430,9 @@ fn plate_text(crossing: &Crossing, entry: Option<&Entry>) -> String {
 }
 
 /// Return the crossing's derived lap time and running total, in seconds.
+///
+/// The detail dialog shows zeros for a lap outside the entry's recording, unlike the feed, which
+/// keeps what is known.
 fn lap_and_total(engine: &RideEngine<Roster, SystemClock>, crossing: &Crossing) -> (f64, f64) {
     let times = engine.lap_times(&crossing.entry_id);
     let Ok(seq) = usize::try_from(crossing.seq) else {
@@ -438,8 +441,10 @@ fn lap_and_total(engine: &RideEngine<Roster, SystemClock>, crossing: &Crossing) 
     if seq == 0 || seq > times.len() {
         return (0.0, 0.0);
     }
-    let lap = times.get(seq - 1).copied().unwrap_or(0.0);
-    (lap, times.iter().take(seq).sum())
+    (
+        lap_time_at(&times, crossing.seq),
+        total_time_at(&times, crossing.seq),
+    )
 }
 
 /// Return a lap time as `M:SS`, or `H:MM:SS` at an hour or more.

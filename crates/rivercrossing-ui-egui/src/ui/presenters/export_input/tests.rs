@@ -27,8 +27,9 @@ use serde_json::json;
 use time::{Date, Month, OffsetDateTime, Time};
 
 use super::{
-    PdfOptions, build, export_standings_csv, packaged_card_assets_dir, render_html, render_poster,
-    render_wordpress_full, render_wordpress_podium, write_html, write_pdf, write_poster_pdf,
+    PdfOptions, build, card_assets_dir_from, export_standings_csv, packaged_card_assets_dir,
+    render_html, render_poster, render_wordpress_full, render_wordpress_podium, write_html,
+    write_pdf, write_poster_pdf,
 };
 
 /// The ride name every fixture uses.
@@ -606,6 +607,56 @@ fn test_packaged_card_assets_dir_returns_none_without_any_layout() -> Result<(),
     // Assert
     assert_eq!(found, None);
     Ok(())
+}
+
+#[test]
+fn test_card_assets_dir_prefers_a_packaged_layout_over_the_source_tree() -> Result<(), String> {
+    // Arrange: the portable layout — `cards/` next to the binary.
+    let root = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let cards = root.path().join("cards");
+    std::fs::create_dir(&cards).map_err(|error| error.to_string())?;
+
+    // Act
+    let found = card_assets_dir_from(Some(root.path()));
+
+    // Assert
+    assert_eq!(found, Ok(cards));
+    Ok(())
+}
+
+#[test]
+fn test_card_assets_dir_given_no_packaged_layout_uses_the_debug_source_tree() -> Result<(), String>
+{
+    // Arrange: a binary directory with none of the three install layouts.
+    let root = tempfile::tempdir().map_err(|error| error.to_string())?;
+
+    // Act
+    let found = card_assets_dir_from(Some(root.path()));
+
+    // Assert: the debug build keeps the source-tree fallback that `cargo test` needs.
+    assert_eq!(
+        found,
+        Ok(std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../design/assets/cards"
+        )))
+    );
+    Ok(())
+}
+
+#[test]
+fn test_card_assets_dir_given_no_binary_directory_uses_the_debug_source_tree() {
+    // Act
+    let found = card_assets_dir_from(None);
+
+    // Assert
+    assert_eq!(
+        found,
+        Ok(std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../design/assets/cards"
+        )))
+    );
 }
 
 #[test]

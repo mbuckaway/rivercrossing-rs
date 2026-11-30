@@ -111,7 +111,6 @@ fn test_results_given_a_stale_export_puts_the_notice_above_the_tabs() {
         teams: vec![row(1, "River Rats", SnapshotKind::Team)],
         solo: Vec::new(),
         stale: true,
-        self_test_unverified: false,
     };
     let state = results_state(model, ResultsTab::Teams);
 
@@ -137,7 +136,6 @@ fn test_results_given_the_solo_tab_renders_the_solo_table() {
         teams: vec![row(1, "River Rats", SnapshotKind::Team)],
         solo: vec![row(1, "Solo Star", SnapshotKind::Solo)],
         stale: false,
-        self_test_unverified: false,
     };
     let state = results_state(model, ResultsTab::Solo);
 
@@ -156,7 +154,6 @@ fn test_results_given_the_solo_tab_uses_its_own_columns() {
         teams: vec![row(1, "River Rats", SnapshotKind::Team)],
         solo: vec![row(1, "Solo Star", SnapshotKind::Solo)],
         stale: false,
-        self_test_unverified: false,
     };
     let state = results_state(model, ResultsTab::Solo);
 
@@ -180,7 +177,6 @@ fn test_results_given_the_teams_tab_lists_the_best5_after_the_hand() {
         teams: vec![row(1, "River Rats", SnapshotKind::Team)],
         solo: Vec::new(),
         stale: false,
-        self_test_unverified: false,
     };
     let state = results_state(model, ResultsTab::Teams);
 
@@ -204,7 +200,6 @@ fn test_results_given_the_teams_tab_does_not_elide_a_header() {
         teams: vec![row(1, "River Rats", SnapshotKind::Team)],
         solo: Vec::new(),
         stale: false,
-        self_test_unverified: false,
     };
     let state = results_state(model, ResultsTab::Teams);
     let headers = [
@@ -231,7 +226,6 @@ fn test_results_given_a_hand_shows_its_best5_cards() {
         teams: vec![row(1, "River Rats", SnapshotKind::Team)],
         solo: Vec::new(),
         stale: false,
-        self_test_unverified: false,
     };
     let state = results_state(model, ResultsTab::Teams);
 
@@ -251,7 +245,6 @@ fn test_results_given_an_open_ride_draws_no_headline_line() {
         teams: vec![row(1, "River Rats", SnapshotKind::Team)],
         solo: Vec::new(),
         stale: false,
-        self_test_unverified: false,
     };
     let state = results_state(model, ResultsTab::Teams);
 

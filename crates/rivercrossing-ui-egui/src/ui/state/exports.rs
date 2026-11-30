@@ -149,16 +149,40 @@ pub(crate) struct SimStart {
     pub(crate) pre_events: usize,
 }
 
-/// Return *n* as the numeric label a count choice renders.
-#[must_use]
-pub(crate) fn count_label(n: i64) -> String {
-    n.to_string()
+/// The simulator form's five numeric fields and three count choices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SimulationCounts {
+    /// The requested rider total.
+    pub(crate) riders: i64,
+    /// The number of teams.
+    pub(crate) teams: i64,
+    /// The solo riders inside the total.
+    pub(crate) solo: i64,
+    /// The run's laps.
+    pub(crate) laps: i64,
+    /// The wave interval, in minutes.
+    pub(crate) interval: i64,
+    /// The riders who take a short lap.
+    pub(crate) short_laps: i64,
+    /// The riders who finish a lap down.
+    pub(crate) lapped: i64,
+    /// The team riders who stop.
+    pub(crate) team_stop: i64,
 }
 
 /// Return the count a label spells, or zero when it is not a whole number.
 #[must_use]
 pub(crate) fn count_value(label: &str) -> i64 {
     label.trim().parse().unwrap_or(0)
+}
+
+/// Return *value* as an `i32` setting, or zero when it is out of range.
+///
+/// The simulator's spins are bounded on screen, so a parsed field that exceeds `i32` can only
+/// come from a hand-written field value; the stored setting keeps its own bounds.
+#[must_use]
+fn to_i32(value: i64) -> i32 {
+    i32::try_from(value).unwrap_or(0)
 }
 
 /// Return the label that a choice value renders, defaulting to *fallback*.
@@ -196,7 +220,6 @@ impl AppState {
                 teams: Vec::new(),
                 solo: Vec::new(),
                 stale: false,
-                self_test_unverified: false,
             }),
         };
         match built {
@@ -427,7 +450,7 @@ impl AppState {
             let _ = self.dialogs.set_field(field, value);
         }
         for (field, value) in labels {
-            let _ = self.dialogs.set_field(field, count_label(i64::from(value)));
+            let _ = self.dialogs.set_field(field, i64::from(value).to_string());
         }
     }
 
@@ -476,22 +499,22 @@ impl AppState {
 
     /// Return the simulator's five numeric fields and three count choices.
     #[must_use]
-    pub(crate) fn simulation_counts(&self) -> (i64, i64, i64, i64, i64, i64, i64, i64) {
+    pub(crate) fn simulation_counts(&self) -> SimulationCounts {
         let spin = |id: &str| {
             self.dialogs
                 .field(id)
                 .map_or(0, |value| value.trim().parse().unwrap_or(0))
         };
-        (
-            spin("riders_spin"),
-            spin("teams_spin"),
-            spin("solo_spin"),
-            spin("laps_spin"),
-            spin("interval_spin"),
-            count_value(self.dialogs.field("short_lap_choice").unwrap_or("0")),
-            count_value(self.dialogs.field("lapped_choice").unwrap_or("0")),
-            count_value(self.dialogs.field("team_stop_choice").unwrap_or("0")),
-        )
+        SimulationCounts {
+            riders: spin("riders_spin"),
+            teams: spin("teams_spin"),
+            solo: spin("solo_spin"),
+            laps: spin("laps_spin"),
+            interval: spin("interval_spin"),
+            short_laps: count_value(self.dialogs.field("short_lap_choice").unwrap_or("0")),
+            lapped: count_value(self.dialogs.field("lapped_choice").unwrap_or("0")),
+            team_stop: count_value(self.dialogs.field("team_stop_choice").unwrap_or("0")),
+        }
     }
 
     /// Generate the simulator's riders into the open draft ride.
@@ -500,7 +523,12 @@ impl AppState {
     ///
     /// Return the no-ride refusal and the generator's or roster's own refusal.
     pub(crate) fn generate_sim_riders(&mut self) -> Result<(), String> {
-        let (riders, teams, solo, ..) = self.simulation_counts();
+        let SimulationCounts {
+            riders,
+            teams,
+            solo,
+            ..
+        } = self.simulation_counts();
         let seed = super::new_ride_seed();
         let Some(ride) = self.ride.as_mut() else {
             return Err("Open a ride first".to_owned());
@@ -526,7 +554,7 @@ impl AppState {
 
     /// Fill the simulator's infobar with the Check button's explanation.
     pub(crate) fn check_simulation(&mut self) {
-        let (riders, teams, ..) = self.simulation_counts();
+        let SimulationCounts { riders, teams, .. } = self.simulation_counts();
         let (min_team, max_team) = self.ride.as_ref().map_or(
             (
                 i64::from(rivercrossing_roster::roster::MIN_TEAM_SIZE),
@@ -551,8 +579,14 @@ impl AppState {
         if self.ride.is_none() {
             return Err("Open a ride first".to_owned());
         }
-        let (_riders, _teams, _solo, laps, interval, short_laps, lapped, team_stop) =
-            self.simulation_counts();
+        let SimulationCounts {
+            laps,
+            interval,
+            short_laps,
+            lapped,
+            team_stop,
+            ..
+        } = self.simulation_counts();
         if let Some(problem) = simulator::validate(laps, interval) {
             self.sim_message = Some(problem.clone());
             return Err(problem);
@@ -664,16 +698,15 @@ impl AppState {
 
     /// Save the simulator's fields without starting a run (its close path).
     pub(crate) fn persist_sim_settings(&mut self) {
-        let (riders, teams, solo, laps, interval, short_laps, lapped, team_stop) =
-            self.simulation_counts();
-        self.settings.sim_riders = i32::try_from(riders).unwrap_or(0);
-        self.settings.sim_teams = i32::try_from(teams).unwrap_or(0);
-        self.settings.sim_solo = i32::try_from(solo).unwrap_or(0);
-        self.settings.sim_laps = i32::try_from(laps).unwrap_or(0);
-        self.settings.sim_interval = i32::try_from(interval).unwrap_or(0);
-        self.settings.sim_short_laps = i32::try_from(short_laps).unwrap_or(0);
-        self.settings.sim_lapped = i32::try_from(lapped).unwrap_or(0);
-        self.settings.sim_team_stop = i32::try_from(team_stop).unwrap_or(0);
+        let counts = self.simulation_counts();
+        self.settings.sim_riders = to_i32(counts.riders);
+        self.settings.sim_teams = to_i32(counts.teams);
+        self.settings.sim_solo = to_i32(counts.solo);
+        self.settings.sim_laps = to_i32(counts.laps);
+        self.settings.sim_interval = to_i32(counts.interval);
+        self.settings.sim_short_laps = to_i32(counts.short_laps);
+        self.settings.sim_lapped = to_i32(counts.lapped);
+        self.settings.sim_team_stop = to_i32(counts.team_stop);
         self.persist_settings();
     }
 

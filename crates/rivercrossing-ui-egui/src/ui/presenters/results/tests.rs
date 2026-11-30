@@ -551,42 +551,6 @@ fn test_standings_model_given_a_joker_draw_returns_the_standings_refusal() -> Re
     Ok(())
 }
 
-// ------------------------------------------------ self-test flag
-
-#[test]
-fn test_standings_model_given_a_clean_finish_is_verified() -> Result<(), String> {
-    // Arrange
-    let roster = two_solo_roster()?;
-    let mut engine = draft_engine(&fixture_config(1, false)?, &roster)?;
-    start(&mut engine)?;
-    engine.finish(&[]).map_err(|error| error.to_string())?;
-
-    // Act
-    let model = standings_model(&engine, ORDER, true, None)?;
-
-    // Assert
-    assert!(!model.self_test_unverified);
-    Ok(())
-}
-
-#[test]
-fn test_standings_model_given_an_override_finish_is_unverified() -> Result<(), String> {
-    // Arrange
-    let roster = two_solo_roster()?;
-    let mut engine = draft_engine(&fixture_config(1, false)?, &roster)?;
-    start(&mut engine)?;
-    engine
-        .finish(&["7,462 distinct ranks".to_owned()])
-        .map_err(|error| error.to_string())?;
-
-    // Act
-    let model = standings_model(&engine, ORDER, true, None)?;
-
-    // Assert
-    assert!(model.self_test_unverified);
-    Ok(())
-}
-
 // ------------------------------------------------- export watermark
 
 #[test]
