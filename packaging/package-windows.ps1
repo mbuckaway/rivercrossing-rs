@@ -44,8 +44,8 @@ New-Item -ItemType Directory -Path $Cards -Force | Out-Null
 cargo build --release --target $Triple -p rivercrossing --locked
 if ($LASTEXITCODE -ne 0) { Fail "cargo build failed" }
 
-Copy-Item "target\$Triple\release\rivercrossing.exe" $Stage
-if (-not (Test-Path (Join-Path $Stage "rivercrossing.exe"))) {
+Copy-Item "target\$Triple\release\RiverCrossing.exe" $Stage
+if (-not (Test-Path (Join-Path $Stage "RiverCrossing.exe"))) {
   Fail "binary not found after build"
 }
 
@@ -82,7 +82,8 @@ Set-Content -Path $cardsWxs -Value $cardsXml -Encoding utf8NoBOM
 
 # WiX v5 is the pinned toolchain (architecture.md §10); 5.0.2 is the latest v5.
 # The unversioned `wix` tool now resolves to v7, which demands the OSMF EULA.
-dotnet tool install --global wix --version 5.0.2
+# `update` installs when absent and is a no-op when the pinned version is present.
+dotnet tool update --global wix --version 5.0.2
 if ($LASTEXITCODE -ne 0) { Fail "wix tool install failed" }
 
 $Wxs = Join-Path $Root "packaging\wix\rivercrossing.wxs"

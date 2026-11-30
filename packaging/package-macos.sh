@@ -8,13 +8,17 @@
 # NOTARY_ISSUER are all set. With none set it produces the unsigned DMG.
 #
 # Usage: packaging/package-macos.sh
+#
+# Exceeds the 100-line shell guideline by design: the bundle, codesign and
+# notarize flow must run on a macOS host to be verifiable, so it stays here.
 
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly ROOT
-VERSION="$(grep -m1 '^version = ' "${ROOT}/Cargo.toml" \
-  | sed 's/^version = "\(.*\)"/\1/')"
+# shellcheck source=version.sh
+. "${ROOT}/packaging/version.sh"
+VERSION="$RC_VERSION"
 readonly VERSION
 TARGET="aarch64-apple-darwin"
 readonly TARGET
@@ -32,7 +36,7 @@ err() {
 # Sign the inner binary then the bundle (inside-out), hardened runtime.
 sign_app() {
   if ! codesign --force --options runtime --timestamp \
-      --sign "${SIGN_IDENTITY}" "${APP}/Contents/MacOS/rivercrossing"; then
+      --sign "${SIGN_IDENTITY}" "${APP}/Contents/MacOS/RiverCrossing"; then
     err "codesign failed for the binary"
     exit 1
   fi

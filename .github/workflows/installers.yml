@@ -138,8 +138,8 @@ jobs:
 
       - name: Verify the tag matches the workspace version
         run: |
-          version="$(grep -m1 '^version = ' Cargo.toml \
-            | sed 's/^version = "\(.*\)"/\1/')"
+          . packaging/version.sh
+          version="$RC_VERSION"
           if [[ "${GITHUB_REF_NAME}" != "v${version}" ]]; then
             printf 'tag %s does not match Cargo.toml version %s -- bump it before tagging\n' \
               "${GITHUB_REF_NAME}" "${version}" >&2
