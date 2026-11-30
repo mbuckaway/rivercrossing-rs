@@ -45,6 +45,19 @@ pub struct ParsedEntry {
     pub notes: String,
 }
 
+impl ParsedEntry {
+    /// Return the one rider of a solo entry.
+    ///
+    /// A parsed solo entry holds exactly one rider, so the sites that commit
+    /// one read the rider here rather than repeating `riders.first()` with
+    /// their own silent fallback. A malformed entry that holds none returns
+    /// `None`, and the caller refuses it.
+    #[must_use]
+    pub(crate) fn solo_rider(&self) -> Option<&ParsedRider> {
+        self.riders.first()
+    }
+}
+
 /// One kind of preview conflict or warning.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProblemCode {

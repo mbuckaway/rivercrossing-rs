@@ -11,7 +11,7 @@
 use rivercrossing_ride::StartViolation;
 
 use crate::enums::EntryType;
-use crate::roster::{MIN_TEAM_SIZE, Roster};
+use crate::roster::{MIN_TEAM_SIZE, MIN_TEAM_SIZE_USIZE, Roster};
 
 #[cfg(test)]
 mod tests;
@@ -29,7 +29,7 @@ impl Roster {
         self.entries()
             .iter()
             .filter(|entry| entry.kind == EntryType::Team)
-            .filter(|entry| entry.team_size() < MIN_TEAM_SIZE as usize)
+            .filter(|entry| entry.team_size() < MIN_TEAM_SIZE_USIZE)
             .map(|entry| StartViolation {
                 plate: entry.plate.clone(),
                 reason: format!(

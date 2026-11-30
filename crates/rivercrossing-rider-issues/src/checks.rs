@@ -9,8 +9,8 @@
 use std::collections::HashSet;
 
 use rivercrossing_roster::enums::{EntryType, PlateModel};
-use rivercrossing_roster::names::{rider_name_key, team_name_key};
-use rivercrossing_roster::roster::{MIN_TEAM_SIZE, Roster};
+use rivercrossing_roster::names::{collapse_fold, near_duplicate_groups, rider_name_key};
+use rivercrossing_roster::roster::{MIN_TEAM_SIZE, MIN_TEAM_SIZE_USIZE, Roster};
 use rivercrossing_roster::types::{Entry, Rider};
 
 use crate::issue::{IssueKind, RiderIssue};
@@ -37,7 +37,7 @@ fn team_of_one_issues(roster: &Roster) -> Vec<RiderIssue<'_>> {
         .entries()
         .iter()
         .filter(|entry| entry.kind == EntryType::Team)
-        .filter(|entry| entry.team_size() < MIN_TEAM_SIZE as usize)
+        .filter(|entry| entry.team_size() < MIN_TEAM_SIZE_USIZE)
         .map(|entry| RiderIssue {
             entry,
             rider: None,
@@ -131,7 +131,7 @@ fn team_name_issues(roster: &Roster) -> Vec<RiderIssue<'_>> {
         .iter()
         .filter(|entry| entry.kind == EntryType::Team)
     {
-        let normalized = normalized_team_name(&entry.display_name);
+        let normalized = collapse_fold(&entry.display_name);
         if seen.insert(normalized.clone()) {
             unique.push((normalized, entry));
         } else {
@@ -148,44 +148,14 @@ fn team_name_issues(roster: &Roster) -> Vec<RiderIssue<'_>> {
     issues
 }
 
-/// Return *name*'s trimmed, whitespace-collapsed, lowercased identity.
-fn normalized_team_name(name: &str) -> String {
-    name.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
-}
-
-/// One fuzzy team-name group: its first normalized name and every later one.
-struct TeamNameGroup<'a> {
-    /// The fuzzy key that groups the names.
-    key: String,
-    /// The group's first normalized name.
-    first: String,
-    /// The group's later names, each with the entry that owns it.
-    later: Vec<(String, &'a Entry)>,
-}
-
 /// Return one warning per later name that shares a fuzzy team key.
 fn near_duplicate_team_name_issues<'entry>(
     unique: &[(String, &'entry Entry)],
 ) -> Vec<RiderIssue<'entry>> {
-    let mut groups: Vec<TeamNameGroup<'entry>> = Vec::new();
-    for (name, entry) in unique {
-        let key = team_name_key(name);
-        match groups.iter_mut().find(|group| group.key == key) {
-            Some(group) => group.later.push((name.clone(), *entry)),
-            None => groups.push(TeamNameGroup {
-                key,
-                first: name.clone(),
-                later: Vec::new(),
-            }),
-        }
-    }
     let mut issues = Vec::new();
-    for group in &groups {
-        let first = &group.first;
-        for (name, entry) in &group.later {
+    let groups = near_duplicate_groups(unique.iter().map(|(name, entry)| (name.as_str(), *entry)));
+    for (first, later) in groups {
+        for (name, entry) in later {
             issues.push(RiderIssue {
                 entry,
                 rider: None,
@@ -226,7 +196,11 @@ fn entry_plate_claims(roster: &Roster) -> Vec<(&Entry, Option<&Rider>, &str)> {
         .entries()
         .iter()
         .filter_map(|entry| {
-            present_plate(Some(entry.plate.as_str())).map(|plate| (entry, None, plate))
+            let plate = entry.plate.trim();
+            if plate.is_empty() {
+                return None;
+            }
+            Some((entry, None, plate))
         })
         .collect()
 }

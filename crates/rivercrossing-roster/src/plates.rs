@@ -72,7 +72,13 @@ pub fn compare_numeric(left: &str, right: &str) -> Ordering {
 ///
 /// Leading zeros are dropped, so `"0099"` becomes `"100"`. The increment never
 /// parses the value into an integer, so a plate of any length is safe.
-pub(crate) fn increment_decimal(digits: &str) -> String {
+///
+/// # Panics
+///
+/// Never in practice: a digit being incremented here is below nine, which keeps
+/// the `char` conversion total.
+#[must_use]
+pub fn increment_decimal(digits: &str) -> String {
     let trimmed = digits.trim_start_matches('0');
     let mut incremented: Vec<char> = if trimmed.is_empty() {
         vec!['0']
@@ -86,7 +92,12 @@ pub(crate) fn increment_decimal(digits: &str) -> String {
         }
         match digit.to_digit(10) {
             Some(value) if value < 9 => {
-                *digit = char::from_digit(value + 1, 10).unwrap_or(*digit);
+                #[expect(
+                    clippy::expect_used,
+                    reason = "value < 9 keeps the digit conversion total"
+                )]
+                let next = char::from_digit(value + 1, 10).expect("a digit below nine");
+                *digit = next;
                 carry = false;
             }
             _ => *digit = '0',
@@ -235,17 +246,26 @@ pub(crate) fn shape_entry_plate(
                 require_plate_nonempty(claim)?;
                 require_whole_plate(claim)?;
             }
-            let entry_plate = claims
-                .iter()
-                .min_by(|left, right| compare_numeric(left, right))
-                .cloned()
-                .unwrap_or_default();
+            let entry_plate = lowest_claim(&claims);
             Ok(EntryPlates {
                 entry_plate,
                 claims,
             })
         }
     }
+}
+
+/// Return the numerically lowest of a pooled entry's claimed plates.
+#[expect(
+    clippy::expect_used,
+    reason = "riders is non-empty and every rider carries a plate, so claims holds one"
+)]
+fn lowest_claim(claims: &[String]) -> String {
+    claims
+        .iter()
+        .min_by(|left, right| compare_numeric(left, right))
+        .expect("a rider_pooled team claims at least one plate")
+        .clone()
 }
 
 /// Return the plate that a zero-rider team carries (W8).

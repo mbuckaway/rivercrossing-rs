@@ -234,7 +234,7 @@ fn test_move_rider_of_a_size_one_teams_last_rider_dissolves_the_entry() {
         .move_rider("1", &team_b, "rider swapped teams")
         .expect("the move is allowed");
 
-    assert_eq!(roster.entry_by_key(&team_a.0).is_some(), false);
+    assert!(roster.entry_by_key(&team_a.0).is_none());
 }
 
 #[test]
@@ -540,7 +540,12 @@ fn test_move_rider_dissolving_a_data_bearing_solo_retires_it() {
 
     assert_eq!(roster.retired_entries().len(), 1);
     assert_eq!(roster.retired_entries()[0].key, solo_id.0);
-    assert_eq!(roster.entry_by_key(&solo_id.0).is_some(), true);
+    assert_eq!(
+        roster
+            .entry_by_key(&solo_id.0)
+            .map(|entry| entry.plate.as_str()),
+        Some("1")
+    );
 }
 
 #[test]
@@ -554,7 +559,7 @@ fn test_move_rider_dissolving_a_data_less_solo_drops_it() {
         .expect("the move is allowed");
 
     assert_eq!(roster.retired_entries(), []);
-    assert_eq!(roster.entry_by_key(&solo_id.0).is_some(), false);
+    assert!(roster.entry_by_key(&solo_id.0).is_none());
 }
 
 #[test]
@@ -1304,7 +1309,7 @@ fn test_remove_rider_of_the_last_member_dissolves_the_team() {
         .remove_rider(&team, 0)
         .expect("the last member is removed");
 
-    assert_eq!(roster.entry_by_key(&team.0).is_some(), false);
+    assert!(roster.entry_by_key(&team.0).is_none());
 }
 
 #[test]

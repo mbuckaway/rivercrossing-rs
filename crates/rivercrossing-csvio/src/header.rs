@@ -10,7 +10,17 @@
 use crate::normalize::collapse_whitespace;
 
 /// The row-1 error for a header that names no rider-name column.
-const NO_NAME_COLUMN: &str = "missing or malformed header: no first or last name column";
+pub(crate) const NO_NAME_COLUMN: &str = "missing or malformed header: no first or last name column";
+
+/// The refusal of a header that names no first-name or last-name column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct NoNameColumn;
+
+impl std::fmt::Display for NoNameColumn {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(NO_NAME_COLUMN)
+    }
+}
 
 /// The whole-header spellings that name the plate column.
 const PLATE_HEADERS: [&str; 4] = ["plate", "plate number", "number", "bib"];
@@ -44,14 +54,14 @@ pub(crate) struct HeaderMap {
 ///
 /// # Errors
 ///
-/// Return the row-1 message when no column names a first name or a last name.
-pub(crate) fn resolve(cells: &[String]) -> Result<HeaderMap, String> {
+/// Return [`NoNameColumn`] when no column names a first name or a last name.
+pub(crate) fn resolve(cells: &[String]) -> Result<HeaderMap, NoNameColumn> {
     let mut map = HeaderMap::default();
     for (index, cell) in cells.iter().enumerate() {
         claim_column(&mut map, index, cell.trim());
     }
     if map.first_name.is_none() && map.last_name.is_none() {
-        return Err(NO_NAME_COLUMN.to_owned());
+        return Err(NoNameColumn);
     }
     Ok(map)
 }

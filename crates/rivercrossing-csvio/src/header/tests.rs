@@ -5,7 +5,7 @@
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
-use super::{HeaderMap, resolve};
+use super::{HeaderMap, NO_NAME_COLUMN, NoNameColumn, resolve};
 
 /// Build header cells from string slices.
 fn cells(headers: &[&str]) -> Vec<String> {
@@ -230,18 +230,14 @@ fn test_header_resolve_no_name_column_returns_the_row_one_error() {
 
     let error = resolve(&header).expect_err("a header with no name column is refused");
 
-    assert_eq!(
-        error,
-        "missing or malformed header: no first or last name column".to_owned()
-    );
+    assert_eq!(error, NoNameColumn);
+    assert_eq!(error.to_string(), NO_NAME_COLUMN);
 }
 
 #[test]
 fn test_header_resolve_empty_header_returns_the_row_one_error() {
     let error = resolve(&[]).expect_err("an empty header is refused");
 
-    assert_eq!(
-        error,
-        "missing or malformed header: no first or last name column".to_owned()
-    );
+    assert_eq!(error, NoNameColumn);
+    assert_eq!(error.to_string(), NO_NAME_COLUMN);
 }

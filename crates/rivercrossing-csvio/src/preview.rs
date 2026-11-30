@@ -7,7 +7,6 @@
 //! preview-then-commit pair never leaves a partial import behind. The commit
 //! applies the parsed entries through the roster's audited mutators.
 
-use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::Read;
@@ -15,9 +14,9 @@ use std::path::Path;
 
 use rivercrossing_roster::enums::{EntryMode, EntryType, PlateModel, RideStatus};
 use rivercrossing_roster::lock::can_edit_structure;
-use rivercrossing_roster::names::{rider_name_key, team_name_key};
-use rivercrossing_roster::plates::compare_numeric;
-use rivercrossing_roster::roster::{MIN_TEAM_SIZE, Roster};
+use rivercrossing_roster::names::{collapse_fold, near_duplicate_groups, rider_name_key};
+use rivercrossing_roster::plates::{compare_numeric, increment_decimal};
+use rivercrossing_roster::roster::{MIN_TEAM_SIZE, MIN_TEAM_SIZE_USIZE, Roster};
 use rivercrossing_roster::types::{Entry, Rider};
 
 use crate::error::CsvIoError;
@@ -31,9 +30,6 @@ use crate::wire::{self, WireRecord};
 
 /// The one-based row number reported when the file holds no header record.
 const HEADER_ROW: usize = 1;
-
-/// The conflict text for a file whose header names no rider-name column.
-const HEADER_PROBLEM: &str = "missing or malformed header: no first or last name column";
 
 /// The conflict text for a row that names no rider.
 const MISSING_NAME_PROBLEM: &str = "missing name";
@@ -100,16 +96,16 @@ pub(crate) fn preview_bytes(
         return Ok(whole_file_conflict(
             source,
             roster,
-            problem(HEADER_ROW, ProblemCode::Header, HEADER_PROBLEM),
+            problem(HEADER_ROW, ProblemCode::Header, header::NO_NAME_COLUMN),
         ));
     };
     let mapping = match header::resolve(&header_row.fields) {
         Ok(mapping) => mapping,
-        Err(message) => {
+        Err(error) => {
             return Ok(whole_file_conflict(
                 source,
                 roster,
-                problem(header_row.line, ProblemCode::Header, &message),
+                problem(header_row.line, ProblemCode::Header, &error.to_string()),
             ));
         }
     };
@@ -263,7 +259,7 @@ impl RowReader<'_> {
             is_team,
             team_name: if is_team { team_name } else { String::new() },
             team_key: if is_team {
-                normalize::normalize_team_name(&team_raw)
+                collapse_fold(&team_raw)
             } else {
                 String::new()
             },
@@ -390,7 +386,7 @@ impl PlateAllocator {
     /// Return the next free sequential plate and advance the allocator.
     fn allocate(&mut self) -> String {
         let plate = self.next.clone();
-        self.next = next_plate(&plate);
+        self.next = increment_decimal(&plate);
         plate
     }
 }
@@ -403,45 +399,22 @@ fn reserved_plates(rows: &[DataRow]) -> BTreeSet<String> {
         .collect()
 }
 
-/// Return the canonical decimal successor of a whole-number plate.
-fn next_plate(digits: &str) -> String {
-    let trimmed = digits.trim_start_matches('0');
-    let mut incremented: Vec<u8> = trimmed
-        .bytes()
-        .map(|byte| byte.saturating_sub(b'0'))
-        .collect();
-    let mut carry = true;
-    for value in incremented.iter_mut().rev() {
-        if !carry {
-            break;
-        }
-        if *value < 9 {
-            *value += 1;
-            carry = false;
-        } else {
-            *value = 0;
-        }
-    }
-    if carry {
-        incremented.insert(0, 1);
-    }
-    incremented
-        .into_iter()
-        .map(|value| char::from(b'0' + value))
-        .collect()
-}
-
-/// Compare two whole-number plates by value, under the roster's one ordering.
-fn compare_plates(left: &str, right: &str) -> Ordering {
-    compare_numeric(left, right)
-}
-
 /// Return the numerically lowest of a team's member plates.
+///
+/// The comparison is the roster's own [`compare_numeric`], so the preview's
+/// pick agrees with the plate the roster re-derives for the same members. A
+/// numeric tie, such as `"07"` against `"7"`, goes to the first member, the
+/// same first-wins rule the roster uses, so no lexicographic tie-break is
+/// needed.
+#[expect(
+    clippy::expect_used,
+    reason = "every pooled member carries a plate by construction, so the minimum exists"
+)]
 fn lowest_plate(rows: &[PooledRow]) -> String {
     rows.iter()
         .filter_map(|row| row.rider.plate.as_deref())
-        .min_by(|left, right| compare_plates(left, right))
-        .unwrap_or_default()
+        .min_by(|left, right| compare_numeric(left, right))
+        .expect("a pooled team has at least one member with a plate")
         .to_owned()
 }
 
@@ -505,7 +478,8 @@ impl Outcome {
     }
 }
 
-/// Return the team-size finding for one team.
+/// The team-size findings of one team: blocking conflicts and draft-only
+/// warnings.
 struct SizeOutcome {
     /// The blocking conflicts.
     conflicts: Vec<ImportProblem>,
@@ -515,7 +489,7 @@ struct SizeOutcome {
 
 /// Return the size problem of a team, as a warning only while DRAFT (R-78).
 fn team_size_outcome(entry: &ParsedEntry, roster: &Roster, anchor: usize) -> SizeOutcome {
-    let size = u32::try_from(entry.riders.len()).unwrap_or(u32::MAX);
+    let size = entry.riders.len();
     if let Some(message) = team_under_min_message(size) {
         let finding = problem(anchor, ProblemCode::TeamUnderMin, &message);
         return if roster.status() == RideStatus::Draft {
@@ -540,8 +514,8 @@ fn team_size_outcome(entry: &ParsedEntry, roster: &Roster, anchor: usize) -> Siz
 }
 
 /// Return the under-min team message, or `None` at the floor.
-fn team_under_min_message(size: u32) -> Option<String> {
-    if size >= MIN_TEAM_SIZE {
+fn team_under_min_message(size: usize) -> Option<String> {
+    if size >= MIN_TEAM_SIZE_USIZE {
         return None;
     }
     Some(format!(
@@ -550,8 +524,8 @@ fn team_under_min_message(size: u32) -> Option<String> {
 }
 
 /// Return the over-max team message, or `None` within the ceiling.
-fn team_over_max_message(size: u32, max_team_size: u32) -> Option<String> {
-    if size <= max_team_size {
+fn team_over_max_message(size: usize, max_team_size: u32) -> Option<String> {
+    if size <= usize::try_from(max_team_size).unwrap_or(usize::MAX) {
         return None;
     }
     Some(format!(
@@ -1130,30 +1104,23 @@ fn near_duplicate_team_warnings(
     rows: &[DataRow],
     converted: &BTreeSet<String>,
 ) -> Vec<ImportProblem> {
-    let mut first_row: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut order: Vec<&str> = Vec::new();
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut unique: Vec<(&str, usize)> = Vec::new();
     for row in rows.iter().filter(|row| row.is_team) {
         let key = row.team_key.as_str();
-        if converted.contains(key) || first_row.contains_key(key) {
+        if converted.contains(key) || !seen.insert(key) {
             continue;
         }
-        first_row.insert(key, row.row);
-        order.push(key);
+        unique.push((key, row.row));
     }
-    let mut fuzzy_first: Vec<(&str, String)> = Vec::new();
     let mut warnings = Vec::new();
-    for key in order {
-        let fuzzy = team_name_key(key);
-        match fuzzy_first.iter().find(|(_, earlier)| *earlier == fuzzy) {
-            Some((earlier, _)) => {
-                let row = first_row.get(key).copied().unwrap_or_default();
-                warnings.push(problem(
-                    row,
-                    ProblemCode::NearDuplicateTeamName,
-                    &format!("possible duplicate team name: \"{earlier}\" and \"{key}\""),
-                ));
-            }
-            None => fuzzy_first.push((key, fuzzy)),
+    for (earlier, later) in near_duplicate_groups(unique) {
+        for (key, row) in later {
+            warnings.push(problem(
+                row,
+                ProblemCode::NearDuplicateTeamName,
+                &format!("possible duplicate team name: \"{earlier}\" and \"{key}\""),
+            ));
         }
     }
     warnings
