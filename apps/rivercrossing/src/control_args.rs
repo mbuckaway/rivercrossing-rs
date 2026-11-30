@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The debug-only control-flag parser, its usage text and the server-token notice.
+//! The debug-only launch seams: the control-flag parser, its usage text, the server-token notice
+//! and the smoke-quit reader.
 //!
 //! The binary reads these only in a debug build: a release build ignores both the flags and the
 //! `RIVERCROSSING_CONTROL_*` variables. The parser is pure and returns its refusal as text, so a
@@ -8,6 +9,7 @@
 
 use std::io::Write;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use craft::automation::args::{
     ControlOptions, OptionsError, Source, USAGE_EXIT_CODE, control_port,
@@ -35,6 +37,9 @@ pub enum ControlOutcome {
 }
 
 /// Parse `--control`, `--control-token`, `--control-token-file`, `--help` and `-h`.
+///
+/// Hand-rolled rather than `clap`: the parser only crafts a craft `ControlOptions` out of four
+/// debug-only flags, so a full CLI parser would outweigh the four arms.
 ///
 /// # Errors
 ///
@@ -81,6 +86,27 @@ fn next_value(args: &[String], index: &mut usize, what: &str) -> Result<String, 
     args.get(*index)
         .cloned()
         .ok_or_else(|| format!("missing value for {what}"))
+}
+
+/// Return the self-quit delay the `RIVERCROSSING_SMOKE_QUIT_AFTER_MS` value names.
+///
+/// `Ok(None)` means the variable is unset. A malformed value returns its report so the binary can
+/// print it on stderr and still read the value as no delay, so a typo becomes a warning instead of
+/// a window that never quits by itself.
+///
+/// # Errors
+///
+/// Return the report text when *value* is set but is not a millisecond count.
+pub fn smoke_quit_delay(value: Option<&str>) -> Result<Option<Duration>, String> {
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    let millis: u64 = raw.parse().map_err(|_| {
+        format!(
+            "RIVERCROSSING_SMOKE_QUIT_AFTER_MS=`{raw}` is not a millisecond count; the window will not self-quit"
+        )
+    })?;
+    Ok(Some(Duration::from_millis(millis)))
 }
 
 /// Return the usage text that `--help` prints.

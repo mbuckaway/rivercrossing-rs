@@ -3,8 +3,9 @@
 //! Unit tests for the debug-only control-flag parser, its usage text and the token notice.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
-use super::{ControlOutcome, help_text, notice_text, parse_control_flags};
+use super::{ControlOutcome, help_text, notice_text, parse_control_flags, smoke_quit_delay};
 use craft::automation::args::{ControlOptions, Source};
 
 /// Wrap the flag spellings as the binary receives them after the program name.
@@ -249,6 +250,122 @@ fn test_notice_text_for_a_supplied_token_hides_it() {
 
     // Assert
     assert_eq!(text, "using supplied control token");
+}
+
+// ------------------------------------------------------ smoke-quit reader
+
+#[test]
+fn test_smoke_quit_delay_given_no_value_returns_none() {
+    // Arrange
+    let value = None;
+
+    // Act
+    let result = smoke_quit_delay(value);
+
+    // Assert
+    assert_eq!(result, Ok(None));
+}
+
+#[test]
+fn test_smoke_quit_delay_given_zero_returns_a_zero_delay() {
+    // Arrange
+    let value = Some("0");
+
+    // Act
+    let result = smoke_quit_delay(value);
+
+    // Assert
+    assert_eq!(result, Ok(Some(Duration::ZERO)));
+}
+
+#[test]
+fn test_smoke_quit_delay_given_one_returns_one_millisecond() {
+    // Arrange
+    let value = Some("1");
+
+    // Act
+    let result = smoke_quit_delay(value);
+
+    // Assert
+    assert_eq!(result, Ok(Some(Duration::from_millis(1))));
+}
+
+#[test]
+fn test_smoke_quit_delay_given_a_millisecond_count_returns_its_delay() {
+    // Arrange
+    let value = Some("750");
+
+    // Act
+    let result = smoke_quit_delay(value);
+
+    // Assert
+    assert_eq!(result, Ok(Some(Duration::from_millis(750))));
+}
+
+#[test]
+fn test_smoke_quit_delay_given_u64_max_returns_its_delay() {
+    // Arrange
+    let value = u64::MAX.to_string();
+
+    // Act
+    let result = smoke_quit_delay(Some(&value));
+
+    // Assert
+    assert_eq!(result, Ok(Some(Duration::from_millis(u64::MAX))));
+}
+
+#[test]
+fn test_smoke_quit_delay_given_a_malformed_value_returns_its_report() {
+    // Arrange
+    let value = Some("12x");
+
+    // Act
+    let result = smoke_quit_delay(value);
+
+    // Assert
+    assert_eq!(
+        result,
+        Err(
+            "RIVERCROSSING_SMOKE_QUIT_AFTER_MS=`12x` is not a millisecond count; the window will not self-quit"
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn test_smoke_quit_delay_given_a_negative_value_returns_its_report() {
+    // Arrange
+    let value = Some("-5");
+
+    // Act
+    let result = smoke_quit_delay(value);
+
+    // Assert
+    assert_eq!(
+        result,
+        Err(
+            "RIVERCROSSING_SMOKE_QUIT_AFTER_MS=`-5` is not a millisecond count; the window will not self-quit"
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn test_smoke_quit_delay_given_a_value_past_u64_max_returns_its_report() {
+    // Arrange
+    let value = Some("18446744073709551616");
+
+    // Act
+    let result = smoke_quit_delay(value);
+
+    // Assert
+    assert_eq!(
+        result,
+        Err(
+            "RIVERCROSSING_SMOKE_QUIT_AFTER_MS=`18446744073709551616` is not a millisecond count; the window will not self-quit"
+                .to_owned()
+        )
+    );
 }
 
 #[test]

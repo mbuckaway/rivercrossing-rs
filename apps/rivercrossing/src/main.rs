@@ -20,13 +20,22 @@ fn main() -> eframe::Result {
 /// This is the launch-path smoke seam. The functional test sets the variable, so the window
 /// closes by itself and the test never has to signal the process. Only a debug build reads it:
 /// a release build ignores the variable, because a shipped app must not quit on environment
-/// input.
+/// input. A malformed value is reported on stderr and read as no delay, so a typo becomes a
+/// warning rather than a window that never quits by itself.
 #[cfg(debug_assertions)]
 fn smoke_quit_after() -> Option<std::time::Duration> {
-    std::env::var("RIVERCROSSING_SMOKE_QUIT_AFTER_MS")
-        .ok()
-        .and_then(|ms| ms.parse().ok())
-        .map(std::time::Duration::from_millis)
+    use rivercrossing::control_args;
+
+    let raw = std::env::var("RIVERCROSSING_SMOKE_QUIT_AFTER_MS").ok();
+    match control_args::smoke_quit_delay(raw.as_deref()) {
+        Ok(delay) => delay,
+        Err(report) => {
+            use std::io::Write;
+
+            writeln!(std::io::stderr(), "warning: {report}").ok();
+            None
+        }
+    }
 }
 
 /// Return no self-quit delay: a release build never quits on environment input.
