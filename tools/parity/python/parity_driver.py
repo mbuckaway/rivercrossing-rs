@@ -45,7 +45,9 @@ def validate_scenario(scenario: dict[str, Any]) -> None:
             raise ValueError(f"unknown step kind: {step!r}")
 
 
-def observation(app: str, viewport: tuple[int, int], nodes: list[dict[str, Any]]) -> dict[str, Any]:
+def observation(
+    app: str, viewport: tuple[int, int], nodes: list[dict[str, Any]]
+) -> dict[str, Any]:
     """Build a v1 observation around *nodes*."""
     return {
         "app": app,
