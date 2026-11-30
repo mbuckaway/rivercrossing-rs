@@ -44,7 +44,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
         self.discard_credited(&last.entry_id, &card);
         self.dealt.remove(&last.deal_seq);
         self.voided.remove(&last.deal_seq);
-        self.restitute_or_retire(&card);
+        let retired = self.restitute_or_retire(&card);
         Ok(self.append(Event {
             action: EventAction::Undo,
             payload: json!({
@@ -52,6 +52,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
                 "seq": last.seq,
                 "crossed_at": format_timestamp(last.crossed_at),
                 "card": card.code(),
+                "retired": retired,
                 "reason": "Undo last crossing",
             }),
         }))
@@ -73,19 +74,14 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
         }
     }
 
-    /// Return the undone card to the shoe front, or let it retire.
+    /// Return the undone card to the shoe front, or report that it retired.
     ///
     /// A closed shoe or a later card at the front makes restitution
-    /// impossible. The undo still reverses the record, so a failed
-    /// restitution only retires the card with the shoe.
-    fn restitute_or_retire(&mut self, card: &Card) {
-        // A closed shoe or a later front card refuses restitution. Both
-        // refusals retire the card with the shoe, and a replay reproduces the
-        // same shoe point, so the undo reverses the record either way.
-        if self.shoe.restitute(card.clone()).is_err() {
-            // The card retires with the shoe; the undo still reverses the
-            // crossing record and the credited hand.
-        }
+    /// impossible. The undo still reverses the record, so a refused
+    /// restitution instead retires the card with the shoe and reads back as
+    /// `true`.
+    fn restitute_or_retire(&mut self, card: &Card) -> bool {
+        self.shoe.restitute(card.clone()).is_err()
     }
 
     /// Remove one *card* from the entry's credited hand by value.
@@ -756,7 +752,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
         if rider {
             self.dnf_riders.insert(plate.to_owned());
         } else {
-            self.roster.set_entry_dnf(&entry.id, plate, false, reason);
+            self.roster.set_entry_dnf(&entry.id, plate, reason);
         }
         let name = entry
             .riders

@@ -211,10 +211,6 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
                 staying.push(slot);
             }
         }
-        if travelling.is_empty() {
-            self.hand.insert(source.clone(), staying);
-            return;
-        }
         self.hand.insert(source.clone(), staying);
         self.hand
             .entry(destination.clone())

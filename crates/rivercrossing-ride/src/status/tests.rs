@@ -14,7 +14,10 @@ use crate::error::RideError;
 #[case(RideStatus::Running, "running")]
 #[case(RideStatus::Finished, "finished")]
 #[case(RideStatus::Reopened, "reopened")]
-fn as_str_returns_the_stored_spelling(#[case] status: RideStatus, #[case] spelling: &str) {
+fn test_ride_status_as_str_returns_the_stored_spelling(
+    #[case] status: RideStatus,
+    #[case] spelling: &str,
+) {
     assert_eq!(status.as_str(), spelling);
 }
 
@@ -23,12 +26,15 @@ fn as_str_returns_the_stored_spelling(#[case] status: RideStatus, #[case] spelli
 #[case("running", RideStatus::Running)]
 #[case("finished", RideStatus::Finished)]
 #[case("reopened", RideStatus::Reopened)]
-fn from_str_reads_the_stored_spelling(#[case] spelling: &str, #[case] status: RideStatus) {
+fn test_ride_status_from_str_reads_the_stored_spelling(
+    #[case] spelling: &str,
+    #[case] status: RideStatus,
+) {
     assert_eq!(RideStatus::from_str(spelling), Ok(status));
 }
 
 #[test]
-fn from_str_given_an_unknown_spelling_is_refused() {
+fn test_ride_status_from_str_given_an_unknown_spelling_is_refused() {
     let error = RideStatus::from_str("paused").expect_err("paused is not a ride status");
 
     assert_eq!(
@@ -40,7 +46,7 @@ fn from_str_given_an_unknown_spelling_is_refused() {
 }
 
 #[test]
-fn from_str_given_the_uppercase_spelling_is_refused() {
+fn test_ride_status_from_str_given_the_uppercase_spelling_is_refused() {
     assert!(
         RideStatus::from_str("Draft").is_err(),
         "the stored spelling is lowercase only"

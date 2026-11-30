@@ -87,19 +87,19 @@ pub trait RosterView {
     /// no-op.
     fn mark_has_data(&mut self, id: &EntryId);
 
-    /// Mark as DNF either one rider of the entry or the whole entry.
+    /// Mark the whole entry as DNF.
     ///
     /// This method is infallible. An unknown *id* is a silent no-op.
     ///
-    /// The ride engine never passes `rider = true`: it keeps the per-rider DNF
-    /// set itself and rebuilds it from the event payload, so every call marks
-    /// the whole entry. *plate* and *rider* are audit-only — implementations
-    /// record them and never use them to choose the rider.
+    /// A rider-scoped DNF never reaches the roster: the ride engine keeps the
+    /// per-rider set itself and rebuilds it from the event payload, so this
+    /// method always marks the entry. *plate* is audit-only — implementations
+    /// record it and never use it to choose the rider.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the trait keeps the roster method's explicit identity, plate, flag and reason"
+        reason = "the trait keeps the roster method's explicit identity, plate and audit reason"
     )]
-    fn set_entry_dnf(&mut self, id: &EntryId, plate: &str, rider: bool, reason: &str);
+    fn set_entry_dnf(&mut self, id: &EntryId, plate: &str, reason: &str);
 
     /// Move a rider into another entry.
     ///

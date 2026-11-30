@@ -71,10 +71,10 @@ impl RosterView for Roster {
     /// Set the live or retired entry's status to DNF.
     ///
     /// The ride engine keeps a per-rider DNF set itself and never asks the
-    /// roster to mark a single rider, so *rider* is ignored. *plate* is
+    /// roster to mark a single rider, so this marks the whole entry. *plate* is
     /// recorded in the audit; *reason* stays with the engine's own DNF event.
     /// An unknown id is a silent no-op, because the trait method cannot fail.
-    fn set_entry_dnf(&mut self, id: &EntryId, plate: &str, _rider: bool, _reason: &str) {
+    fn set_entry_dnf(&mut self, id: &EntryId, plate: &str, _reason: &str) {
         let Some(entry) = self.entry_mut(id) else {
             return;
         };

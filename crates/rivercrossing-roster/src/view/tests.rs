@@ -203,7 +203,7 @@ fn test_view_entries_maps_a_relay_rider_without_a_plate() {
 fn test_view_entries_reports_a_dnf_entry() {
     let mut roster = pooled();
     let id = team(&mut roster, "Team A", &[("Alex", "1"), ("Bo", "2")]);
-    RosterView::set_entry_dnf(&mut roster, &id, "1", false, "bike broke");
+    RosterView::set_entry_dnf(&mut roster, &id, "1", "bike broke");
 
     assert_eq!(RosterView::entries(&roster)[0].is_dnf, true);
 }
@@ -404,7 +404,7 @@ fn test_view_set_entry_dnf_sets_the_entry_status() {
     let mut roster = pooled();
     let id = team(&mut roster, "Team A", &[("Alex", "1"), ("Bo", "2")]);
 
-    RosterView::set_entry_dnf(&mut roster, &id, "1", false, "bike broke");
+    RosterView::set_entry_dnf(&mut roster, &id, "1", "bike broke");
 
     assert_eq!(
         roster
@@ -420,7 +420,7 @@ fn test_view_set_entry_dnf_makes_the_snapshot_report_dnf() {
     let mut roster = pooled();
     let id = team(&mut roster, "Team A", &[("Alex", "1"), ("Bo", "2")]);
 
-    RosterView::set_entry_dnf(&mut roster, &id, "1", false, "bike broke");
+    RosterView::set_entry_dnf(&mut roster, &id, "1", "bike broke");
 
     assert_eq!(RosterView::entries(&roster)[0].is_dnf, true);
 }
@@ -430,27 +430,11 @@ fn test_view_set_entry_dnf_accepts_a_retired_entry() {
     let mut roster = pooled();
     let id = dissolved_solo(&mut roster);
 
-    RosterView::set_entry_dnf(&mut roster, &id, "1", false, "bike broke");
+    RosterView::set_entry_dnf(&mut roster, &id, "1", "bike broke");
 
     assert_eq!(
         RosterView::entry(&roster, &id).map(|snap| snap.is_dnf),
         Some(true)
-    );
-}
-
-#[test]
-fn test_view_set_entry_dnf_ignores_the_rider_flag() {
-    let mut roster = pooled();
-    let id = team(&mut roster, "Team A", &[("Alex", "1"), ("Bo", "2")]);
-
-    RosterView::set_entry_dnf(&mut roster, &id, "1", true, "bike broke");
-
-    assert_eq!(
-        roster
-            .entry_by_key(&id.0)
-            .expect("the entry is known")
-            .status,
-        EntryStatus::Dnf
     );
 }
 
@@ -460,7 +444,7 @@ fn test_view_set_entry_dnf_given_an_unknown_id_is_a_silent_no_op() {
     let id = team(&mut roster, "Team A", &[("Alex", "1"), ("Bo", "2")]);
     let events = roster.audit_log().len();
 
-    RosterView::set_entry_dnf(&mut roster, &EntryId("missing".to_owned()), "1", false, "x");
+    RosterView::set_entry_dnf(&mut roster, &EntryId("missing".to_owned()), "1", "x");
 
     assert_eq!(roster.audit_log().len(), events);
     assert_eq!(
@@ -477,7 +461,7 @@ fn test_view_set_entry_dnf_audits_the_plate() {
     let mut roster = pooled();
     let id = team(&mut roster, "Team A", &[("Alex", "1"), ("Bo", "2")]);
 
-    RosterView::set_entry_dnf(&mut roster, &id, "2", false, "bike broke");
+    RosterView::set_entry_dnf(&mut roster, &id, "2", "bike broke");
 
     let event = roster.audit_log().last().expect("the mark is audited");
     assert_eq!(event.action, "set_entry_dnf");

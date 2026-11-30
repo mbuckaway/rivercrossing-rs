@@ -251,6 +251,16 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
         self.stopped
     }
 
+    /// Return the instant of the most recent stop, or `None` before the first.
+    ///
+    /// A live [`RideEngine::stop`] records the clock's instant; a replayed
+    /// stop records the payload's own instant, so a reloaded ride restores the
+    /// same instant it stopped at.
+    #[must_use]
+    pub fn stopped_at(&self) -> Option<Timestamp> {
+        self.stopped_at
+    }
+
     /// Return the gun instant, or `None` before the ride starts.
     #[must_use]
     pub fn actual_start(&self) -> Option<Timestamp> {
@@ -403,6 +413,19 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
 }
 
 impl CrossingResult {
+    /// Return the refusal reason when the crossing was refused, or `None` when
+    /// the engine recorded it.
+    ///
+    /// Read this instead of the `lap`, `lap_time` and `entry_*` fields on a
+    /// refusal: those carry their success defaults and name nothing.
+    #[must_use]
+    pub fn refusal(&self) -> Option<&str> {
+        if self.accepted {
+            return None;
+        }
+        self.reason.as_deref()
+    }
+
     /// Return the refusal result for *plate* and *reason*.
     fn refused(plate: &str, reason: impl Into<String>) -> Self {
         Self {
