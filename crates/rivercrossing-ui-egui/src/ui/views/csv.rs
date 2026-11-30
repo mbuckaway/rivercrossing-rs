@@ -44,13 +44,10 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
     ui.push_id("summary_lbl", |ui| {
         let _ = Text::new(summary).show(ui);
     });
-    let conflicts = state
-        .csv_preview
-        .model
-        .as_ref()
-        .map(|model| model.conflicts.clone())
-        .unwrap_or_default();
-    let data = conflict_table(&conflicts);
+    let data = state.csv_preview.model.as_ref().map_or_else(
+        || conflict_table(&[]),
+        |model| conflict_table(&model.conflicts),
+    );
     let _ = table(
         ui,
         state,
@@ -67,7 +64,7 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
         "convert_teams_of_one_chk",
         "Convert teams of one to solo",
     );
-    if !conflicts.is_empty() {
+    if !data.rows.is_empty() {
         // The design puts the warning under the options, next to the Import it disables
         // (`design/mockups/index.html`, `#s-csv`).
         notice(ui, "csv_conflicts_warn", Tone::Warn, WARNING);

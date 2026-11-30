@@ -154,6 +154,14 @@ const fn can_start(phase: RidePhase) -> bool {
     )
 }
 
+/// Return whether the plate entry records: only a live running ride takes a crossing.
+///
+/// The console's plate field, its hint and its Record button all read this one rule.
+#[must_use]
+pub(crate) const fn entry_open(phase: RidePhase) -> bool {
+    matches!(phase, RidePhase::Running)
+}
+
 /// Return whether the §15 correction rows are enabled: a running or reopened ride.
 const fn can_correct(phase: RidePhase) -> bool {
     matches!(phase, RidePhase::Running | RidePhase::Reopened)

@@ -35,7 +35,7 @@ fn report_state(lines: usize) -> Rc<RefCell<AppState>> {
 fn report_fixture(state: &Rc<RefCell<AppState>>) -> Fixture {
     let shown = Rc::clone(state);
     let mut fixture = Fixture::new(move |ui| {
-        body(ui, &mut shown.borrow_mut());
+        body(ui, &shown.borrow());
     });
     fixture.room(Vec2::new(640.0, 760.0));
     UiFonts::new(&I18nScripts).install(fixture.ctx());

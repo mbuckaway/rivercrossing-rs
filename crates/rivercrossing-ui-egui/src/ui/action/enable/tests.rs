@@ -4,7 +4,7 @@
 
 use rstest::rstest;
 
-use super::{GateState, RidePhase, classify, enabled};
+use super::{GateState, RidePhase, classify, enabled, entry_open};
 use crate::ui::action::id::{
     ActionId, MI_AUDIT_TRAIL, MI_CLEAR_RIDE, MI_EXPORT_HTML, MI_LAPS_BOARD, MI_NEW_RIDE,
     MI_PREVIEW_HTML_BROWSER, MI_PREVIEW_PDF_BROWSER, MI_PREVIEW_POSTER_HTML_BROWSER,
@@ -33,6 +33,24 @@ fn open_gate(phase: RidePhase) -> GateState {
         pdf_export: true,
         show_times: true,
     }
+}
+
+#[rstest]
+#[case::none(RidePhase::None, false)]
+#[case::draft(RidePhase::Draft, false)]
+#[case::running(RidePhase::Running, true)]
+#[case::stopped(RidePhase::RunningStopped, false)]
+#[case::finished(RidePhase::Finished, false)]
+#[case::reopened(RidePhase::Reopened, false)]
+fn test_entry_open_given_each_phase_opens_only_a_running_ride(
+    #[case] phase: RidePhase,
+    #[case] expected: bool,
+) {
+    // Act
+    let open = entry_open(phase);
+
+    // Assert: a stopped, finished, reopened or draft ride records no crossing.
+    assert_eq!(open, expected);
 }
 
 #[rstest]

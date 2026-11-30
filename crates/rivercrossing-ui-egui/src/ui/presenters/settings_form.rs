@@ -40,6 +40,9 @@ pub(crate) const TEXT_SIZE_CHOICES: [(&str, &str); 4] = [
 /// The floor for the stored average rider speed, in km/h, and the settings dialog's spin start.
 pub(crate) const MIN_AVG_SPEED: f64 = 1.0;
 
+/// The ceiling for the settings dialog's average rider speed spin, in km/h.
+pub(crate) const MAX_AVG_SPEED: f64 = 200.0;
+
 /// The refusal for an appearance outside the three spellings.
 const APPEARANCE_UNKNOWN: &str = "Appearance must be system, light or dark";
 

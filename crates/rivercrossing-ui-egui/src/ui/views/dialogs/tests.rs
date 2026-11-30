@@ -5,9 +5,10 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use craft::behavior::SelectionChange;
 use craft::egui::{Color32, Key, Modifiers, Rect, Shape, Vec2};
 use craft::theme::{Srgba, Variant};
-use craft::ui::contract::Sizing;
+use craft::ui::contract::{CollectionEvent, Sizing};
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::runtime::access::Role;
 use craft::ui::runtime::env::Env;
@@ -20,7 +21,8 @@ use rstest::rstest;
 use super::{
     Activation, CONTROL_SIZING, DEFAULT, NARROW, SMALL_BUTTON_HEIGHT, SmallState, WIDE, activation,
     button_label, button_role, decimal_value, dialog_title, field_caption, message_body,
-    message_spans, radio_group, select_value, show, small_button, small_look, split, tier, triple,
+    message_spans, radio_group, select_value, show, small_button, small_look, split, tab_pick,
+    tier, triple,
 };
 use crate::ui::dialogs::spec::{Button, DialogSpec, spec};
 use crate::ui::state::AppState;
@@ -28,6 +30,72 @@ use crate::ui::state::AppState;
 /// Return the frozen contract of *id*; the test fixtures name frozen dialogs only.
 fn dialog(id: &str) -> &'static DialogSpec {
     spec(id).expect("the fixture names a frozen dialog")
+}
+
+// ------------------------------------------------------------------- tab pick
+
+#[test]
+fn test_tab_pick_given_a_selection_change_picks_its_last_key() {
+    // Arrange: a multi-key selection, whose last key is the lead.
+    let events = vec![CollectionEvent::<u8, ()>::Selection(SelectionChange::Set(
+        vec![0, 1],
+    ))];
+
+    // Act
+    let picked = tab_pick(&events, None);
+
+    // Assert
+    assert_eq!(picked, Some(1));
+}
+
+#[test]
+fn test_tab_pick_given_an_activation_picks_its_key() {
+    // Arrange: Enter or a double click on the first tab.
+    let events = vec![CollectionEvent::<u8, ()>::Activate(0)];
+
+    // Act
+    let picked = tab_pick(&events, None);
+
+    // Assert
+    assert_eq!(picked, Some(0));
+}
+
+#[test]
+fn test_tab_pick_given_an_empty_selection_takes_the_overflow_pick() {
+    // Arrange: a selection change clearing the strip, and the overflow menu's pick beside it.
+    let events = vec![CollectionEvent::<u8, ()>::Selection(SelectionChange::Set(
+        Vec::new(),
+    ))];
+
+    // Act
+    let picked = tab_pick(&events, Some(1));
+
+    // Assert
+    assert_eq!(picked, Some(1));
+}
+
+#[test]
+fn test_tab_pick_given_another_event_takes_the_overflow_pick() {
+    // Arrange: an event the strip reports that names no tab, and the overflow menu's pick.
+    let events = vec![CollectionEvent::<u8, ()>::EmptyActivated];
+
+    // Act
+    let picked = tab_pick(&events, Some(1));
+
+    // Assert
+    assert_eq!(picked, Some(1));
+}
+
+#[test]
+fn test_tab_pick_given_no_event_and_no_overflow_pick_returns_none() {
+    // Arrange: a pass with no tab input.
+    let events: Vec<CollectionEvent<u8, ()>> = Vec::new();
+
+    // Act
+    let picked = tab_pick(&events, None);
+
+    // Assert
+    assert_eq!(picked, None);
 }
 
 #[test]
@@ -1215,6 +1283,25 @@ fn test_show_given_a_frozen_dialog_renders_its_mockup_tier(#[case] id: &'static 
         (width - expected).abs() <= 4.0,
         "{id} renders {width:.1} not {expected:.0}"
     );
+}
+
+#[test]
+fn test_show_given_no_open_dialog_draws_nothing() {
+    // Arrange: a state whose stack is empty, as at launch.
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    let shown = Rc::clone(&state);
+    let mut fixture = Fixture::new(move |ui| show(ui, &mut shown.borrow_mut()));
+    fixture.room(Vec2::new(800.0, 600.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(2);
+
+    // Act
+    let painted = fixture.texts().len();
+    let dialog = fixture.by_role(Role::DIALOG).len();
+
+    // Assert: no dialog frame and no text shows.
+    assert_eq!(painted, 0);
+    assert_eq!(dialog, 0);
 }
 
 #[test]

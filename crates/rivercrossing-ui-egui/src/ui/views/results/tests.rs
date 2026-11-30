@@ -13,6 +13,7 @@ use rivercrossing_ride::{
     EntryMode, PlateModel, RideConfig, RideConfigParams, RideEngine, SnapshotKind, SystemClock,
 };
 use rivercrossing_roster::roster::Roster;
+use rstest::rstest;
 
 use super::body;
 use crate::ui::presenters::results::{StandingsModel, StandingsRowModel};
@@ -60,6 +61,35 @@ fn ride() -> LoadedRide {
     .expect("the fixture config");
     let roster =
         Roster::new(EntryMode::Mixed, 4, PlateModel::RiderPooled, Some(SEED)).expect("the roster");
+    let shoe = Shoe::new(8, 1, 7, JokersMode::Total).expect("the fixture shoe");
+    let engine = RideEngine::new(config.clone(), shoe, SystemClock, roster.clone());
+    LoadedRide {
+        ride_id: 1,
+        config,
+        roster,
+        engine,
+    }
+}
+
+/// Return a loaded solo ride from the in-memory engine.
+fn solo_ride() -> LoadedRide {
+    let config = RideConfig::new(RideConfigParams {
+        name: RIDE_NAME.to_owned(),
+        event_date: time::Date::from_calendar_date(2026, time::Month::June, 13)
+            .expect("the mockup date"),
+        venue: "GORBA Park".to_owned(),
+        lap_km: 7.5,
+        organizer: "GORBA".to_owned(),
+        scorer: "M. Buckaway".to_owned(),
+        entry_mode: EntryMode::Solo,
+        plate_model: PlateModel::RiderPooled,
+        min_lap_s: 1200,
+        planned_duration_s: 14_400,
+        ..RideConfigParams::default()
+    })
+    .expect("the fixture config");
+    let roster =
+        Roster::new(EntryMode::Solo, 4, PlateModel::RiderPooled, Some(SEED)).expect("the roster");
     let shoe = Shoe::new(8, 1, 7, JokersMode::Total).expect("the fixture shoe");
     let engine = RideEngine::new(config.clone(), shoe, SystemClock, roster.clone());
     LoadedRide {
@@ -145,6 +175,39 @@ fn test_results_given_the_solo_tab_renders_the_solo_table() {
 
     // Assert: the Solo pane paints its own row, not an empty label.
     assert!(entry.width() > 1.0, "the solo row shows: {entry:?}");
+}
+
+#[test]
+fn test_results_given_a_solo_ride_draws_one_table_without_the_notebook() {
+    // Arrange: a solo ride shows its own standings, whichever notebook tab was stored.
+    let model = StandingsModel {
+        teams: vec![row(1, "River Rats", SnapshotKind::Team)],
+        solo: vec![row(1, "Solo Star", SnapshotKind::Solo)],
+        stale: false,
+    };
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    {
+        let mut app = state.borrow_mut();
+        app.ride = Some(solo_ride());
+        app.results.model = Some(model);
+        app.results.tab = ResultsTab::Teams;
+    }
+
+    // Act
+    let fixture = results_fixture(&state);
+
+    // Assert: the Solo columns paint, the solo row shows and no Teams/Solo notebook does.
+    assert_eq!(
+        shown_headers(&fixture),
+        [
+            "Place", "Plate", "Entry", "Laps", "Hand", "Best 5", "Draw", "Total"
+        ]
+    );
+    assert!(text_rect(&fixture, "Solo Star").width() > 1.0);
+    assert!(
+        fixture.by_label("Teams").is_none(),
+        "a solo ride draws no notebook"
+    );
 }
 
 #[test]
@@ -265,6 +328,48 @@ fn test_results_given_an_open_ride_draws_no_headline_line() {
         "the Teams table headers paint"
     );
     assert!(!headline, "the dialog draws no headline above the notebook");
+}
+
+#[rstest]
+#[case::teams("Teams", ResultsTab::Solo, ResultsTab::Teams)]
+#[case::solo("Solo", ResultsTab::Teams, ResultsTab::Solo)]
+fn test_results_clicking_a_tab_shows_that_tab(
+    #[case] label: &str,
+    #[case] start: ResultsTab,
+    #[case] expected: ResultsTab,
+) {
+    // Arrange: the notebook starts on the tab the click leaves.
+    let model = StandingsModel {
+        teams: vec![row(1, "River Rats", SnapshotKind::Team)],
+        solo: vec![row(1, "Solo Star", SnapshotKind::Solo)],
+        stale: false,
+    };
+    let state = results_state(model, start);
+    let mut fixture = results_fixture(&state);
+    let tab = fixture.by_label(label).expect("the notebook tab");
+
+    // Act
+    fixture.click(&tab);
+
+    // Assert: the click reaches the notebook's stored tab.
+    assert_eq!(state.borrow().results.tab, expected);
+}
+
+#[test]
+fn test_results_given_an_open_ride_without_a_model_draws_nothing() {
+    // Arrange: a ride is open but its standings have not been built.
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    state.borrow_mut().ride = Some(ride());
+
+    // Act
+    let fixture = results_fixture(&state);
+
+    // Assert: neither the notebook nor an empty table paints.
+    assert_eq!(shown_headers(&fixture), Vec::<&str>::new());
+    assert!(
+        fixture.by_label("Teams").is_none(),
+        "no notebook without a model"
+    );
 }
 
 /// Return the column headers the fixture paints, left to right.

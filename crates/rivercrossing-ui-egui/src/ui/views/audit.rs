@@ -11,6 +11,9 @@ use crate::ui::presenters::audit;
 use crate::ui::state::AppState;
 use crate::ui::table_fit::FitColumn;
 
+#[cfg(test)]
+mod tests;
+
 /// The audit rows' visible height before the table scrolls.
 const VISIBLE_ROWS: u16 = 8;
 
@@ -24,9 +27,14 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
         let mut choices: Vec<(&'static str, &'static str)> =
             vec![(audit::ALL_ACTIONS, audit::ALL_ACTIONS)];
         choices.extend(audit::ACTION_CHOICES.iter().copied());
-        let stored = state.audit.action.clone();
-        if let Some(picked) = select_value(ui, "action_choice", "Action filter", &stored, &choices)
-        {
+        let picked = select_value(
+            ui,
+            "action_choice",
+            "Action filter",
+            &state.audit.action,
+            &choices,
+        );
+        if let Some(picked) = picked {
             picked.clone_into(&mut state.audit.action);
         }
     });

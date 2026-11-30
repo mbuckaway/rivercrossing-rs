@@ -23,25 +23,25 @@ const SECONDS_PER_HOUR: i64 = 3600;
 const SECONDS_PER_MINUTE: i64 = 60;
 
 /// The oracle's default deck count (spec §4).
-const DEFAULT_DECKS: u32 = 8;
+pub(crate) const DEFAULT_DECKS: u32 = 8;
 
 /// The oracle's default lap length in kilometres (the setup canvas).
-const DEFAULT_LAP_KM: f64 = 8.0;
+pub(crate) const DEFAULT_LAP_KM: f64 = 8.0;
 
 /// The oracle's default joker count per deck or per shoe.
-const DEFAULT_JOKERS_PER_DECK: u32 = 1;
+pub(crate) const DEFAULT_JOKERS_PER_DECK: u32 = 1;
 
 /// The oracle's default largest team (R-12).
-const DEFAULT_TEAM_SIZE: u32 = 4;
+pub(crate) const DEFAULT_TEAM_SIZE: u32 = 4;
 
 /// The `cap_choice` item that stores no cap.
-const CAP_DISABLED: &str = "Disabled";
+pub(crate) const CAP_DISABLED: &str = "Disabled";
 
 /// The lowest stored card cap.
-const CAP_MIN: u32 = 5;
+pub(crate) const CAP_MIN: u32 = 5;
 
 /// The highest stored card cap.
-const CAP_MAX: u32 = 20;
+pub(crate) const CAP_MAX: u32 = 20;
 
 /// The jokers mode that spends a joker per deck.
 const JOKERS_PER_DECK: &str = "per_deck";

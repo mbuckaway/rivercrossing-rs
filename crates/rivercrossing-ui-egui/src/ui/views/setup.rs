@@ -20,46 +20,18 @@ use rivercrossing_cards::JokersMode;
 use rivercrossing_ride::{EntryMode, PlateModel};
 
 use super::dialogs::{
-    field_caption, focus_ring, iso_date_field, notice, pair, radio_group, small_button,
-    stack_decimal_field, stack_select, stack_text_field, stack_whole_field, triple,
+    field_caption, focus_ring, iso_date_field, notice, pair, radio_group, select_owned,
+    small_button, stack_decimal_field, stack_text_field, stack_whole_field, triple,
+};
+use crate::ui::logo::PREVIEW_SIDE;
+use crate::ui::presenters::setup::{
+    CAP_DISABLED, CAP_MAX, CAP_MIN, DEFAULT_DECKS, DEFAULT_JOKERS_PER_DECK, DEFAULT_LAP_KM,
+    DEFAULT_TEAM_SIZE,
 };
 use crate::ui::state::AppState;
 
 #[cfg(test)]
 mod tests;
-
-/// The `cap_choice` items: no cap, then one per cap in 5..=20.
-const CAP_CHOICES: [(&str, &str); 17] = [
-    ("Disabled", "Disabled"),
-    ("5", "5"),
-    ("6", "6"),
-    ("7", "7"),
-    ("8", "8"),
-    ("9", "9"),
-    ("10", "10"),
-    ("11", "11"),
-    ("12", "12"),
-    ("13", "13"),
-    ("14", "14"),
-    ("15", "15"),
-    ("16", "16"),
-    ("17", "17"),
-    ("18", "18"),
-    ("19", "19"),
-    ("20", "20"),
-];
-
-/// The default lap length in kilometres, matching the presenter's New Ride defaults.
-const DEFAULT_LAP_KM: f64 = 8.0;
-
-/// The default team size, matching the presenter's New Ride defaults.
-const DEFAULT_TEAM: f64 = 4.0;
-
-/// The default shoe size, matching the presenter's New Ride defaults.
-const DEFAULT_DECKS: f64 = 8.0;
-
-/// The default joker count, matching the presenter's New Ride defaults.
-const DEFAULT_JOKERS: f64 = 1.0;
 
 /// The persistent notice: which fields the ride's start locks.
 const LOCK_NOTICE: &str =
@@ -118,8 +90,33 @@ fn identity_group(ui: &mut Ui, state: &mut AppState) {
     });
     pair(ui, |left, right| {
         stack_text_field(left, state, "min_lap_input", "Min lap (M:SS)");
-        stack_select(right, state, "cap_choice", "Card cap", &CAP_CHOICES);
+        cap_field(right, state);
     });
+}
+
+/// Show the card-cap select: no cap, then one item per cap in the presenter's own range.
+///
+/// The presenter's [`CAP_MIN`]..=[`CAP_MAX`] is the validator's window, so the select and the
+/// refusal cannot drift apart.
+fn cap_field(ui: &mut Ui, state: &mut AppState) {
+    let choices = cap_choices();
+    let stored = state
+        .dialogs
+        .field("cap_choice")
+        .unwrap_or_default()
+        .to_owned();
+    field_caption(ui, "Card cap");
+    if let Some(picked) = select_owned(ui, "cap_choice", "Card cap", &stored, &choices) {
+        let _ = state.dialogs.set_field("cap_choice", picked);
+    }
+}
+
+/// Return the card-cap items: the no-cap item, then one per cap in the presenter's range.
+fn cap_choices() -> Vec<(String, String)> {
+    std::iter::once(CAP_DISABLED.to_owned())
+        .chain((CAP_MIN..=CAP_MAX).map(|cap| cap.to_string()))
+        .map(|text| (text.clone(), text))
+        .collect()
 }
 
 /// Show the entry and plate-model choices and the card counts as the design's three-column grid.
@@ -131,7 +128,7 @@ fn format_group(ui: &mut Ui, state: &mut AppState) {
             state,
             "team_size_spin",
             "Team size",
-            DEFAULT_TEAM,
+            f64::from(DEFAULT_TEAM_SIZE),
             2.0..=9.0,
         );
         plate_model_radio(third, state);
@@ -142,7 +139,7 @@ fn format_group(ui: &mut Ui, state: &mut AppState) {
             state,
             "decks_spin",
             "Decks",
-            DEFAULT_DECKS,
+            f64::from(DEFAULT_DECKS),
             1.0..=20.0,
         );
         stack_whole_field(
@@ -150,7 +147,7 @@ fn format_group(ui: &mut Ui, state: &mut AppState) {
             state,
             "jokers_spin",
             "Jokers",
-            DEFAULT_JOKERS,
+            f64::from(DEFAULT_JOKERS_PER_DECK),
             0.0..=9.0,
         );
         jokers_radio(third, state);
@@ -357,7 +354,7 @@ fn logo_group(ui: &mut Ui, state: &mut AppState) {
             .and_then(|name| name.to_str())
         {
             ui.add_space(Env::of(ui).tokens.space.pad.regular);
-            let _ = pill(ui, format!("{name} · 64×64"));
+            let _ = pill(ui, format!("{name} · {PREVIEW_SIDE}×{PREVIEW_SIDE}"));
         }
         ui.add_space(Env::of(ui).tokens.space.pad.regular);
         let status = if picking {

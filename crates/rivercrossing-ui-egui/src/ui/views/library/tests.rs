@@ -6,10 +6,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use craft::egui::Vec2;
+use craft::theme::Variant;
+use craft::theme::variant::{Emphasis, Tone};
 use craft::ui::display::Badge;
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::runtime::access::Role;
 use craft::ui::testing::Fixture;
+use rivercrossing_ride::RideStatus;
+use rstest::rstest;
 
 use super::body;
 use crate::ui::presenters::library::RideRowModel;
@@ -21,19 +25,19 @@ fn rows() -> Vec<RideRowModel> {
         RideRowModel {
             name: "GORBA EPIC 2026".to_owned(),
             date: "2026-06-13".to_owned(),
-            status: "RUNNING".to_owned(),
+            status: RideStatus::Running,
             entries: 175,
         },
         RideRowModel {
             name: "Spring Classic".to_owned(),
             date: "2026-04-18".to_owned(),
-            status: "FINISHED".to_owned(),
+            status: RideStatus::Finished,
             entries: 142,
         },
         RideRowModel {
             name: "Test Ride #4".to_owned(),
             date: "2026-03-02".to_owned(),
-            status: "DRAFT".to_owned(),
+            status: RideStatus::Draft,
             entries: 0,
         },
     ]
@@ -82,6 +86,33 @@ fn test_library_body_given_a_running_ride_shows_the_status_word() {
 
     // Assert: the badge says what its tone means.
     assert!(shown, "the RUNNING badge shows its word");
+}
+
+#[rstest]
+#[case::draft(RideStatus::Draft, Tone::Neutral)]
+#[case::running(RideStatus::Running, Tone::Good)]
+#[case::finished(RideStatus::Finished, Tone::Info)]
+#[case::reopened(RideStatus::Reopened, Tone::Warn)]
+fn test_library_body_given_each_status_paints_the_badge_in_its_tone(
+    #[case] status: RideStatus,
+    #[case] tone: Tone,
+) {
+    // Arrange: one ride in the given lifecycle status.
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    state.borrow_mut().library.rows = vec![RideRowModel {
+        name: "Spring Classic".to_owned(),
+        date: "2026-04-18".to_owned(),
+        status,
+        entries: 0,
+    }];
+
+    // Act
+    let fixture = library_fixture(&state);
+    let painted = fixture.styles_of(std::any::type_name::<Badge>());
+    let variant = painted.first().map(|seen| seen.variant);
+
+    // Assert: the design pairs each lifecycle state with one tone.
+    assert_eq!(variant, Some(Variant::look(Emphasis::Soft, tone)));
 }
 
 #[test]

@@ -17,7 +17,8 @@ use rivercrossing_cards::JokersMode;
 use rivercrossing_ride::{EntryMode, PlateModel};
 use rstest::rstest;
 
-use super::{body, earlier, reordered, slot_at};
+use super::{body, cap_choices, earlier, reordered, slot_at};
+use crate::ui::presenters::setup::{CAP_DISABLED, CAP_MAX, CAP_MIN};
 use crate::ui::state::{AppState, SetupRadios};
 
 /// Return a blank state with the ride-setup dialog open, so its fields can be seeded.
@@ -349,6 +350,23 @@ fn test_body_frozen_control_cases_cover_the_registry() {
 
     // Assert: every frozen id has a case, so no control escapes the access-tree check.
     assert_eq!(covered, listed);
+}
+
+#[test]
+fn test_cap_choices_given_the_presenters_range_lists_no_cap_then_every_cap() {
+    // Act
+    let choices = cap_choices();
+    let names: Vec<&str> = choices.iter().map(|(name, _)| name.as_str()).collect();
+    let values: Vec<&str> = choices.iter().map(|(_, value)| value.as_str()).collect();
+
+    // Assert: the no-cap item leads, then one item per cap in the presenter's validator range,
+    // with each item storing the text it shows.
+    assert_eq!(names.first().copied(), Some(CAP_DISABLED));
+    let expected: Vec<String> = (CAP_MIN..=CAP_MAX).map(|cap| cap.to_string()).collect();
+    let expected: Vec<&str> = expected.iter().map(String::as_str).collect();
+    let caps: Vec<&str> = names.iter().skip(1).copied().collect();
+    assert_eq!(caps, expected);
+    assert_eq!(values, names);
 }
 
 // --------------------------------------------------------------------- the logo

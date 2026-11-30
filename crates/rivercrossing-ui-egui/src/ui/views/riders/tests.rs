@@ -9,11 +9,16 @@ use craft::egui::{Rect, Vec2};
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::runtime::access::Role;
 use craft::ui::testing::Fixture;
-use rivercrossing_ride::EntryId;
+use rivercrossing_cards::{JokersMode, Shoe};
+use rivercrossing_ride::{
+    EntryId, EntryMode, PlateModel, RideConfig, RideConfigParams, RideEngine, SystemClock,
+};
+use rivercrossing_roster::roster::Roster;
+use rivercrossing_roster::types::Rider;
 
 use super::{DELETE_NOTICE, PLATE_NOTICE, editor_body, form_body, selection_at};
 use crate::ui::presenters::riders::RiderRow;
-use crate::ui::state::{AppState, RiderEditorRow, RiderSelection};
+use crate::ui::state::{AppState, LoadedRide, RiderEditorRow, RiderSelection};
 
 /// Return one editor row over entry `e1`.
 #[expect(
@@ -26,6 +31,7 @@ fn row(plate: &str, name: &str, team: &str, rider_index: usize) -> RiderEditorRo
             plate: plate.to_owned(),
             name: name.to_owned(),
             team: team.to_owned(),
+            sex: None,
         },
         entry: EntryId("e1".to_owned()),
         rider_index,
@@ -71,11 +77,71 @@ fn add_state() -> Rc<RefCell<AppState>> {
     state
 }
 
+/// Return a ride holding one solo rider, "Ada Lovelace" on plate `123`, recorded F.
+fn ride_with_rider() -> LoadedRide {
+    let config = RideConfig::new(RideConfigParams {
+        name: "GORBA EPIC 2026".to_owned(),
+        event_date: time::Date::from_calendar_date(2026, time::Month::June, 13)
+            .expect("the mockup date"),
+        venue: "GORBA Park".to_owned(),
+        lap_km: 7.5,
+        organizer: "GORBA".to_owned(),
+        scorer: "M. Buckaway".to_owned(),
+        entry_mode: EntryMode::Mixed,
+        plate_model: PlateModel::RiderPooled,
+        min_lap_s: 1200,
+        planned_duration_s: 14_400,
+        ..RideConfigParams::default()
+    })
+    .expect("the fixture config");
+    let mut roster = Roster::new(EntryMode::Mixed, 4, PlateModel::RiderPooled, Some(7))
+        .expect("the fixture roster");
+    roster
+        .create_solo_entry(
+            Rider {
+                first_name: "Ada".to_owned(),
+                last_name: "Lovelace".to_owned(),
+                sex: Some("F".to_owned()),
+                ..Rider::default()
+            },
+            "123",
+        )
+        .expect("the fixture rider");
+    let shoe = Shoe::new(8, 1, 7, JokersMode::Total).expect("the fixture shoe");
+    let engine = RideEngine::new(config.clone(), shoe, SystemClock, roster.clone());
+    LoadedRide {
+        ride_id: 1,
+        config,
+        roster,
+        engine,
+    }
+}
+
+/// Return a state whose rider editor is open over the one-rider ride, the rider selected.
+fn ride_editor_state() -> Rc<RefCell<AppState>> {
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    {
+        let mut app = state.borrow_mut();
+        app.ride = Some(ride_with_rider());
+        app.open_rider_editor();
+        let row = app
+            .rider_editor
+            .rows
+            .first()
+            .expect("the roster row")
+            .clone();
+        app.rider_editor.selected = Some(RiderSelection {
+            entry: row.entry,
+            rider_index: row.rider_index,
+        });
+    }
+    state
+}
+
 /// Return a fixture showing the rider editor body over *state* in a wide room.
 fn editor_fixture(state: &Rc<RefCell<AppState>>) -> Fixture {
     body_fixture(state, Vec2::new(1100.0, 900.0), editor_body)
 }
-
 /// Return a fixture showing the Add rider form over *state*.
 fn form_fixture(state: &Rc<RefCell<AppState>>) -> Fixture {
     body_fixture(state, Vec2::new(760.0, 720.0), form_body)
@@ -195,6 +261,49 @@ fn test_editor_lists_the_sex_column_after_name() {
     // Assert
     assert!(same_row(name, sex), "Sex shares the header row: {name:?}");
     assert!(sex.min.x > name.min.x, "Sex follows Name: {sex:?}");
+}
+
+#[test]
+fn test_editor_shows_the_riders_recorded_sex_in_the_sex_cell() {
+    // Arrange: the ride's one rider is recorded F.
+    let state = ride_editor_state();
+
+    // Act
+    let fixture = editor_fixture(&state);
+
+    // Assert: the row carries the record's own sex into its cell.
+    assert!(
+        fixture.texts().iter().any(|run| run.text == "F"),
+        "the Sex cell shows the recorded sex"
+    );
+}
+
+#[test]
+fn test_editor_clicking_add_rider_in_this_pass_keeps_the_forms_own_prefill() {
+    // Arrange: the editor shows the selected rider, "Ada Lovelace" on plate 123.
+    let state = ride_editor_state();
+    let mut fixture = editor_fixture(&state);
+    let add = fixture.by_label("Add rider…").expect("the Add button");
+
+    // Act: the click opens the Add form on top of the editor in this same pass.
+    fixture.click(&add);
+
+    // Assert: the editor's record did not overwrite the form's preloaded fields.
+    let shown = state.borrow();
+    assert_eq!(
+        shown.dialogs.top().map(|dialog| dialog.id),
+        Some("add_rider_dlg")
+    );
+    assert_eq!(
+        shown.dialogs.field("first_name_input"),
+        Some(""),
+        "the Add form keeps its blank first name"
+    );
+    assert_ne!(
+        shown.dialogs.field("plate_input"),
+        Some("123"),
+        "the Add form keeps its own plate, not the editor's record"
+    );
 }
 
 // ----------------------------------------------------------------- the notices

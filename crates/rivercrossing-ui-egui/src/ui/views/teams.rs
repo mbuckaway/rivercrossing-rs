@@ -13,6 +13,7 @@ use craft::theme::variant::Tone;
 use craft::ui::buttons::Button;
 use craft::ui::contract::{Props as _, Show as _};
 use craft::ui::display::{Badge, Shade, Text};
+use craft::ui::runtime::env::Env;
 
 use super::dialogs::{
     COUNT, NAME, TableData, TableRow, field_caption, notice, small_button, split, stack_flag,
@@ -275,11 +276,7 @@ fn logo_row(ui: &mut Ui, state: &mut AppState) {
         .and_then(|entry| state.team_logo(entry));
     field_caption(ui, LOGO_CARD);
     ui.horizontal(|ui| {
-        let gap = craft::ui::runtime::env::Env::of(ui)
-            .tokens
-            .space
-            .pad
-            .regular;
+        let gap = Env::of(ui).tokens.space.pad.regular;
         ui.push_id("logo_bmp", |ui| {
             let _ = Text::new(card.clone().unwrap_or_else(|| NO_PREVIEW.to_owned())).show(ui);
         });

@@ -4,15 +4,16 @@
 
 use std::borrow::Cow;
 
-use craft::behavior::{DisplayOrder, ItemSource, SelectionChange};
+use craft::behavior::{DisplayOrder, ItemSource};
 use craft::egui::Ui;
 use craft::theme::variant::Tone;
-use craft::ui::contract::{CollectionEvent, Show as _, ShowCollection as _};
+use craft::ui::contract::{Show as _, ShowCollection as _};
 use craft::ui::display::{Shade, Text};
-use craft::ui::tabs::{Tab, TabStrip, TabStripOutput};
+use craft::ui::tabs::{Tab, TabStrip};
 
 use super::dialogs::{
-    BEST5, DRAW, HAND, KIND, LAP, NAME, PLACE, PLATE, TOTAL, TableData, TableRow, notice, table,
+    BEST5, DRAW, HAND, KIND, LAP, NAME, PLACE, PLATE, TOTAL, TableData, TableRow, notice, tab_pick,
+    table,
 };
 use crate::ui::presenters::results::StandingsRowModel;
 use crate::ui::state::AppState;
@@ -43,10 +44,11 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
         let _ = Text::new(NO_STANDINGS_NO_RIDE).shade(Shade::Muted).show(ui);
         return;
     }
-    let Some(model) = state.results.model.clone() else {
-        return;
+    let is_stale = match state.results.model.as_ref() {
+        Some(model) => model.stale,
+        None => return,
     };
-    if model.stale {
+    if is_stale {
         // The design puts the notice above the notebook (`design/mockups/index.html`, `#s-results`).
         notice(ui, "stale_infobar", Tone::Warn, STALE_NOTE);
     }
@@ -55,28 +57,42 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
         .as_ref()
         .is_some_and(|ride| ride.config.entry_mode == rivercrossing_ride::EntryMode::Solo);
     if solo_only {
-        standings_list(ui, state, "standings_list", &solo_standings(&model.solo));
-    } else {
-        notebook(ui, state);
-        match state.results.tab {
-            ResultsTab::Teams => {
-                standings_list(
-                    ui,
-                    state,
-                    "teams_standings_list",
-                    &team_standings(&model.teams),
-                );
-            }
-            ResultsTab::Solo => {
-                standings_list(
-                    ui,
-                    state,
-                    "solo_standings_list",
-                    &solo_standings(&model.solo),
-                );
-            }
-        }
+        let Some(data) = solo_table(state) else {
+            return;
+        };
+        standings_list(ui, state, "standings_list", &data);
+        return;
     }
+    notebook(ui, state);
+    let Some(data) = standings_table(state) else {
+        return;
+    };
+    let id = match state.results.tab {
+        ResultsTab::Teams => "teams_standings_list",
+        ResultsTab::Solo => "solo_standings_list",
+    };
+    standings_list(ui, state, id, &data);
+}
+
+/// Return the Solo pane's table, built under the model's borrow so the table call keeps the state.
+fn solo_table(state: &AppState) -> Option<TableData> {
+    state
+        .results
+        .model
+        .as_ref()
+        .map(|model| solo_standings(&model.solo))
+}
+
+/// Return the table of the tab the notebook shows, built under the model's borrow.
+fn standings_table(state: &AppState) -> Option<TableData> {
+    state
+        .results
+        .model
+        .as_ref()
+        .map(|model| match state.results.tab {
+            ResultsTab::Teams => team_standings(&model.teams),
+            ResultsTab::Solo => solo_standings(&model.solo),
+        })
 }
 
 /// Show one standings table under its frozen id.
@@ -100,22 +116,9 @@ fn notebook(ui: &mut Ui, state: &mut AppState) {
                 })
         })
         .inner;
-    if let Some(picked) = tab_pick(&out) {
+    if let Some(picked) = tab_pick(&out.response.events, out.picked) {
         state.results.tab = tab_of(picked);
     }
-}
-
-/// Return the tab the user picked: a selection change, an activation, or the overflow menu's pick.
-fn tab_pick(out: &TabStripOutput<u8>) -> Option<u8> {
-    out.response
-        .events
-        .iter()
-        .find_map(|event| match event {
-            CollectionEvent::Selection(SelectionChange::Set(keys)) => keys.last().copied(),
-            CollectionEvent::Activate(key) => Some(*key),
-            _ => None,
-        })
-        .or(out.picked)
 }
 
 /// Return the tab key the displayed tab shows.

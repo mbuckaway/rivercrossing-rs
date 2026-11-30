@@ -13,7 +13,7 @@
 
 use std::borrow::Cow;
 
-use craft::behavior::{ColumnKey, DisplayOrder, IconId, ItemSource, Selection, SelectionChange};
+use craft::behavior::{ColumnKey, DisplayOrder, IconId, ItemSource, Selection};
 use craft::egui::{Align, Color32, Id, Layout, Sense, Ui, UiBuilder, Vec2, vec2};
 use craft::theme::variant::{Emphasis, Tone};
 use craft::theme::{Srgba, TypeRole, Variant};
@@ -21,7 +21,7 @@ use craft::ui::bars::{Bar, BarKind};
 use craft::ui::buttons::Button;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{
-    Bind, CollectionEvent, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
+    Bind, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
 };
 use craft::ui::display::{Badge, Divider, Progress, Shade, Text};
 use craft::ui::list::ListRow;
@@ -31,12 +31,13 @@ use craft::ui::runtime::env::{Env, WindowKey};
 use craft::ui::shell::{AppShell, Title, TitleBar};
 use craft::ui::style::UiTokens;
 use craft::ui::table::Table;
-use craft::ui::tabs::{Tab, TabStrip, TabStripOutput};
+use craft::ui::tabs::{Tab, TabStrip};
 use craft::ui::text::TextField;
 use rivercrossing_ride::{RideStatus, RosterView};
 
+use super::dialogs::tab_pick;
 use super::menu;
-use crate::ui::action::enable::{GateState, RidePhase, enabled, ride_open};
+use crate::ui::action::enable::{GateState, enabled, entry_open, ride_open};
 use crate::ui::action::id::{
     ActionId, MI_AUDIT_TRAIL, MI_CHECK_RIDER_ISSUES, MI_OPEN_LIBRARY, MI_RIDER_EDITOR,
     MI_STANDINGS, MI_START_RIDE, MI_STOP_RIDE, MI_TEAM_EDITOR, MI_UNDO_CROSSING, WX_ID_PREFERENCES,
@@ -577,6 +578,16 @@ fn logo_tile(ui: &mut Ui, state: &AppState) {
     crate::ui::logo::tile(ui, state, path);
 }
 
+/// The ride header's six read-outs: each value's frozen id, its caption and its cell width.
+const HEADER_STATS: [(&str, &str, f32); 6] = [
+    ("ride_name_value", "Ride", 170.0),
+    ("ride_date_value", "Date", 100.0),
+    ("ride_venue_value", "Venue", 120.0),
+    ("ride_organizer_value", "Organizer", 110.0),
+    ("ride_scorer_value", "Scorer", 100.0),
+    ("ride_lap_km_value", "Lap km", 70.0),
+];
+
 /// Show the six ride identity read-outs, every one an em dash until a ride is open.
 fn ride_values(ui: &mut Ui, state: &AppState) {
     let blank = || NO_VALUE.to_owned();
@@ -591,12 +602,10 @@ fn ride_values(ui: &mut Ui, state: &AppState) {
         ),
         None => (blank(), blank(), blank(), blank(), blank(), blank()),
     };
-    stat(ui, "ride_name_value", "Ride", name, 170.0);
-    stat(ui, "ride_date_value", "Date", date, 100.0);
-    stat(ui, "ride_venue_value", "Venue", venue, 120.0);
-    stat(ui, "ride_organizer_value", "Organizer", organizer, 110.0);
-    stat(ui, "ride_scorer_value", "Scorer", scorer, 100.0);
-    stat(ui, "ride_lap_km_value", "Lap km", lap_km, 70.0);
+    let values = [name, date, venue, organizer, scorer, lap_km];
+    for ((id, caption, width), value) in HEADER_STATS.into_iter().zip(values) {
+        stat(ui, id, caption, value, width);
+    }
 }
 
 /// Show one label-over-value statistic, the design's header unit; the value carries its frozen id.
@@ -733,7 +742,7 @@ fn clock_column(ui: &mut Ui, view: ClockView, width: f32) {
     reason = "the layout nests one builder closure per container, which the egui builder API requires"
 )]
 fn entry_row(ui: &mut Ui, state: &mut AppState, width: f32) {
-    let entry_open = state.phase() == RidePhase::Running;
+    let entry_open = entry_open(state.phase());
     let hint = if entry_open {
         ENTRY_OPEN_HINT
     } else {
@@ -1083,7 +1092,7 @@ fn review_panel(ui: &mut Ui, state: &mut AppState, room: f32) {
                 )
             })
             .inner;
-        if let Some(picked) = tab_pick(&out) {
+        if let Some(picked) = tab_pick(&out.response.events, out.picked) {
             state.console_tab = tab_of(picked);
         }
         match state.console_tab {
@@ -1091,19 +1100,6 @@ fn review_panel(ui: &mut Ui, state: &mut AppState, room: f32) {
             ConsoleTab::NeedsReview => review_tab(ui, state),
         }
     });
-}
-
-/// Return the tab the user picked: a selection change or an activation, else the overflow menu's pick.
-fn tab_pick(out: &TabStripOutput<u8>) -> Option<u8> {
-    out.response
-        .events
-        .iter()
-        .find_map(|event| match event {
-            CollectionEvent::Selection(SelectionChange::Set(keys)) => keys.last().copied(),
-            CollectionEvent::Activate(key) => Some(*key),
-            _ => None,
-        })
-        .or(out.picked)
 }
 
 /// Return the tab key the displayed tab shows.
@@ -1256,7 +1252,7 @@ fn review_tab(ui: &mut Ui, state: &mut AppState) {
                     .clicked()
             })
             .inner;
-        if review && let Some(plate) = first_plate.clone() {
+        if review && let Some(plate) = first_plate {
             open_plate = Some(plate);
         }
     });

@@ -8,6 +8,7 @@ use std::rc::Rc;
 use craft::egui::{Color32, Event, Id, Rect, Shape, Ui, Vec2};
 use craft::theme::Srgba;
 use craft::ui::fonts::{I18nScripts, UiFonts};
+use craft::ui::runtime::access::Role;
 use craft::ui::runtime::env::Env;
 use craft::ui::testing::Fixture;
 use rivercrossing_cards::{JokersMode, Shoe};
@@ -15,18 +16,19 @@ use rivercrossing_ride::{
     EntryMode, PlateModel, RideConfig, RideConfigParams, RideEngine, SystemClock,
 };
 use rivercrossing_roster::roster::Roster;
+use rivercrossing_roster::types::Rider;
 use rstest::rstest;
 
 use super::{
-    FEED_TABLE, MIXED_RIDES_ONLY, NEEDS_RIDE, NO_AUDIT_ROWS, NOT_AVAILABLE_NOW, docks,
-    feed_columns, header, rail, rail_activate, rail_entry, rail_hint,
+    FEED_TABLE, MIXED_RIDES_ONLY, NEEDS_RIDE, NO_AUDIT_ROWS, NOT_AVAILABLE_NOW, docks, entry_row,
+    feed_columns, header, rail, rail_activate, rail_entry, rail_hint, review_panel,
 };
 use crate::ui::action::enable::{GateState, RidePhase};
 use crate::ui::action::id::{
     ActionId, MI_AUDIT_TRAIL, MI_CHECK_RIDER_ISSUES, MI_OPEN_LIBRARY, MI_RIDER_EDITOR,
     MI_STANDINGS, MI_START_RIDE, MI_TEAM_EDITOR, WX_ID_PREFERENCES,
 };
-use crate::ui::state::{AppState, LoadedRide};
+use crate::ui::state::{AppState, ConsoleTab, LoadedRide};
 
 /// Return the gate a running mixed ride gives, with an audit row when `has_audit_row` is set.
 fn mixed_running_gate(has_audit_row: bool) -> GateState {
@@ -489,6 +491,105 @@ fn test_header_with_a_ride_shows_each_value_under_its_frozen_id() {
     assert_eq!(name_of("current_lap_lbl"), Some("0".to_owned()));
 }
 
+// ------------------------------------------------------------------ the entry row
+
+/// Return a loaded ride whose engine has started, so the plate entry is open.
+fn started_ride() -> LoadedRide {
+    let mut ride = fixture_ride();
+    // The engine refuses to start a roster with no riders, so the fixture adds one.
+    ride.roster
+        .create_solo_entry(
+            Rider {
+                first_name: "Ada".to_owned(),
+                last_name: "Lovelace".to_owned(),
+                ..Rider::default()
+            },
+            "101",
+        )
+        .expect("the fixture rider is added");
+    let shoe = Shoe::new(8, 1, 7, JokersMode::Total).expect("the fixture shoe");
+    ride.engine = RideEngine::new(ride.config.clone(), shoe, SystemClock, ride.roster.clone());
+    ride.engine.start(None).expect("the fixture ride starts");
+    ride
+}
+
+/// Return a fixture showing the console's plate-entry row over *state*.
+fn entry_fixture(state: &Rc<RefCell<AppState>>) -> Fixture {
+    let shown = Rc::clone(state);
+    let mut fixture = Fixture::new(move |ui| {
+        entry_row(ui, &mut shown.borrow_mut(), 1000.0);
+    });
+    fixture.room(Vec2::new(1100.0, 140.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(2);
+    fixture
+}
+
+#[test]
+fn test_entry_row_with_no_ride_closes_the_plate_and_the_record_button() {
+    // Arrange: the launch state, with no ride running.
+    let state = Rc::new(RefCell::new(AppState::blank()));
+
+    // Act
+    let fixture = entry_fixture(&state);
+    let plate = fixture
+        .by_role(Role::TEXT_INPUT)
+        .first()
+        .map(|target| target.node)
+        .expect("the plate field shows");
+    let record = fixture
+        .by_label(super::labels::RECORD_LABEL)
+        .expect("the Record button shows");
+    let hint = fixture
+        .texts()
+        .iter()
+        .any(|run| run.text == "start the ride to record");
+
+    // Assert: the closed entry is disabled and its hint says why.
+    assert!(
+        fixture.tree().is_disabled_key(plate),
+        "the plate field is closed"
+    );
+    assert!(
+        fixture.tree().is_disabled_key(record.node),
+        "Record is disabled"
+    );
+    assert!(hint, "the plate hint names how to open the entry");
+}
+
+#[test]
+fn test_entry_row_on_a_running_ride_opens_the_plate_and_the_record_button() {
+    // Arrange: a started ride.
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    state.borrow_mut().ride = Some(started_ride());
+
+    // Act
+    let fixture = entry_fixture(&state);
+    let plate = fixture
+        .by_role(Role::TEXT_INPUT)
+        .first()
+        .map(|target| target.node)
+        .expect("the plate field shows");
+    let record = fixture
+        .by_label(super::labels::RECORD_LABEL)
+        .expect("the Record button shows");
+    let closed_hint = fixture
+        .texts()
+        .iter()
+        .any(|run| run.text == "start the ride to record");
+
+    // Assert: the open entry takes input and Record records.
+    assert!(
+        !fixture.tree().is_disabled_key(plate),
+        "the plate field is open"
+    );
+    assert!(
+        !fixture.tree().is_disabled_key(record.node),
+        "Record is enabled"
+    );
+    assert!(!closed_hint, "the closed hint is gone once the entry opens");
+}
+
 // -------------------------------------------------------- export outcome
 
 /// Return a fixture showing the status bar over *state*.
@@ -542,6 +643,41 @@ fn test_status_bar_given_the_open_action_queues_the_file() {
     // Assert
     let queued = state.borrow().open_export.clone();
     assert_eq!(queued, Some(path));
+}
+
+// ------------------------------------------------------------- the review notebook
+
+/// Return a fixture showing the console's review notebook over *state*.
+fn review_fixture(state: &Rc<RefCell<AppState>>) -> Fixture {
+    let shown = Rc::clone(state);
+    let mut fixture = Fixture::new(move |ui| {
+        review_panel(ui, &mut shown.borrow_mut(), 320.0);
+    });
+    fixture.room(Vec2::new(700.0, 420.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(3);
+    fixture
+}
+
+#[rstest]
+#[case::riders("Riders", ConsoleTab::NeedsReview, ConsoleTab::Riders)]
+#[case::needs_review("Needs Review", ConsoleTab::Riders, ConsoleTab::NeedsReview)]
+fn test_review_panel_clicking_a_tab_shows_that_tab(
+    #[case] label: &str,
+    #[case] start: ConsoleTab,
+    #[case] expected: ConsoleTab,
+) {
+    // Arrange: the notebook starts on the tab the click leaves.
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    state.borrow_mut().console_tab = start;
+    let mut fixture = review_fixture(&state);
+    let tab = fixture.by_label(label).expect("the review tab");
+
+    // Act
+    fixture.click(&tab);
+
+    // Assert: the click reaches the notebook's stored tab.
+    assert_eq!(state.borrow().console_tab, expected);
 }
 
 // ------------------------------------------------------------- the feed columns

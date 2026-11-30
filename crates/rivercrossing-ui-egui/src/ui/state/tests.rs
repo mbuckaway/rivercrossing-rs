@@ -2965,7 +2965,7 @@ fn test_set_library_rows_renders_and_clamps_the_selection() {
     // Assert
     assert_eq!(state.library.rows.len(), 2);
     assert_eq!(state.library.rows[0].name, "GORBA EPIC 2026");
-    assert_eq!(state.library.rows[0].status, "RUNNING");
+    assert_eq!(state.library.rows[0].status, RideStatus::Running);
     assert_eq!(state.library.rows[0].date, "2026-09-20");
     assert_eq!(state.library.selected, None);
 }

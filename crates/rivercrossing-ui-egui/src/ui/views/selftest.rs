@@ -18,7 +18,7 @@ mod tests;
 pub(crate) const REPORT_HEIGHT: f32 = 280.0;
 
 /// Show the self-test lines in a bounded panel that scrolls.
-pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
+pub(crate) fn body(ui: &mut Ui, state: &AppState) {
     let lines = &state.selftest_lines;
     let _ = Stack::new()
         .id_salt("selftest_panel")
