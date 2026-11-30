@@ -14,14 +14,10 @@ impl ActionId {
     }
 
     /// Wrap a name so the table can look it up. An unknown name is not an action.
+    ///
+    /// Only the unit tests build an id this way; production names every id from a constant.
     #[must_use]
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the unknown-name arm is pinned by the state and registry tests"
-        )
-    )]
+    #[cfg(test)]
     pub(crate) const fn from_name(name: &'static str) -> Self {
         Self(name)
     }

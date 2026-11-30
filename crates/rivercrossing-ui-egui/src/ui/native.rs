@@ -141,24 +141,26 @@ fn unavailable_override() -> Override {
 
 /// Build the message box that one pending request asks.
 fn message_box(pending: &PendingNative, title: &str, message: &str) -> Message {
-    let (level, buttons) = match pending.dialog {
-        NativeDialog::Confirm | NativeDialog::Prompt => {
-            (MessageLevel::Info, MessageButtons::OkCancel)
-        }
-        NativeDialog::Danger => (MessageLevel::Warning, MessageButtons::OkCancel),
-        NativeDialog::Error => (MessageLevel::Error, MessageButtons::Ok),
+    let level = match (pending.dialog, &pending.then) {
+        // A failed publish is an error, whatever the dialog kind asks for.
+        (_, NativeTask::RetryPublish) | (NativeDialog::Error, _) => MessageLevel::Error,
+        (NativeDialog::Confirm | NativeDialog::Prompt, _) => MessageLevel::Info,
+        (NativeDialog::Danger, _) => MessageLevel::Warning,
     };
-    let (level, buttons) = match &pending.then {
-        NativeTask::OpenPublished { .. } => (
-            level,
-            MessageButtons::OkCancelCustom("Open".to_owned(), "OK".to_owned()),
-        ),
-        NativeTask::RetryPublish => (
-            MessageLevel::Error,
-            MessageButtons::OkCancelCustom("Retry".to_owned(), "Cancel".to_owned()),
-        ),
-        NativeTask::ExportFile { .. } => (level, MessageButtons::Ok),
-        _ => (level, buttons),
+    let buttons = match &pending.then {
+        NativeTask::OpenPublished { .. } => {
+            MessageButtons::OkCancelCustom("Open".to_owned(), "OK".to_owned())
+        }
+        NativeTask::RetryPublish => {
+            MessageButtons::OkCancelCustom("Retry".to_owned(), "Cancel".to_owned())
+        }
+        NativeTask::ExportFile { .. } => MessageButtons::Ok,
+        _ => match pending.dialog {
+            NativeDialog::Confirm | NativeDialog::Prompt | NativeDialog::Danger => {
+                MessageButtons::OkCancel
+            }
+            NativeDialog::Error => MessageButtons::Ok,
+        },
     };
     Message {
         level,

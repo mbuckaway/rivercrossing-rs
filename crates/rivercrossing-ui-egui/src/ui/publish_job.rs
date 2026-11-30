@@ -78,6 +78,14 @@ pub(crate) enum PublishOutcome {
     Cancelled,
 }
 
+/// The site a publish talks to: its base URL and the account's credentials.
+///
+/// Every writer call needs both, so they travel together.
+struct Site<'a> {
+    base_url: &'a str,
+    auth: &'a BasicAuth,
+}
+
 /// Run one publish attempt, checking the operator's cancel request at each checkpoint.
 ///
 /// # Errors
@@ -94,14 +102,18 @@ pub(crate) fn run_publish(
         export_input::render_wordpress_full(&start.input)?
     };
     let auth = BasicAuth::new(start.form.username.as_str(), start.form.password.as_str());
+    let site = Site {
+        base_url: &start.form.base_url,
+        auth: &auth,
+    };
     if is_cancelled() {
         return Ok(PublishOutcome::Cancelled);
     }
-    let page_id = writer.find(&start.form.base_url, &auth, &start.form.slug)?;
+    let page_id = writer.find(site.base_url, site.auth, &start.form.slug)?;
     if is_cancelled() {
         return Ok(PublishOutcome::Cancelled);
     }
-    let parent = resolve_parent(writer, &start.form.base_url, &auth, &start.form.parent)?;
+    let parent = resolve_parent(writer, &site, &start.form.parent)?;
     if is_cancelled() {
         return Ok(PublishOutcome::Cancelled);
     }
@@ -113,7 +125,7 @@ pub(crate) fn run_publish(
         parent,
         page_id,
     };
-    let page = writer.publish(&start.form.base_url, &auth, &draft)?;
+    let page = writer.publish(site.base_url, site.auth, &draft)?;
     Ok(PublishOutcome::Published(page))
 }
 
@@ -126,16 +138,7 @@ pub(crate) fn run_publish(
 /// # Errors
 ///
 /// Return the site's own sentence when the slug lookup fails.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the resolver needs the writer, the site's base URL and credentials, and the typed parent"
-)]
-fn resolve_parent(
-    writer: &dyn PageWriter,
-    base_url: &str,
-    auth: &BasicAuth,
-    parent: &str,
-) -> Result<i64, String> {
+fn resolve_parent(writer: &dyn PageWriter, site: &Site<'_>, parent: &str) -> Result<i64, String> {
     let trimmed = parent.trim();
     if trimmed.is_empty() {
         return Ok(0);
@@ -143,5 +146,5 @@ fn resolve_parent(
     if let Ok(id) = trimmed.parse::<i64>() {
         return Ok(id);
     }
-    Ok(writer.find(base_url, auth, trimmed)?.unwrap_or(0))
+    Ok(writer.find(site.base_url, site.auth, trimmed)?.unwrap_or(0))
 }

@@ -19,29 +19,14 @@ pub(crate) const USER_GUIDE: &str = include_str!("../../../../docs/user-guide.ht
 
 /// Open *path* with the platform's default handler.
 ///
+/// This is the same `craft` opener the export previews use, so the guide and a preview open
+/// alike. The path goes through `to_string_lossy` exactly as the preview route does.
+///
 /// # Errors
 ///
 /// Return the opener's own sentence when it cannot start.
 pub(crate) fn open_in_browser(path: &Path) -> Result<(), String> {
-    let (program, leading) = opener_for(std::env::consts::OS);
-    std::process::Command::new(program)
-        .args(leading)
-        .arg(path)
-        .spawn()
-        .map(|_child| ())
-        .map_err(|error| format!("{program}: {error}"))
-}
-
-/// Return the opener program and its leading arguments for one OS name.
-///
-/// `open` is macOS, `xdg-open` is the freedesktop opener, and Windows routes `start` through the
-/// command interpreter because `start` is a shell builtin.
-pub(crate) fn opener_for(os: &str) -> (&'static str, &'static [&'static str]) {
-    match os {
-        "macos" => ("open", &[]),
-        "windows" => ("cmd", &["/C", "start", ""]),
-        _ => ("xdg-open", &[]),
-    }
+    craft::platform::open::open_external(&path.to_string_lossy())
 }
 
 /// Write the bundled guide into *directory* and return the written path.

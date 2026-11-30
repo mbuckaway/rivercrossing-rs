@@ -4,8 +4,10 @@
 
 use std::collections::BTreeMap;
 
+use rstest::rstest;
+
 use super::{DialogError, DialogEvent, DialogStack, Focus, Key, OpenDialog};
-use crate::ui::dialogs::spec::Button;
+use crate::ui::dialogs::spec::{Button, DialogSpec};
 
 /// Build a stack whose only dialog carries an id that the registry does not hold.
 fn stack_with_an_unknown_dialog() -> DialogStack {
@@ -15,7 +17,6 @@ fn stack_with_an_unknown_dialog() -> DialogStack {
             opener: None,
             fields: BTreeMap::new(),
             focus: Focus::Button(Button::Ok),
-            confirmed_button: None,
         }],
         transitions: Vec::new(),
     }
@@ -351,20 +352,6 @@ fn test_open_given_a_window_that_is_not_a_dialog_errors() {
 }
 
 #[test]
-fn test_a_fresh_dialog_has_no_confirmed_button() -> Result<(), DialogError> {
-    // Arrange
-    let mut stack = DialogStack::default();
-    stack.open("start_blocked_dlg", None)?;
-
-    // Act
-    let confirmed = stack.top().map(|dialog| dialog.confirmed_button);
-
-    // Assert
-    assert_eq!(confirmed, Some(None));
-    Ok(())
-}
-
-#[test]
 fn test_confirm_given_a_dialog_missing_from_the_registry_errors() {
     // Arrange
     let mut stack = stack_with_an_unknown_dialog();
@@ -441,94 +428,229 @@ fn test_activate_given_no_dialog_errors() {
     assert_eq!(event, Err(DialogError::NotOpen));
 }
 
-#[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one table over all 30 dialog specs keeps each dialog's four assertions together"
-)]
-fn test_every_dialog_esc_enter_focus_and_opener_follow_its_spec() {
-    use crate::ui::dialogs::spec::DIALOGS;
+/// Return the frozen contract of *id*, which every case names from the dialog registry.
+fn contract(id: &'static str) -> DialogSpec {
+    *crate::ui::dialogs::spec::spec(id).expect("the case names a frozen dialog")
+}
 
-    for spec in DIALOGS {
-        // The safe button: Enter activates the cancel button on a destructive dialog.
-        let enter_button = if spec.destructive {
-            spec.cancel
-        } else {
-            spec.default
-        };
-        let expected_focus = spec
-            .first_field
-            .map_or(Focus::Button(enter_button), Focus::Field);
-
-        // Esc cancels, reporting the opener.
-        let mut stack = DialogStack::default();
-        stack
-            .open(spec.id, Some("main_frame"))
-            .unwrap_or_else(|error| panic!("{} did not open: {error:?}", spec.id));
-        assert_eq!(
-            stack.top().map(|dialog| dialog.focus.clone()),
-            Some(expected_focus.clone()),
-            "{} opens on {}",
-            spec.id,
-            spec.first_field.unwrap_or("its primary button")
-        );
-        assert!(
-            matches!(
-                spec.cancel,
-                Button::Cancel | Button::Close | Button::Custom("cancel_btn")
-            ),
-            "{}'s Esc button {:?} is not the safe one",
-            spec.id,
-            spec.cancel
-        );
-        let escaped = stack
-            .key(Key::Escape)
-            .unwrap_or_else(|error| panic!("{} Esc failed: {error:?}", spec.id));
-        assert_eq!(
-            escaped,
-            Some(DialogEvent::Cancelled {
-                id: spec.id,
-                opener: Some("main_frame"),
-            }),
-            "{} Esc cancels and returns focus to the opener",
-            spec.id
-        );
-        assert_eq!(stack.top(), None, "{} closed on Esc", spec.id);
-
-        // Enter activates the safe default and reports the opener.
-        let mut stack = DialogStack::default();
-        stack
-            .open(spec.id, Some("main_frame"))
-            .unwrap_or_else(|error| panic!("{} did not open: {error:?}", spec.id));
-        let confirmed = stack
-            .key(Key::Enter)
-            .unwrap_or_else(|error| panic!("{} Enter failed: {error:?}", spec.id));
-        assert_eq!(
-            confirmed,
-            Some(DialogEvent::Confirmed {
-                id: spec.id,
-                button: enter_button,
-                opener: Some("main_frame"),
-            }),
-            "{} Enter activates {:?}",
-            spec.id,
-            enter_button
-        );
-        assert_eq!(stack.top(), None, "{} closed on Enter", spec.id);
-
-        // Closing with no recorded opener reports none, never a stale window.
-        let mut stack = DialogStack::default();
-        stack
-            .open(spec.id, None)
-            .unwrap_or_else(|error| panic!("{} did not open: {error:?}", spec.id));
-        assert_eq!(
-            stack.cancel(),
-            Ok(DialogEvent::Cancelled {
-                id: spec.id,
-                opener: None,
-            }),
-            "{} cancels without an opener",
-            spec.id
-        );
+/// Return the button Enter activates for *spec*: the cancel button on a destructive dialog.
+fn enter_button(spec: DialogSpec) -> Button {
+    if spec.destructive {
+        spec.cancel
+    } else {
+        spec.default
     }
+}
+
+#[rstest]
+#[case::ride_setup("ride_setup_dlg")]
+#[case::start_blocked("start_blocked_dlg")]
+#[case::exit_running("exit_running_dlg")]
+#[case::delete_ride("delete_ride_dlg")]
+#[case::resume("resume_dlg")]
+#[case::set_start("set_start_dlg")]
+#[case::about("about_dlg")]
+#[case::shortcuts("shortcuts_dlg")]
+#[case::rider_editor("rider_editor_dlg")]
+#[case::add_rider("add_rider_dlg")]
+#[case::csv_preview("csv_preview_dlg")]
+#[case::team_editor("team_editor_dlg")]
+#[case::add_team("add_team_dlg")]
+#[case::rider_issues("rider_issues_dlg")]
+#[case::edit_crossing("edit_crossing_dlg")]
+#[case::manual_deal("manual_deal_dlg")]
+#[case::dnf_confirm("dnf_confirm_dlg")]
+#[case::void_card_confirm("void_card_confirm_dlg")]
+#[case::ride_library("ride_library_dlg")]
+#[case::audit("audit_dlg")]
+#[case::settings("settings_dlg")]
+#[case::selftest("selftest_dlg")]
+#[case::crossing_detail("crossing_detail_dlg")]
+#[case::crossing_number("crossing_number_dlg")]
+#[case::results("results_dlg")]
+#[case::publish_wordpress("publish_wordpress_dlg")]
+#[case::publish_running("publish_running_dlg")]
+#[case::simulation("simulation_dlg")]
+#[case::sim_running("sim_running_dlg")]
+#[case::feature_unavailable("feature_unavailable_dlg")]
+fn test_a_dialog_opens_on_its_spec_focus(#[case] id: &'static str) -> Result<(), DialogError> {
+    // Arrange
+    let spec = contract(id);
+    let mut stack = DialogStack::default();
+
+    // Act
+    stack.open(id, Some("main_frame"))?;
+
+    // Assert
+    assert_eq!(
+        stack.top().map(|dialog| dialog.focus.clone()),
+        Some(
+            spec.first_field
+                .map_or(Focus::Button(enter_button(spec)), Focus::Field)
+        )
+    );
+    Ok(())
+}
+
+#[rstest]
+#[case::ride_setup("ride_setup_dlg")]
+#[case::start_blocked("start_blocked_dlg")]
+#[case::exit_running("exit_running_dlg")]
+#[case::delete_ride("delete_ride_dlg")]
+#[case::resume("resume_dlg")]
+#[case::set_start("set_start_dlg")]
+#[case::about("about_dlg")]
+#[case::shortcuts("shortcuts_dlg")]
+#[case::rider_editor("rider_editor_dlg")]
+#[case::add_rider("add_rider_dlg")]
+#[case::csv_preview("csv_preview_dlg")]
+#[case::team_editor("team_editor_dlg")]
+#[case::add_team("add_team_dlg")]
+#[case::rider_issues("rider_issues_dlg")]
+#[case::edit_crossing("edit_crossing_dlg")]
+#[case::manual_deal("manual_deal_dlg")]
+#[case::dnf_confirm("dnf_confirm_dlg")]
+#[case::void_card_confirm("void_card_confirm_dlg")]
+#[case::ride_library("ride_library_dlg")]
+#[case::audit("audit_dlg")]
+#[case::settings("settings_dlg")]
+#[case::selftest("selftest_dlg")]
+#[case::crossing_detail("crossing_detail_dlg")]
+#[case::crossing_number("crossing_number_dlg")]
+#[case::results("results_dlg")]
+#[case::publish_wordpress("publish_wordpress_dlg")]
+#[case::publish_running("publish_running_dlg")]
+#[case::simulation("simulation_dlg")]
+#[case::sim_running("sim_running_dlg")]
+#[case::feature_unavailable("feature_unavailable_dlg")]
+fn test_a_dialog_esc_cancels_and_returns_focus(
+    #[case] id: &'static str,
+) -> Result<(), DialogError> {
+    // Arrange
+    let spec = contract(id);
+    let mut stack = DialogStack::default();
+    stack.open(id, Some("main_frame"))?;
+
+    // Act
+    let event = stack.key(Key::Escape);
+
+    // Assert
+    assert!(
+        matches!(
+            spec.cancel,
+            Button::Cancel | Button::Close | Button::Custom("cancel_btn")
+        ),
+        "{id}'s Esc button {:?} is not the safe one",
+        spec.cancel
+    );
+    assert_eq!(
+        event,
+        Ok(Some(DialogEvent::Cancelled {
+            id,
+            opener: Some("main_frame"),
+        }))
+    );
+    assert_eq!(stack.top(), None);
+    Ok(())
+}
+
+#[rstest]
+#[case::ride_setup("ride_setup_dlg")]
+#[case::start_blocked("start_blocked_dlg")]
+#[case::exit_running("exit_running_dlg")]
+#[case::delete_ride("delete_ride_dlg")]
+#[case::resume("resume_dlg")]
+#[case::set_start("set_start_dlg")]
+#[case::about("about_dlg")]
+#[case::shortcuts("shortcuts_dlg")]
+#[case::rider_editor("rider_editor_dlg")]
+#[case::add_rider("add_rider_dlg")]
+#[case::csv_preview("csv_preview_dlg")]
+#[case::team_editor("team_editor_dlg")]
+#[case::add_team("add_team_dlg")]
+#[case::rider_issues("rider_issues_dlg")]
+#[case::edit_crossing("edit_crossing_dlg")]
+#[case::manual_deal("manual_deal_dlg")]
+#[case::dnf_confirm("dnf_confirm_dlg")]
+#[case::void_card_confirm("void_card_confirm_dlg")]
+#[case::ride_library("ride_library_dlg")]
+#[case::audit("audit_dlg")]
+#[case::settings("settings_dlg")]
+#[case::selftest("selftest_dlg")]
+#[case::crossing_detail("crossing_detail_dlg")]
+#[case::crossing_number("crossing_number_dlg")]
+#[case::results("results_dlg")]
+#[case::publish_wordpress("publish_wordpress_dlg")]
+#[case::publish_running("publish_running_dlg")]
+#[case::simulation("simulation_dlg")]
+#[case::sim_running("sim_running_dlg")]
+#[case::feature_unavailable("feature_unavailable_dlg")]
+fn test_a_dialog_enter_activates_its_safe_default(
+    #[case] id: &'static str,
+) -> Result<(), DialogError> {
+    // Arrange
+    let spec = contract(id);
+    let mut stack = DialogStack::default();
+    stack.open(id, Some("main_frame"))?;
+
+    // Act
+    let event = stack.key(Key::Enter);
+
+    // Assert
+    assert_eq!(
+        event,
+        Ok(Some(DialogEvent::Confirmed {
+            id,
+            button: enter_button(spec),
+            opener: Some("main_frame"),
+        }))
+    );
+    assert_eq!(stack.top(), None);
+    Ok(())
+}
+
+#[rstest]
+#[case::ride_setup("ride_setup_dlg")]
+#[case::start_blocked("start_blocked_dlg")]
+#[case::exit_running("exit_running_dlg")]
+#[case::delete_ride("delete_ride_dlg")]
+#[case::resume("resume_dlg")]
+#[case::set_start("set_start_dlg")]
+#[case::about("about_dlg")]
+#[case::shortcuts("shortcuts_dlg")]
+#[case::rider_editor("rider_editor_dlg")]
+#[case::add_rider("add_rider_dlg")]
+#[case::csv_preview("csv_preview_dlg")]
+#[case::team_editor("team_editor_dlg")]
+#[case::add_team("add_team_dlg")]
+#[case::rider_issues("rider_issues_dlg")]
+#[case::edit_crossing("edit_crossing_dlg")]
+#[case::manual_deal("manual_deal_dlg")]
+#[case::dnf_confirm("dnf_confirm_dlg")]
+#[case::void_card_confirm("void_card_confirm_dlg")]
+#[case::ride_library("ride_library_dlg")]
+#[case::audit("audit_dlg")]
+#[case::settings("settings_dlg")]
+#[case::selftest("selftest_dlg")]
+#[case::crossing_detail("crossing_detail_dlg")]
+#[case::crossing_number("crossing_number_dlg")]
+#[case::results("results_dlg")]
+#[case::publish_wordpress("publish_wordpress_dlg")]
+#[case::publish_running("publish_running_dlg")]
+#[case::simulation("simulation_dlg")]
+#[case::sim_running("sim_running_dlg")]
+#[case::feature_unavailable("feature_unavailable_dlg")]
+fn test_a_dialog_cancel_without_an_opener_reports_none(
+    #[case] id: &'static str,
+) -> Result<(), DialogError> {
+    // Arrange
+    let mut stack = DialogStack::default();
+    stack.open(id, None)?;
+
+    // Act
+    let event = stack.cancel();
+
+    // Assert
+    assert_eq!(event, Ok(DialogEvent::Cancelled { id, opener: None }));
+    Ok(())
 }

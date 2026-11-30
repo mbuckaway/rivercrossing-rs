@@ -45,6 +45,52 @@ pub struct Candidate {
 /// Return an error when the action id is unknown, the window scope is set, no node matches, or
 /// more than one node matches without a window.
 pub fn resolve(selector: &Selector, candidates: &[Candidate]) -> Result<Rect, String> {
+    match_unique(selector, candidates).map(|found| found.bounds)
+}
+
+/// The role and the label that a selector compares against.
+pub(crate) trait Labelled {
+    /// Return the AccessKit role spelling.
+    fn role(&self) -> &str;
+    /// Return the label, when the node has one.
+    fn label(&self) -> Option<&str>;
+}
+
+impl Labelled for Candidate {
+    fn role(&self) -> &str {
+        &self.role
+    }
+
+    fn label(&self) -> Option<&str> {
+        self.label.as_deref()
+    }
+}
+
+/// Return the one item `selector` names, or the reason it names none or many.
+///
+/// The role compares case-insensitively and the label exactly. A window scope is an error while
+/// the live tree is root-only, and more than one match needs that scope to disambiguate.
+pub(crate) fn match_unique<'a, T: Labelled>(
+    selector: &Selector,
+    items: &'a [T],
+) -> Result<&'a T, String> {
+    let (role, label) = selector_target(selector)?;
+    let matching: Vec<&T> = items
+        .iter()
+        .filter(|item| item.role().eq_ignore_ascii_case(role) && item.label() == Some(label))
+        .collect();
+    match matching.as_slice() {
+        [] => Err(format!("no node matches role `{role}` and label `{label}`")),
+        [found] => Ok(*found),
+        many => Err(format!(
+            "{} nodes match role `{role}` and label `{label}`; a window scope is required",
+            many.len()
+        )),
+    }
+}
+
+/// Return the role and label `selector` names, or the reason it cannot be resolved.
+fn selector_target(selector: &Selector) -> Result<(&str, &str), String> {
     let (role, label) = match selector {
         Selector::Action { action } => {
             action_target(action).ok_or_else(|| format!("unknown action `{action}`"))?
@@ -60,20 +106,7 @@ pub fn resolve(selector: &Selector, candidates: &[Candidate]) -> Result<Rect, St
             "window-scoped selectors are not supported at EPIC-10 (window `{window}`)"
         ));
     }
-    let matching: Vec<&Candidate> = candidates
-        .iter()
-        .filter(|candidate| {
-            candidate.role.eq_ignore_ascii_case(role) && candidate.label.as_deref() == Some(label)
-        })
-        .collect();
-    match matching.as_slice() {
-        [] => Err(format!("no node matches role `{role}` and label `{label}`")),
-        [found] => Ok(found.bounds),
-        many => Err(format!(
-            "{} nodes match role `{role}` and label `{label}`; a window scope is required",
-            many.len()
-        )),
-    }
+    Ok((role, label))
 }
 
 /// The AccessKit role and label of the on-screen control an action id names.

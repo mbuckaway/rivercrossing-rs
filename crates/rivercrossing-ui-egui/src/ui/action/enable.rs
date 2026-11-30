@@ -98,6 +98,8 @@ fn classify(action: ActionId, gate: GateState) -> Option<bool> {
         id::MI_PREVIEW_HTML_BROWSER => is_finished(gate.phase) && gate.html_export,
         id::MI_PREVIEW_POSTER_HTML_BROWSER => is_finished(gate.phase) && gate.poster_export,
         id::MI_PREVIEW_PDF_BROWSER => is_finished(gate.phase) && gate.pdf_export,
+        // Unreachable for a frozen id: `test_classify_every_frozen_action_has_a_gate` walks every
+        // row of `ACTIONS` and fails until a new id is classified here.
         _ => return None,
     })
 }

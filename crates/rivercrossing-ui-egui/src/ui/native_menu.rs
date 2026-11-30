@@ -49,24 +49,21 @@ impl NativeBar {
         // One window: AppKit would list it again in the Window menu.
         let options = MacOptions::default().window_list(false);
         self.handle = install_with(ctx, &layout(state).bar, options);
-        if self.handle.is_some() {
-            #[cfg(target_os = "macos")]
-            {
-                let _ = super::macos::retitle_app_menu(APP_NAME);
+        if self.handle.is_none() {
+            // winit's default Quit ends the process without asking; the minimal app menu asks first.
+            if let Err(error) = install_app_menu(ctx, APP_NAME) {
+                writeln!(
+                    std::io::stderr(),
+                    "warning: the app menu did not install: {error}"
+                )
+                .ok();
             }
-            return;
         }
-        // winit's default Quit ends the process without asking; the minimal app menu asks first.
-        if let Err(error) = install_app_menu(ctx, APP_NAME) {
-            writeln!(
-                std::io::stderr(),
-                "warning: the app menu did not install: {error}"
-            )
-            .ok();
-        }
+        // AppKit names the application menu after the process and can overwrite the installed
+        // title; the call is a no-op once the title matches.
         #[cfg(target_os = "macos")]
         {
-            let _ = super::macos::retitle_app_menu(APP_NAME);
+            super::macos::retitle_app_menu(APP_NAME);
         }
     }
 
@@ -98,7 +95,7 @@ impl NativeBar {
         // title; the call is a no-op once the title matches.
         #[cfg(target_os = "macos")]
         {
-            let _ = super::macos::retitle_app_menu(APP_NAME);
+            super::macos::retitle_app_menu(APP_NAME);
         }
     }
 }

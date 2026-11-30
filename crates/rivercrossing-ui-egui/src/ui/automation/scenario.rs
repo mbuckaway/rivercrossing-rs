@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::selector::{Selector, action_target};
+use super::selector::{Labelled, Selector, match_unique};
 
 /// A recorded UI scenario: a version, an id and the steps to run.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -150,33 +150,16 @@ pub struct Node {
 
 /// The one node `selector` names in `tree`.
 fn matched_node<'a>(selector: &Selector, tree: &'a WireTree) -> Result<&'a Node, String> {
-    let (role, label) = match selector {
-        Selector::Action { action } => {
-            action_target(action).ok_or_else(|| format!("unknown action `{action}`"))?
-        }
-        Selector::RoleAndLabel { role, label, .. } => (role.as_str(), label.as_str()),
-    };
-    if let Selector::RoleAndLabel {
-        window: Some(window),
-        ..
-    } = selector
-    {
-        return Err(format!(
-            "window-scoped selectors are not supported at EPIC-10 (window `{window}`)"
-        ));
+    match_unique(selector, &tree.nodes)
+}
+
+impl Labelled for Node {
+    fn role(&self) -> &str {
+        &self.role
     }
-    let matching: Vec<&Node> = tree
-        .nodes
-        .iter()
-        .filter(|node| node.role.eq_ignore_ascii_case(role) && node.name.as_deref() == Some(label))
-        .collect();
-    match matching.as_slice() {
-        [] => Err(format!("no node matches role `{role}` and label `{label}`")),
-        [node] => Ok(*node),
-        many => Err(format!(
-            "{} nodes match role `{role}` and label `{label}`; a window scope is required",
-            many.len()
-        )),
+
+    fn label(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 }
 

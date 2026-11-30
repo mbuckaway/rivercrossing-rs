@@ -28,8 +28,6 @@ pub(crate) struct OpenDialog {
     pub(crate) fields: BTreeMap<String, String>,
     /// The control that holds focus.
     pub(crate) focus: Focus,
-    /// The button Enter activated, when the dialog closes by confirm.
-    pub(crate) confirmed_button: Option<Button>,
 }
 
 /// One dialog transition, for the verbose launch-log trace.
@@ -111,7 +109,6 @@ impl DialogStack {
             opener,
             fields: BTreeMap::new(),
             focus: initial_focus(spec),
-            confirmed_button: None,
         });
         self.transitions.push(DialogTransition { id, opened: true });
         Ok(())
@@ -139,10 +136,9 @@ impl DialogStack {
     ///
     /// Returns `NotOpen` when no dialog is open.
     pub(crate) fn confirm(&mut self) -> Result<DialogEvent, DialogError> {
-        let mut dialog = self.pop()?;
+        let dialog = self.pop()?;
         let spec = spec_of(dialog.id)?;
         let button = primary_button(spec);
-        dialog.confirmed_button = Some(button);
         Ok(DialogEvent::Confirmed {
             id: dialog.id,
             button,
@@ -159,8 +155,7 @@ impl DialogStack {
     ///
     /// Returns `NotOpen` when no dialog is open.
     pub(crate) fn activate(&mut self, button: Button) -> Result<DialogEvent, DialogError> {
-        let mut dialog = self.pop()?;
-        dialog.confirmed_button = Some(button);
+        let dialog = self.pop()?;
         Ok(DialogEvent::Confirmed {
             id: dialog.id,
             button,
