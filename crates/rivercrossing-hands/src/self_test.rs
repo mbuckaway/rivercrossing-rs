@@ -18,7 +18,9 @@ use crate::best::best_hand;
 use crate::class::HandClass;
 use crate::compare::compare;
 use crate::eval::{EvaluatedHand, HAND_SIZE, eval5};
-use crate::vectors::{JokerVectorRow, RankSweepRow, joker_vector_rows, rank_sweep_rows};
+use crate::vectors::{
+    JokerVectorRow, RankSweepRow, VectorParseError, joker_vector_rows, rank_sweep_rows,
+};
 
 /// The frozen name of the rank-sweep check.
 const RANK_SWEEP_CHECK_NAME: &str = "7,462 distinct ranks";
@@ -147,9 +149,13 @@ pub struct SelfTestReport {
 /// Run the evaluator self-test suite and return its report.
 #[must_use]
 pub fn self_test() -> SelfTestReport {
-    let sweep_rows = rank_sweep_rows().unwrap_or_default();
-    let joker_rows = joker_vector_rows().unwrap_or_default();
-    build_report(&sweep_rows, &joker_rows, compare, best_hand, Instant::now)
+    build_report(
+        rank_sweep_rows(),
+        joker_vector_rows(),
+        compare,
+        best_hand,
+        Instant::now,
+    )
 }
 
 /// Build the report from the checks' dependencies, so a unit test can drive each
@@ -160,8 +166,8 @@ pub fn self_test() -> SelfTestReport {
     reason = "the five arguments are the documented seams of the six checks"
 )]
 pub(crate) fn build_report(
-    sweep_rows: &[RankSweepRow],
-    joker_rows: &[JokerVectorRow],
+    sweep_rows: Result<Vec<RankSweepRow>, VectorParseError>,
+    joker_rows: Result<Vec<JokerVectorRow>, VectorParseError>,
     compare_fn: CompareFn,
     best_hand_fn: BestHandFn,
     now: ClockFn,
@@ -244,7 +250,11 @@ fn advisory_check(name: &'static str, timed: TimedVerdict) -> SelfTestCheck {
 }
 
 /// Check that every sweep row has a distinct key and comes back in rank order.
-fn check_rank_sweep(rows: &[RankSweepRow]) -> Verdict {
+fn check_rank_sweep(rows: Result<Vec<RankSweepRow>, VectorParseError>) -> Verdict {
+    let rows = match rows {
+        Ok(rows) => rows,
+        Err(error) => return Verdict::fail(error.to_string()),
+    };
     if rows.len() != NATURAL_RANK_COUNT {
         return Verdict::fail(format!("got {} rows", rows.len()));
     }
@@ -276,7 +286,11 @@ fn check_rank_sweep(rows: &[RankSweepRow]) -> Verdict {
 }
 
 /// Check that every joker vector matches its recorded class and tiebreak.
-fn check_joker_vectors(rows: &[JokerVectorRow]) -> Verdict {
+fn check_joker_vectors(rows: Result<Vec<JokerVectorRow>, VectorParseError>) -> Verdict {
+    let rows = match rows {
+        Ok(rows) => rows,
+        Err(error) => return Verdict::fail(error.to_string()),
+    };
     if rows.len() != JOKER_VECTOR_COUNT {
         return Verdict::fail(format!("got {} rows", rows.len()));
     }
@@ -356,7 +370,7 @@ fn compare_total_order(sample: &[EvaluatedHand], compare_fn: CompareFn) -> Verdi
 }
 
 /// Return whether each pair of the sample compares against its reverse.
-fn compare_is_antisymmetric(sample: &[EvaluatedHand], compare_fn: CompareFn) -> bool {
+pub(crate) fn compare_is_antisymmetric(sample: &[EvaluatedHand], compare_fn: CompareFn) -> bool {
     sample.iter().all(|left| {
         sample
             .iter()
@@ -365,14 +379,14 @@ fn compare_is_antisymmetric(sample: &[EvaluatedHand], compare_fn: CompareFn) -> 
 }
 
 /// Return whether each hand of the sample ties with itself.
-fn compare_is_reflexive(sample: &[EvaluatedHand], compare_fn: CompareFn) -> bool {
+pub(crate) fn compare_is_reflexive(sample: &[EvaluatedHand], compare_fn: CompareFn) -> bool {
     sample
         .iter()
         .all(|hand| compare_fn(hand, hand) == Ordering::Equal)
 }
 
 /// Return whether the sample sorts without a contradiction.
-fn compare_is_transitive(sample: &[EvaluatedHand], compare_fn: CompareFn) -> bool {
+pub(crate) fn compare_is_transitive(sample: &[EvaluatedHand], compare_fn: CompareFn) -> bool {
     let mut ordered: Vec<&EvaluatedHand> = sample.iter().collect();
     ordered.sort_by(|left, right| compare_fn(left, right));
     ordered.iter().enumerate().all(|(index, lower)| {
@@ -458,13 +472,17 @@ fn natural_deck() -> Vec<Card> {
 }
 
 /// Return one card of the seeded field: a joker at the shoe's own rate, else a natural.
+#[expect(
+    clippy::expect_used,
+    reason = "the seeded roll stays inside the deck it indexes"
+)]
 fn draw_card(state: &mut u64, deck: &[Card]) -> Card {
     if seeded_below(state, FIELD_ROLL_DENOMINATOR) < FIELD_JOKER_ROLLS {
         return Card::Joker;
     }
     deck.get(seeded_below(state, deck.len()))
         .cloned()
-        .unwrap_or(Card::Joker)
+        .expect("the seeded roll stays inside the deck")
 }
 
 /// Return the next value of the deterministic 64-bit generator.

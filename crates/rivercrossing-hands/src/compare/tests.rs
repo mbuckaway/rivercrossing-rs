@@ -8,7 +8,9 @@ use rivercrossing_cards::Card;
 use super::compare;
 use crate::class::HandClass;
 use crate::eval::{EvaluatedHand, eval5};
-use crate::self_test::seeded_compare_sample;
+use crate::self_test::{
+    compare_is_antisymmetric, compare_is_reflexive, compare_is_transitive, seeded_compare_sample,
+};
 
 fn cards(codes: &[&str]) -> Vec<Card> {
     codes
@@ -101,14 +103,10 @@ fn test_compare_is_antisymmetric() {
     let sample = seeded_compare_sample();
 
     // Act
-    let antisymmetric = sample.iter().all(|left| {
-        sample
-            .iter()
-            .all(|right| compare(left, right) == compare(right, left).reverse())
-    });
+    let antisymmetric = compare_is_antisymmetric(&sample, compare);
 
     // Assert
-    assert_eq!(antisymmetric, true);
+    assert!(antisymmetric, "compare is not antisymmetric");
 }
 
 #[test]
@@ -117,29 +115,20 @@ fn test_compare_is_reflexive() {
     let sample = seeded_compare_sample();
 
     // Act
-    let reflexive = sample
-        .iter()
-        .all(|hand| compare(hand, hand) == Ordering::Equal);
+    let reflexive = compare_is_reflexive(&sample, compare);
 
     // Assert
-    assert_eq!(reflexive, true);
+    assert!(reflexive, "compare is not reflexive");
 }
 
 #[test]
 fn test_compare_is_transitive_over_a_seeded_sample() {
     // Arrange
     let sample = seeded_compare_sample();
-    let mut ordered: Vec<&EvaluatedHand> = sample.iter().collect();
-    ordered.sort_by(|left, right| compare(left, right));
 
     // Act
-    let transitive = ordered.iter().enumerate().all(|(index, lower)| {
-        ordered
-            .iter()
-            .skip(index + 1)
-            .all(|higher| compare(lower, higher) != Ordering::Greater)
-    });
+    let transitive = compare_is_transitive(&sample, compare);
 
     // Assert
-    assert_eq!(transitive, true);
+    assert!(transitive, "compare does not sort the sample consistently");
 }

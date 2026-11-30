@@ -3,8 +3,7 @@
 //! The golden ranking vectors that pin the evaluator's behaviour.
 //!
 //! The two CSV tables ship inside the crate, so a bundled application runs the
-//! same vectors that the unit tests and the self-test read. A hand-rolled splitter
-//! keeps the dependency list small.
+//! same vectors that the unit tests and the self-test read.
 
 use rivercrossing_cards::{Card, Rank};
 
@@ -239,6 +238,8 @@ struct Fields<'a> {
 impl<'a> Fields<'a> {
     /// Split one row into its fields.
     fn new(line: usize, text: &'a str) -> Self {
+        // `csv` is not in this crate's admitted dependency set; adding a crate needs its
+        // own reviewed decision, so split on the delimiter by hand.
         Self {
             line,
             values: text.split(',').collect(),

@@ -12,7 +12,9 @@ use crate::best::best_hand;
 use crate::class::HandClass;
 use crate::compare::compare;
 use crate::eval::EvaluatedHand;
-use crate::vectors::{JokerVectorRow, RankSweepRow, joker_vector_rows, rank_sweep_rows};
+use crate::vectors::{
+    JokerVectorRow, RankSweepRow, VectorParseError, joker_vector_rows, rank_sweep_rows,
+};
 
 /// The fake clock's call counter, read only by the slow-field test.
 static SLOW_CLOCK_TICKS: AtomicU64 = AtomicU64::new(0);
@@ -196,7 +198,7 @@ fn test_self_test_fails_gracefully_when_a_vector_row_is_corrupted() {
     let jokers = joker_rows_with_a_wrong_class();
 
     // Act
-    let report = build_report(&sweep, &jokers, compare, six_joker_hand, Instant::now);
+    let report = build_report(Ok(sweep), Ok(jokers), compare, six_joker_hand, Instant::now);
     let failed: Vec<&str> = report
         .checks
         .iter()
@@ -234,8 +236,8 @@ fn test_whole_field_meets_the_requirement() {
 fn test_self_test_marks_a_slow_field_as_advisory() {
     // Act
     let report = build_report(
-        &committed_rank_rows(),
-        &committed_joker_rows(),
+        Ok(committed_rank_rows()),
+        Ok(committed_joker_rows()),
         compare,
         best_hand,
         slow_clock,
@@ -289,8 +291,8 @@ fn test_self_test_fails_rank_sweep_on_a_short_row() {
 
     // Act
     let report = build_report(
-        &sweep,
-        &committed_joker_rows(),
+        Ok(sweep),
+        Ok(committed_joker_rows()),
         compare,
         best_hand,
         Instant::now,
@@ -311,8 +313,8 @@ fn test_self_test_fails_rank_sweep_on_duplicate_keys() {
 
     // Act
     let report = build_report(
-        &sweep,
-        &committed_joker_rows(),
+        Ok(sweep),
+        Ok(committed_joker_rows()),
         compare,
         best_hand,
         Instant::now,
@@ -334,8 +336,8 @@ fn test_self_test_fails_rank_sweep_on_a_short_row_set() {
 
     // Act
     let report = build_report(
-        &short,
-        &committed_joker_rows(),
+        Ok(short),
+        Ok(committed_joker_rows()),
         compare,
         best_hand,
         Instant::now,
@@ -356,8 +358,8 @@ fn test_self_test_fails_joker_vectors_on_a_short_row() {
 
     // Act
     let report = build_report(
-        &committed_rank_rows(),
-        &jokers,
+        Ok(committed_rank_rows()),
+        Ok(jokers),
         compare,
         best_hand,
         Instant::now,
@@ -379,8 +381,8 @@ fn test_self_test_fails_joker_vectors_on_a_short_row_set() {
 
     // Act
     let report = build_report(
-        &committed_rank_rows(),
-        &short,
+        Ok(committed_rank_rows()),
+        Ok(short),
         compare,
         best_hand,
         Instant::now,
@@ -401,8 +403,8 @@ fn test_self_test_fails_joker_vectors_on_a_wrong_tiebreak() {
 
     // Act
     let report = build_report(
-        &committed_rank_rows(),
-        &jokers,
+        Ok(committed_rank_rows()),
+        Ok(jokers),
         compare,
         best_hand,
         Instant::now,
@@ -417,11 +419,45 @@ fn test_self_test_fails_joker_vectors_on_a_wrong_tiebreak() {
 }
 
 #[test]
+fn test_self_test_reports_a_parse_error_in_the_check_detail() {
+    // Arrange
+    let sweep_error = VectorParseError::FieldCount { line: 3, count: 0 };
+    let joker_error = VectorParseError::Number {
+        line: 9,
+        text: "x".to_owned(),
+    };
+
+    // Act
+    let report = build_report(
+        Err(sweep_error),
+        Err(joker_error),
+        compare,
+        best_hand,
+        Instant::now,
+    );
+    let details: Vec<(bool, &str)> = report
+        .checks
+        .iter()
+        .take(2)
+        .map(|check| (check.passed, check.detail.as_str()))
+        .collect();
+
+    // Assert
+    assert_eq!(
+        details,
+        vec![
+            (false, "line 3 has 0 fields"),
+            (false, "line 9: x is not a number"),
+        ]
+    );
+}
+
+#[test]
 fn test_self_test_fails_five_of_a_kind_ordering_on_a_wrong_compare() {
     // Act
     let report = build_report(
-        &committed_rank_rows(),
-        &committed_joker_rows(),
+        Ok(committed_rank_rows()),
+        Ok(committed_joker_rows()),
         always_less,
         best_hand,
         Instant::now,
@@ -439,8 +475,8 @@ fn test_self_test_fails_five_of_a_kind_ordering_on_a_wrong_compare() {
 fn test_self_test_fails_compare_total_order_on_a_wrong_compare() {
     // Act
     let report = build_report(
-        &committed_rank_rows(),
-        &committed_joker_rows(),
+        Ok(committed_rank_rows()),
+        Ok(committed_joker_rows()),
         always_greater,
         best_hand,
         Instant::now,
