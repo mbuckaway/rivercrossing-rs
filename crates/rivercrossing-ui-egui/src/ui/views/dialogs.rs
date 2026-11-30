@@ -1282,6 +1282,10 @@ fn pick(
     picked
 }
 
+/// The `"true"` spelling a check box writes into a dialog's frozen field map; the other value is
+/// `"false"`. The field map holds text, so the protocol lives in one named place.
+pub(crate) const FIELD_ON: &str = "true";
+
 /// Show a check box bound to a dialog's `"true"`/`"false"` field; return the new value when it
 /// changed.
 #[expect(
@@ -1294,7 +1298,7 @@ pub(crate) fn stack_flag(
     id: &'static str,
     label: &'static str,
 ) -> Option<bool> {
-    let stored = state.dialogs.field(id) == Some("true");
+    let stored = state.dialogs.field(id) == Some(FIELD_ON);
     let mut on = stored;
     ui.push_id(id, |ui| {
         let _ = Checkbox::new(Bind::bound(&mut on)).label(label).show(ui);

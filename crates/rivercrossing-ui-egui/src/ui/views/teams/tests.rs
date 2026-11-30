@@ -19,6 +19,7 @@ use rivercrossing_roster::roster::{Roster, TeamFields};
 use super::{RELAY_HELP, editor_body, form_body};
 use crate::ui::presenters::teams::TeamRow;
 use crate::ui::state::{AppState, LoadedRide, TeamEditorRow};
+use crate::ui::views::dialogs;
 
 /// Return one editor row.
 fn row(name: &str, plate: &str, members: usize) -> TeamEditorRow {
@@ -364,11 +365,19 @@ fn test_form_shows_the_logo_card_row_with_browse() {
 
     // Act
     let fixture = form_fixture(&state);
-    let browse = fixture.by_label("Browse…");
+    let browse = fixture
+        .by_label("Browse…")
+        .expect("the row carries Browse…");
 
-    // Assert: the mockup's "Logo card" row, not the raw NO LOGO word.
+    // Assert: the mockup's "Logo card" row, not the raw NO LOGO word, and its `pick_card_btn`
+    // keeps the frozen `{role:"Button", label:"Browse…"}` selector, enabled.
     assert!(paints(&fixture, "Logo card"), "the row is titled");
-    assert!(browse.is_some(), "the row carries Browse…");
+    assert_eq!(fixture.tree().name_of(browse.node), Some("Browse…"));
+    assert_eq!(fixture.tree().role_of(browse.node), Some(Role::BUTTON));
+    assert!(
+        !fixture.tree().is_disabled_key(browse.node),
+        "the Browse button is enabled"
+    );
     assert!(!paints(&fixture, "NO LOGO"), "the raw status word is gone");
 }
 
@@ -418,6 +427,6 @@ fn test_editor_clicking_the_filter_stores_it() {
     // Assert: the frozen field carries the filter to the presenter.
     assert_eq!(
         state.borrow().dialogs.field("single_member_only_chk"),
-        Some("true")
+        Some(dialogs::FIELD_ON)
     );
 }

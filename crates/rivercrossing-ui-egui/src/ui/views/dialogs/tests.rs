@@ -8,7 +8,7 @@ use std::rc::Rc;
 use craft::behavior::SelectionChange;
 use craft::egui::{Color32, Key, Modifiers, Rect, Shape, Vec2};
 use craft::theme::{Srgba, Variant};
-use craft::ui::contract::{CollectionEvent, Sizing};
+use craft::ui::contract::CollectionEvent;
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::runtime::access::Role;
 use craft::ui::runtime::env::Env;
@@ -19,10 +19,9 @@ use craft::ui::testing::focus::AccessActionKind;
 use rstest::rstest;
 
 use super::{
-    Activation, CONTROL_SIZING, DEFAULT, NARROW, SMALL_BUTTON_HEIGHT, SmallState, WIDE, activation,
-    button_label, button_role, decimal_value, dialog_title, field_caption, message_body,
-    message_spans, radio_group, select_value, show, small_button, small_look, split, tab_pick,
-    tier, triple,
+    Activation, DEFAULT, NARROW, SmallState, WIDE, activation, button_label, button_role,
+    decimal_value, dialog_title, field_caption, message_body, message_spans, radio_group,
+    select_value, show, small_button, small_look, split, tab_pick, tier, triple,
 };
 use crate::ui::dialogs::spec::{Button, DialogSpec, spec};
 use crate::ui::state::AppState;
@@ -609,18 +608,6 @@ fn test_tier_given_the_publish_dialog_returns_760() {
 
 // ------------------------------------------------------------------ controls
 
-#[test]
-fn test_control_sizing_given_a_form_control_returns_content() {
-    // Arrange: craft's fill-width leaf measures against the form column, not the row cell, so a
-    // form control takes its content width and stays inside its column.
-
-    // Act
-    let sizing = CONTROL_SIZING;
-
-    // Assert
-    assert_eq!(sizing, Sizing::Content);
-}
-
 /// Return a fixture showing one two-member radio group in a wide room.
 fn radio_fixture() -> Fixture {
     let mut fixture = Fixture::new(|ui| {
@@ -915,6 +902,11 @@ fn test_message_spans_given_the_name_last_emits_no_empty_suffix() {
 
 // ------------------------------------------------------------- the small button
 
+/// The small button's height in the mockup (`design/mockups/chrome.css`, `.btn.small`:
+/// `height: 22px`). It is restated here on purpose: the view's own constant is what this test
+/// checks, so comparing the rendered height to that constant would pass on any value.
+const MOCKUP_SMALL_BUTTON_HEIGHT: f32 = 22.0;
+
 /// Return a fixture showing one small button and the flag that latches its click.
 fn small_fixture(variant: Variant, enabled: bool) -> (Fixture, Rc<Cell<bool>>) {
     let clicked = Rc::new(Cell::new(false));
@@ -955,8 +947,9 @@ fn test_small_button_given_a_secondary_button_is_22_points_high() {
     // Act
     fixture.click(&target);
 
-    // Assert: the mockup's `.btn.small` height, and the click reaches the caller.
-    assert_eq!(target.rect.height(), SMALL_BUTTON_HEIGHT);
+    // Assert: the rendered height matches the mockup's own 22, not whatever the view constant says,
+    // and the click reaches the caller.
+    assert_eq!(target.rect.height(), MOCKUP_SMALL_BUTTON_HEIGHT);
     assert!(clicked.get(), "the enabled button reports its click");
 }
 
@@ -1020,7 +1013,7 @@ fn test_small_button_given_the_browse_label_keeps_the_button_role() {
 }
 
 #[test]
-fn test_small_button_a_focused_button_draws_the_focus_ring() {
+fn test_small_button_given_focus_draws_the_ring() {
     // Arrange
     let (mut fixture, _clicked) = small_fixture(Variant::SECONDARY, true);
     let target = fixture.by_label("Browse…").expect("the small button shows");

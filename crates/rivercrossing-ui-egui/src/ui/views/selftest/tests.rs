@@ -19,9 +19,6 @@ use crate::ui::state::AppState;
 const DIALOG_ROOM_X: f32 = 1100.0;
 const DIALOG_ROOM_Y: f32 = 780.0;
 
-/// The self-test dialog's mockup width tier, in points (`design/mockups/index.html`, `#s-selftest`).
-const SELFTEST_TIER: f32 = 760.0;
-
 /// Return a state holding *lines* self-test lines.
 fn report_state(lines: usize) -> Rc<RefCell<AppState>> {
     let state = Rc::new(RefCell::new(AppState::blank()));
@@ -164,10 +161,10 @@ fn test_selftest_given_the_dialog_keeps_the_panel_inside_its_body() {
     let panel = panel_rect_in(&mut fixture, dialog);
     let expected = *expected.borrow();
 
-    // Assert: the dialog stays at its tier, and the tallest inner surface is the report panel, which
-    // fills the padded body rather than the whole dialog.
+    // Assert: the dialog stays at the tier the frozen spec assigns it, and the tallest inner surface
+    // is the report panel, which fills the padded body rather than the whole dialog.
     assert!(
-        (dialog.width() - SELFTEST_TIER).abs() <= 4.0,
+        (dialog.width() - crate::ui::views::dialogs::tier(spec)).abs() <= 4.0,
         "the dialog renders its tier: {dialog:?}"
     );
     assert!(

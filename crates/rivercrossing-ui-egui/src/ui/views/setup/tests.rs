@@ -289,39 +289,72 @@ const FROZEN_CONTROLS: [(&str, &str); 26] = [
     ("setup_infobar", "Ride name is required"),
 ];
 
-/// Return whether the latest frame has an access node named *caption*.
-fn has_access_node(fixture: &Fixture, caption: &str) -> bool {
-    fixture.by_label(caption).is_some()
+/// Assert the frozen *control* keeps its access node: the exact *caption* and, where §15b's name
+/// suffix records a kind, the node's *role*.
+///
+/// Three controls carry a name check only. `tiebreak_list` is a `_list` that this port renders as
+/// chips named by their labels under a caption; `logo_preview_bmp` is a `_bmp` whose blank
+/// placeholder is the caption text; and `setup_infobar` is an `_infobar` whose message text is the
+/// node `by_label` resolves, not the alert that carries it. None of the three captions resolves to
+/// an access node of the frozen kind, so a role assertion would need the rendered output changed.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a test helper takes the fixture, the frozen control id, its caption and the role §15b records"
+)]
+fn assert_frozen_kind(fixture: &Fixture, control: &str, caption: &str, role: Option<Role>) {
+    let target = fixture.by_label(caption).unwrap_or_else(|| {
+        panic!("the frozen control {control} renders its access node `{caption}`")
+    });
+    assert_eq!(
+        fixture.tree().name_of(target.node),
+        Some(caption),
+        "the frozen control {control} keeps the name `{caption}`"
+    );
+    if let Some(role) = role {
+        assert_eq!(
+            fixture.tree().role_of(target.node),
+            Some(role),
+            "the frozen control {control} keeps its {role:?} kind"
+        );
+    }
 }
 
 #[rstest]
-#[case::name_input("name_input", "Ride name")]
-#[case::date_picker("date_picker", "Date")]
-#[case::start_time_picker("start_time_picker", "Start time")]
-#[case::venue_input("venue_input", "Venue")]
-#[case::lap_km_spin("lap_km_spin", "Lap length (km)")]
-#[case::organizer_input("organizer_input", "Organizer")]
-#[case::scorer_input("scorer_input", "Scorer")]
-#[case::duration_input("duration_input", "Duration (H:MM)")]
-#[case::min_lap_input("min_lap_input", "Min lap (M:SS)")]
-#[case::cap_choice("cap_choice", "Card cap")]
-#[case::solo_radio("solo_radio", "Solo")]
-#[case::mixed_radio("mixed_radio", "Mixed (teams)")]
-#[case::team_size_spin("team_size_spin", "Team size")]
-#[case::pooled_radio("pooled_radio", "Rider plates (pooled)")]
-#[case::relay_radio("relay_radio", "Team relay")]
-#[case::decks_spin("decks_spin", "Decks")]
-#[case::jokers_spin("jokers_spin", "Jokers")]
-#[case::jokers_per_deck_radio("jokers_per_deck_radio", "Per deck")]
-#[case::jokers_total_radio("jokers_total_radio", "Total")]
-#[case::hold_short_radio("hold_short_radio", "Hold short-lap cards for review")]
-#[case::always_deal_radio("always_deal_radio", "Always deal cards")]
-#[case::tiebreak_list("tiebreak_list", "Tie-break order")]
-#[case::logo_preview_bmp("logo_preview_bmp", "LOGO")]
-#[case::logo_status_lbl("logo_status_lbl", "NO LOGO")]
-#[case::logo_browse_btn("logo_browse_btn", "Browse…")]
-#[case::setup_infobar("setup_infobar", "Ride name is required")]
-fn test_body_keeps_frozen_control_in_the_access_tree(#[case] control: &str, #[case] caption: &str) {
+#[case::name_input("name_input", "Ride name", Some(Role::TEXT_INPUT))]
+#[case::date_picker("date_picker", "Date", Some(Role::TEXT_INPUT))]
+#[case::start_time_picker("start_time_picker", "Start time", Some(Role::TEXT_INPUT))]
+#[case::venue_input("venue_input", "Venue", Some(Role::TEXT_INPUT))]
+#[case::lap_km_spin("lap_km_spin", "Lap length (km)", Some(Role::SPIN_BUTTON))]
+#[case::organizer_input("organizer_input", "Organizer", Some(Role::TEXT_INPUT))]
+#[case::scorer_input("scorer_input", "Scorer", Some(Role::TEXT_INPUT))]
+#[case::duration_input("duration_input", "Duration (H:MM)", Some(Role::TEXT_INPUT))]
+#[case::min_lap_input("min_lap_input", "Min lap (M:SS)", Some(Role::TEXT_INPUT))]
+#[case::cap_choice("cap_choice", "Card cap", Some(Role::COMBO_BOX))]
+#[case::solo_radio("solo_radio", "Solo", Some(Role::RADIO_BUTTON))]
+#[case::mixed_radio("mixed_radio", "Mixed (teams)", Some(Role::RADIO_BUTTON))]
+#[case::team_size_spin("team_size_spin", "Team size", Some(Role::SPIN_BUTTON))]
+#[case::pooled_radio("pooled_radio", "Rider plates (pooled)", Some(Role::RADIO_BUTTON))]
+#[case::relay_radio("relay_radio", "Team relay", Some(Role::RADIO_BUTTON))]
+#[case::decks_spin("decks_spin", "Decks", Some(Role::SPIN_BUTTON))]
+#[case::jokers_spin("jokers_spin", "Jokers", Some(Role::SPIN_BUTTON))]
+#[case::jokers_per_deck_radio("jokers_per_deck_radio", "Per deck", Some(Role::RADIO_BUTTON))]
+#[case::jokers_total_radio("jokers_total_radio", "Total", Some(Role::RADIO_BUTTON))]
+#[case::hold_short_radio(
+    "hold_short_radio",
+    "Hold short-lap cards for review",
+    Some(Role::RADIO_BUTTON)
+)]
+#[case::always_deal_radio("always_deal_radio", "Always deal cards", Some(Role::RADIO_BUTTON))]
+#[case::tiebreak_list("tiebreak_list", "Tie-break order", None)]
+#[case::logo_preview_bmp("logo_preview_bmp", "LOGO", None)]
+#[case::logo_status_lbl("logo_status_lbl", "NO LOGO", Some(Role::LABEL))]
+#[case::logo_browse_btn("logo_browse_btn", "Browse…", Some(Role::BUTTON))]
+#[case::setup_infobar("setup_infobar", "Ride name is required", None)]
+fn test_body_given_a_frozen_control_keeps_its_kind_and_name(
+    #[case] control: &str,
+    #[case] caption: &str,
+    #[case] role: Option<Role>,
+) {
     // Arrange: the infobar renders only when the presenter refused the last save.
     let state = setup_state();
     state.borrow_mut().setup_errors = Some(vec!["Ride name is required".to_owned()]);
@@ -329,11 +362,8 @@ fn test_body_keeps_frozen_control_in_the_access_tree(#[case] control: &str, #[ca
     // Act
     let fixture = setup_fixture(&state);
 
-    // Assert: the frozen control's access node is present in the tree.
-    assert!(
-        has_access_node(&fixture, caption),
-        "the frozen control {control} keeps its access node `{caption}`"
-    );
+    // Assert: the frozen control's access node keeps the name, and the kind, that §15b records.
+    assert_frozen_kind(&fixture, control, caption, role);
 }
 
 #[test]
@@ -589,24 +619,33 @@ fn test_body_typing_an_iso_date_persists_it_to_the_dialog() {
 }
 
 #[test]
-fn test_body_given_a_malformed_date_the_form_reports_the_presenter_message() {
-    // Arrange
+fn test_setup_given_a_malformed_date_the_dialog_shows_the_presenter_message() {
+    // Arrange: the setup dialog on a refused date, with its footer OK on screen.
     let state = setup_state();
     let seeded = state
         .borrow_mut()
         .dialogs
         .set_field("date_picker", "2026-13-45");
     assert_eq!(seeded, Ok(()));
-    let _fixture = setup_fixture(&state);
+    let shown = Rc::clone(&state);
+    let mut fixture = Fixture::new(move |ui| {
+        crate::ui::views::dialogs::show(ui, &mut shown.borrow_mut());
+    });
+    fixture.room(Vec2::new(1100.0, 1400.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(3);
+    let save = fixture.by_label("Save").expect("the footer OK button");
 
-    // Act: the dialog's OK runs the presenter's validation.
-    let outcome = state.borrow_mut().submit_setup();
+    // Act: the footer OK runs the presenter's validation and keeps the dialog open.
+    fixture.click(&save);
+    fixture.idle(1);
 
-    // Assert
-    let errors = outcome.expect_err("the malformed date is refused");
+    // Assert: the form's own infobar paints the presenter's refusal. The presenter's test holds
+    // the one exact-string assertion; this one proves the view displays it.
     assert!(
-        errors.contains(&"Date must be YYYY-MM-DD, got '2026-13-45'".to_owned()),
-        "the presenter's date message shows: {errors:?}"
+        paints(&fixture, "Date must be YYYY-MM-DD, got '2026-13-45'"),
+        "the refused date shows on the form: {:?}",
+        texts(&fixture)
     );
 }
 
@@ -724,7 +763,7 @@ fn test_body_a_focused_chip_draws_the_focus_ring() {
 }
 
 #[test]
-fn test_body_dragging_a_chip_onto_the_next_place_moves_it_there() {
+fn test_body_given_a_chip_dragged_onto_the_next_place_moves_it_there() {
     // Arrange
     let state = setup_state();
     let mut fixture = setup_fixture(&state);
@@ -791,7 +830,7 @@ fn test_earlier_given_a_middle_chip_moves_one_back() {
 }
 
 #[test]
-fn test_reordered_moves_the_first_chip_to_the_end() {
+fn test_reordered_given_the_first_chip_moves_it_to_the_end() {
     // Act
     let order = reordered(["a", "b", "c"], 0, 2);
 
@@ -851,4 +890,22 @@ fn test_slot_at_right_of_every_chip_names_the_last() {
 
     // Assert
     assert_eq!(slot, 2);
+}
+
+#[test]
+fn test_slot_at_given_no_chips_names_the_first() {
+    // Act: an empty row, which the guarded `saturating_sub(1)` must not underflow.
+    let slot = slot_at(&[], 5.0);
+
+    // Assert
+    assert_eq!(slot, 0);
+}
+
+#[test]
+fn test_earlier_given_no_chips_stays_at_the_first() {
+    // Act: one chip-less list, where the first place is also the last.
+    let at = earlier(0, 0);
+
+    // Assert
+    assert_eq!(at, 0);
 }

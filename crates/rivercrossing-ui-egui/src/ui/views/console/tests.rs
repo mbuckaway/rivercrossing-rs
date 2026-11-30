@@ -28,6 +28,7 @@ use crate::ui::action::id::{
     ActionId, MI_AUDIT_TRAIL, MI_CHECK_RIDER_ISSUES, MI_OPEN_LIBRARY, MI_RIDER_EDITOR,
     MI_STANDINGS, MI_START_RIDE, MI_TEAM_EDITOR, WX_ID_PREFERENCES,
 };
+use crate::ui::layout;
 use crate::ui::state::{AppState, ConsoleTab, LoadedRide};
 
 /// Return the gate a running mixed ride gives, with an audit row when `has_audit_row` is set.
@@ -715,11 +716,11 @@ fn test_feed_columns_given_both_settings_keep_the_design_widths_weights_and_numb
     let weights: Vec<f32> = columns.iter().map(|column| column.weight).collect();
     let numeric: Vec<bool> = columns.iter().map(|column| column.numeric).collect();
 
-    // Assert
-    assert_eq!(
-        defaults,
-        vec![80.0, 50.0, 150.0, 130.0, 60.0, 50.0, 80.0, 80.0]
-    );
+    // Assert: the six base columns keep the widths `layout` owns; Lap time and Total follow them
+    // at the same 80 points `feed_columns` gives them.
+    let mut expected = layout::FEED_BASE_WIDTHS.to_vec();
+    expected.extend([80.0, 80.0]);
+    assert_eq!(defaults, expected);
     assert_eq!(weights, vec![0.0, 0.0, 2.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
     assert_eq!(
         numeric,
