@@ -34,7 +34,7 @@ fn codes_of(cards: &[Card]) -> Vec<String> {
 }
 
 #[test]
-fn seeded_card_codes_are_fifty_two_unique_naturals() {
+fn test_codes_seeded_card_codes_are_fifty_two_unique_naturals() {
     // Act
     let cards = seeded_card_codes(0, 1);
     let mut codes = codes_of(&cards);
@@ -48,7 +48,7 @@ fn seeded_card_codes_are_fifty_two_unique_naturals() {
 }
 
 #[test]
-fn seeded_card_codes_never_contains_a_joker() {
+fn test_codes_seeded_card_codes_never_contains_a_joker() {
     // Act
     let cards = seeded_card_codes(0, 8);
 
@@ -57,7 +57,7 @@ fn seeded_card_codes_never_contains_a_joker() {
 }
 
 #[test]
-fn seeded_card_codes_spells_tens() {
+fn test_codes_seeded_card_codes_spells_tens() {
     // Act
     let codes = codes_of(&seeded_card_codes(0, 1));
 
@@ -67,7 +67,7 @@ fn seeded_card_codes_spells_tens() {
 }
 
 #[test]
-fn seeded_card_codes_is_seed_stable() {
+fn test_codes_seeded_card_codes_is_seed_stable() {
     // Act
     let first = codes_of(&seeded_card_codes(0, 1));
     let second = codes_of(&seeded_card_codes(0, 1));
@@ -78,7 +78,7 @@ fn seeded_card_codes_is_seed_stable() {
 }
 
 #[test]
-fn seeded_card_codes_differs_in_order_not_set_between_seeds() {
+fn test_codes_seeded_card_codes_differs_in_order_not_set_between_seeds() {
     // Act
     let zero = codes_of(&seeded_card_codes(0, 1));
     let one = codes_of(&seeded_card_codes(1, 1));
@@ -93,7 +93,7 @@ fn seeded_card_codes_differs_in_order_not_set_between_seeds() {
 }
 
 #[test]
-fn seeded_card_codes_with_eight_decks_is_still_fifty_two_unique() {
+fn test_codes_seeded_card_codes_with_eight_decks_is_still_fifty_two_unique() {
     // Act
     let cards = seeded_card_codes(0, 8);
     let mut codes = codes_of(&cards);
@@ -109,7 +109,7 @@ fn seeded_card_codes_with_eight_decks_is_still_fifty_two_unique() {
 #[rstest]
 #[case(1)]
 #[case(2)]
-fn seeded_card_codes_matches_the_oracle(#[case] decks: u8) {
+fn test_codes_seeded_card_codes_matches_the_oracle(#[case] decks: u8) {
     // Arrange
     let file = golden();
     let expected = match decks {

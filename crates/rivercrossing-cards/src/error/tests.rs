@@ -17,11 +17,15 @@ use super::CardsError;
     CardsError::InvalidCode { code: "XX".to_owned() },
     "XX is not a valid card code"
 )]
+#[case(CardsError::InvalidRank { value: 15 }, "15 is not a valid rank value")]
 #[case(
     CardsError::InvalidConfig { decks: 0, jokers_per_deck: 1 },
     "invalid shoe config: 0 decks, 1 jokers per deck"
 )]
-fn error_display_matches_the_documented_message(#[case] error: CardsError, #[case] message: &str) {
+fn test_error_display_matches_the_documented_message(
+    #[case] error: CardsError,
+    #[case] message: &str,
+) {
     // Act
     let display = error.to_string();
 

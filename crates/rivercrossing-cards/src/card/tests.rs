@@ -7,7 +7,7 @@ use crate::error::CardsError;
 use crate::shoe::natural_deck;
 
 #[test]
-fn code_round_trips_every_card() {
+fn test_card_code_round_trips_every_card() {
     // Arrange
     let joker = Card::Joker;
 
@@ -27,7 +27,7 @@ fn code_round_trips_every_card() {
 }
 
 #[test]
-fn joker_code_is_jk() {
+fn test_card_joker_code_is_jk() {
     // Act
     let code = Card::Joker.code();
 
@@ -36,7 +36,7 @@ fn joker_code_is_jk() {
 }
 
 #[test]
-fn tens_are_spelled_ten() {
+fn test_card_tens_are_spelled_ten() {
     // Arrange
     let card = Card::Natural {
         rank: Rank::Ten,
@@ -51,7 +51,7 @@ fn tens_are_spelled_ten() {
 }
 
 #[test]
-fn parse_rejects_unknown_rank() {
+fn test_card_parse_rejects_unknown_rank() {
     // Act
     let result = Card::parse("1C");
 
@@ -65,7 +65,7 @@ fn parse_rejects_unknown_rank() {
 }
 
 #[test]
-fn parse_rejects_empty() {
+fn test_card_parse_rejects_empty() {
     // Act
     let result = Card::parse("");
 
@@ -79,7 +79,7 @@ fn parse_rejects_empty() {
 }
 
 #[test]
-fn parse_rejects_unknown_suit() {
+fn test_card_parse_rejects_unknown_suit() {
     // Act
     let result = Card::parse("2X");
 
@@ -93,7 +93,7 @@ fn parse_rejects_unknown_suit() {
 }
 
 #[test]
-fn parse_accepts_joker() {
+fn test_card_parse_accepts_joker() {
     // Act
     let result = Card::parse("JK");
 
@@ -102,7 +102,7 @@ fn parse_accepts_joker() {
 }
 
 #[test]
-fn rank_from_u8_maps_every_pip() {
+fn test_card_rank_from_u8_maps_every_pip() {
     // Act
     let ranks: Vec<Rank> = (2..=14)
         .filter_map(|value| Rank::from_u8(value).ok())
@@ -113,35 +113,20 @@ fn rank_from_u8_maps_every_pip() {
 }
 
 #[test]
-fn rank_from_u8_rejects_out_of_range() {
+fn test_card_rank_from_u8_rejects_out_of_range() {
     // Act
     let zero = Rank::from_u8(0);
     let one = Rank::from_u8(1);
     let fifteen = Rank::from_u8(15);
 
     // Assert
-    assert_eq!(
-        zero,
-        Err(CardsError::InvalidCode {
-            code: "0".to_owned()
-        })
-    );
-    assert_eq!(
-        one,
-        Err(CardsError::InvalidCode {
-            code: "1".to_owned()
-        })
-    );
-    assert_eq!(
-        fifteen,
-        Err(CardsError::InvalidCode {
-            code: "15".to_owned()
-        })
-    );
+    assert_eq!(zero, Err(CardsError::InvalidRank { value: 0 }));
+    assert_eq!(one, Err(CardsError::InvalidRank { value: 1 }));
+    assert_eq!(fifteen, Err(CardsError::InvalidRank { value: 15 }));
 }
 
 #[test]
-fn rank_value_matches_the_pip() {
+fn test_card_rank_value_matches_the_pip() {
     // Act
     let values = (Rank::Two.value(), Rank::Ten.value(), Rank::Ace.value());
 
@@ -150,7 +135,7 @@ fn rank_value_matches_the_pip() {
 }
 
 #[test]
-fn card_serialises_as_its_code() {
+fn test_card_serialises_as_its_code() {
     // Arrange
     let ace = Card::Natural {
         rank: Rank::Ace,
@@ -167,7 +152,7 @@ fn card_serialises_as_its_code() {
 }
 
 #[test]
-fn card_deserialises_from_its_code() {
+fn test_card_deserialises_from_its_code() {
     // Act
     let card = serde_json::from_str::<Card>("\"10H\"").expect("10H is a card code");
 
@@ -182,7 +167,7 @@ fn card_deserialises_from_its_code() {
 }
 
 #[test]
-fn suit_and_rank_match_the_db_form() {
+fn test_card_suit_and_rank_match_the_db_form() {
     // Act
     let suits: Vec<String> = Suit::ALL
         .iter()
@@ -212,7 +197,7 @@ fn suit_and_rank_match_the_db_form() {
 }
 
 #[test]
-fn invalid_code_deserialisation_is_an_error() {
+fn test_card_invalid_code_deserialisation_is_an_error() {
     // Act
     let result = serde_json::from_str::<Card>("\"XX\"");
     let message = serde_json::from_str::<Card>("\"XX\"")
@@ -228,7 +213,7 @@ fn invalid_code_deserialisation_is_an_error() {
 }
 
 #[test]
-fn invalid_rank_deserialisation_is_an_error() {
+fn test_card_invalid_rank_deserialisation_is_an_error() {
     // Act
     let result = serde_json::from_str::<Rank>("15");
 
@@ -240,7 +225,7 @@ fn invalid_rank_deserialisation_is_an_error() {
 }
 
 #[test]
-fn invalid_suit_deserialisation_is_an_error() {
+fn test_card_invalid_suit_deserialisation_is_an_error() {
     // Act
     let result = serde_json::from_str::<Suit>("\"x\"");
 
