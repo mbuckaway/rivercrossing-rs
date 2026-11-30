@@ -21,7 +21,8 @@ mod sufficiency;
 
 pub use clock::{Clock, SystemClock, Timestamp};
 pub use config::{
-    EntryMode, PlateModel, RideConfig, RideConfigParams, TieBreak, setup_minimum_violations,
+    DEFAULT_TIEBREAK_ORDER, EntryMode, PlateModel, RideConfig, RideConfigParams, TieBreak,
+    setup_minimum_violations,
 };
 pub use engine::{
     Crossing, CrossingResult, HeldCrossing, PendingMiss, RideEngine, SnapshotEntry, SnapshotKind,

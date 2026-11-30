@@ -10,7 +10,7 @@
 //! kickers.
 
 use rivercrossing_cards::Card;
-use rivercrossing_hands::{EvaluatedHand, HandClass};
+use rivercrossing_hands::{EvaluatedHand, HandClass, eval::WHEEL};
 
 use crate::error::StandingsError;
 
@@ -28,9 +28,6 @@ const LOWEST_RANK: u8 = 2;
 
 /// The number of rank values, two to ace.
 const RANK_COUNT: usize = 13;
-
-/// The rank values of the wheel; it plays five high, never ace high.
-const WHEEL: [u8; 5] = [2, 3, 4, 5, 14];
 
 /// The high card that the wheel straight plays.
 const WHEEL_HIGH: u8 = 5;
@@ -60,8 +57,8 @@ const RANK_PLURAL: [&str; RANK_COUNT] = [
 /// # Errors
 ///
 /// Return [`StandingsError::EmptyHand`] when the hand holds no cards, and
-/// [`StandingsError::MalformedHand`] when a full house arrives without its
-/// trips or pair count.
+/// [`StandingsError::MalformedHand`] when a full house, two pair, straight or
+/// flush name arrives without the rank values its class needs.
 pub fn hand_name(hand: &EvaluatedHand) -> Result<String, StandingsError> {
     let ranks = effective_ranks(hand);
     if ranks.is_empty() {
@@ -77,12 +74,12 @@ fn name_by_class(cls: HandClass, ranks: &[u8]) -> Result<String, StandingsError>
         HandClass::Trips => Ok(group_label("Three of a Kind", ranks)),
         HandClass::Quads => Ok(group_label("Four of a Kind", ranks)),
         HandClass::FiveOfAKind => Ok(group_label("Five of a Kind", ranks)),
-        HandClass::TwoPair => Ok(two_pair_label(ranks)),
+        HandClass::TwoPair => two_pair_label(ranks),
         HandClass::FullHouse => full_house_label(ranks),
-        HandClass::Straight => Ok(straight_label("Straight", ranks)),
-        HandClass::StraightFlush => Ok(straight_label("Straight Flush", ranks)),
-        HandClass::HighCard => Ok(kicker_label("High Card", "", ranks)),
-        HandClass::Flush => Ok(kicker_label("Flush", " high", ranks)),
+        HandClass::Straight => straight_label(HandClass::Straight, ranks),
+        HandClass::StraightFlush => straight_label(HandClass::StraightFlush, ranks),
+        HandClass::HighCard => kicker_label(HandClass::HighCard, "", ranks),
+        HandClass::Flush => kicker_label(HandClass::Flush, " high", ranks),
         HandClass::RoyalFlush => Ok("Royal Flush".to_owned()),
     }
 }
@@ -111,11 +108,23 @@ fn group_label(label: &str, ranks: &[u8]) -> String {
 }
 
 /// Return a two-pair name, the higher pair first.
-fn two_pair_label(ranks: &[u8]) -> String {
+///
+/// A multiset without two pair ranks is a hands bug, so it is refused rather
+/// than named from an empty word.
+fn two_pair_label(ranks: &[u8]) -> Result<String, StandingsError> {
     let pairs = ranks_with_count(ranks, PAIR_COUNT);
+    if pairs.len() < PAIR_COUNT {
+        return Err(StandingsError::MalformedHand {
+            class: HandClass::TwoPair,
+        });
+    }
     let high = pairs.iter().copied().fold(u8::MIN, u8::max);
     let low = pairs.iter().copied().fold(u8::MAX, u8::min);
-    format!("Two Pair{DASH}{} & {}", rank_plural(high), rank_plural(low))
+    Ok(format!(
+        "Two Pair{DASH}{} & {}",
+        rank_plural(high),
+        rank_plural(low)
+    ))
 }
 
 /// Return a full house's name, its trips over its pair.
@@ -139,25 +148,43 @@ pub(crate) fn full_house_label(ranks: &[u8]) -> Result<String, StandingsError> {
 }
 
 /// Return a straight or straight-flush name, its high card named.
-fn straight_label(base: &str, ranks: &[u8]) -> String {
-    format!("{base}{DASH}{} high", rank_word(straight_high(ranks)))
+///
+/// A straight with no rank values is a hands bug, so it is refused.
+fn straight_label(cls: HandClass, ranks: &[u8]) -> Result<String, StandingsError> {
+    let Some(high) = straight_high(ranks) else {
+        return Err(StandingsError::MalformedHand { class: cls });
+    };
+    let base = if cls == HandClass::StraightFlush {
+        "Straight Flush"
+    } else {
+        "Straight"
+    };
+    Ok(format!("{base}{DASH}{} high", rank_word(high)))
 }
 
 /// Return the high card that a straight plays; the wheel plays five high.
-fn straight_high(ranks: &[u8]) -> u8 {
+fn straight_high(ranks: &[u8]) -> Option<u8> {
     let distinct = distinct_ranks(ranks);
     if distinct == WHEEL {
-        WHEEL_HIGH
-    } else {
-        distinct.iter().copied().fold(u8::MIN, u8::max)
+        return Some(WHEEL_HIGH);
     }
+    distinct.iter().copied().max()
 }
 
 /// Return a high-card or flush name: the top rank, plus *suffix* when the
 /// class adds ` high`.
-fn kicker_label(base: &str, suffix: &str, ranks: &[u8]) -> String {
-    let high = ranks.iter().copied().fold(u8::MIN, u8::max);
-    format!("{base}{DASH}{}{suffix}", rank_word(high))
+///
+/// A class with no rank values is a hands bug, so it is refused.
+fn kicker_label(cls: HandClass, suffix: &str, ranks: &[u8]) -> Result<String, StandingsError> {
+    let Some(high) = ranks.iter().copied().max() else {
+        return Err(StandingsError::MalformedHand { class: cls });
+    };
+    let base = if cls == HandClass::Flush {
+        "Flush"
+    } else {
+        "High Card"
+    };
+    Ok(format!("{base}{DASH}{}{suffix}", rank_word(high)))
 }
 
 /// Return the rank that *ranks* holds most often; a count tie takes the higher

@@ -42,7 +42,7 @@ fn leaderboard(results: &[EntryResult], top: usize) -> Vec<Placed> {
         .cloned()
         .collect();
     active.sort_by(compare_board_key);
-    place_runs(board_runs(&active))
+    place_runs(board_runs(active))
         .into_iter()
         .take(top)
         .collect()
@@ -64,16 +64,17 @@ fn same_board_key(left: &EntryResult, right: &EntryResult) -> bool {
 }
 
 /// Merge the key-ordered entries into runs of equal board keys.
-fn board_runs(ordered: &[EntryResult]) -> Vec<Vec<EntryResult>> {
+///
+/// Each row moves into its run, so the board never clones a row a second time.
+fn board_runs(ordered: Vec<EntryResult>) -> Vec<Vec<EntryResult>> {
     let mut runs: Vec<Vec<EntryResult>> = Vec::new();
-    let mut previous: Option<&EntryResult> = None;
     for result in ordered {
-        let same = previous.is_some_and(|last| same_board_key(last, result));
         match runs.last_mut() {
-            Some(run) if same => run.push(result.clone()),
-            _ => runs.push(vec![result.clone()]),
+            Some(run) if run.last().is_some_and(|last| same_board_key(last, &result)) => {
+                run.push(result);
+            }
+            _ => runs.push(vec![result]),
         }
-        previous = Some(result);
     }
     runs
 }

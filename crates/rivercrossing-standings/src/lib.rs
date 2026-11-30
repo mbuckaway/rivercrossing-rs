@@ -18,16 +18,10 @@ pub mod types;
 
 pub use enums::ZeroLapMode;
 pub use error::StandingsError;
+pub use rivercrossing_ride::DEFAULT_TIEBREAK_ORDER;
 pub use rivercrossing_ride::SnapshotKind;
 pub use rivercrossing_ride::TieBreak;
 pub use types::{EntryResult, Placed};
-
-/// The venue's default tie-break order, most important first (R-14).
-///
-/// The high-card draw leads, so an undrawn hand tie stops there and flags for
-/// the venue's draw while a drawn one is ordered by it.
-pub const DEFAULT_TIEBREAK_ORDER: [TieBreak; 3] =
-    [TieBreak::HighCard, TieBreak::Laps, TieBreak::TotalTime];
 
 /// The live board's order: most laps, then shortest total time.
 ///
