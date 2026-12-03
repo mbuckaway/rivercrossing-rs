@@ -396,24 +396,6 @@ pub(crate) fn parse_time(text: &str) -> Result<Time, String> {
     Time::from_hms(hours, minutes, 0).map_err(|_| malformed())
 }
 
-/// Return the messages that refuse one setup submission.
-///
-/// An empty list accepts the submission. A bound violation from
-/// [`RideConfig::new`] is the whole refusal. Otherwise the minimum-setup
-/// reasons join into one message with `"; "`, the same join the Python
-/// presenter shows.
-#[must_use]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the refusal-list API the setup presenter tests pin; the dialog stores validated_config's error"
-    )
-)]
-pub(crate) fn submit_errors(params: &RideConfigParams) -> Vec<String> {
-    validated_config(params).err().unwrap_or_default()
-}
-
 /// Return whether the dialog field holds the radio's checked value.
 fn truthy(fields: &BTreeMap<String, String>, id: &str) -> bool {
     fields.get(id).is_some_and(|value| value == "true")

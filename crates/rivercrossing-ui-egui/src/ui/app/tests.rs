@@ -27,12 +27,12 @@ use rivercrossing_ride::{
 use rivercrossing_roster::enums::EntryType;
 use rivercrossing_roster::roster::Roster;
 use rivercrossing_roster::types::{Entry, Rider};
-use rivercrossing_store::Store;
+use rivercrossing_store::{Store, StoreError};
 use rstest::rstest;
 use tempfile::TempDir;
 
 use super::{AppPaths, RIDE_UPDATED, RiverCrossingApp, wants_gate};
-use crate::ui::action::effect::{DispatchError, Effect};
+use crate::ui::action::effect::DispatchError;
 use crate::ui::action::enable::{RidePhase, enabled};
 use crate::ui::action::id::{
     MI_AUDIT_TRAIL, MI_BACKUP_NOW, MI_DENSITY_COMFORTABLE, MI_DENSITY_COMPACT, MI_LAPS_BOARD,
@@ -40,7 +40,9 @@ use crate::ui::action::id::{
     MI_SHOW_TOTAL_TIMES, MI_START_RIDE, MI_TEXT_SIZE_LARGE, MI_TEXT_SIZE_MEDIUM,
     MI_TEXT_SIZE_SMALL, MI_TEXT_SIZE_TINY, MI_TIME_BOARD, MI_UNDO_CROSSING, WX_ID_ABOUT,
 };
-use crate::ui::action::spec::{ACTIONS, ActionSpec, CommandId, NativeDialog};
+use crate::ui::action::spec::{
+    ACTIONS, ActionSpec, CommandId, NativeDialog, Target as ActionTarget,
+};
 use crate::ui::help::{MockBrowserLauncher, USER_GUIDE, USER_GUIDE_FILE};
 use crate::ui::presenters::console::{
     PLATE_LABEL, RECORD_LABEL, RIDE_STARTED, START_RIDE_LABEL, STOP_RIDE_LABEL,
@@ -1417,12 +1419,12 @@ fn test_apply_reply_posts_a_store_error_as_the_notice() {
 
     // Act
     app.borrow_mut()
-        .apply_reply(Err("the database refused".to_owned()));
+        .apply_reply(Err(StoreError::RideNotFound { id: 1 }));
 
     // Assert
     assert_eq!(
         app.borrow().state.notice.as_deref(),
-        Some("the database refused")
+        Some("no ride with id 1")
     );
 }
 
@@ -3547,7 +3549,7 @@ fn test_a_window_target_opens_its_dialog_in_a_state_that_enables_it(
     // Assert
     assert_eq!(
         result,
-        Ok(Effect::OpenWindow(window)),
+        Ok(ActionTarget::Window(window)),
         "{} ({}) did not open {window}",
         row.id.as_str(),
         row.label

@@ -159,7 +159,8 @@ pub(crate) fn build(
     settings: &AppSettings,
     generated: &str,
 ) -> Result<ExportInput, String> {
-    let (teams, solo) = ranked_sections(engine, config.tiebreak_order, settings.show_dns_riders)?;
+    let (teams, solo) = ranked_sections(engine, config.tiebreak_order, settings.show_dns_riders)
+        .map_err(|error| error.to_string())?;
     let mut placed = teams;
     placed.extend(solo);
     Ok(ExportInput {

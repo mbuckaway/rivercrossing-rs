@@ -8,26 +8,12 @@ use rstest::rstest;
 
 use super::{
     SetupDefaults, defaults, format_duration, format_min_lap, params_from_fields, parse_duration,
-    parse_min_lap, submit_errors, validated_config,
+    parse_min_lap, validated_config,
 };
 
 /// Return a setup form whose only faults are the blank text fields.
 fn blank_form() -> RideConfigParams {
     RideConfigParams::default()
-}
-
-/// Return a complete setup form that clears every bound and the minimum rule.
-fn complete_form() -> RideConfigParams {
-    RideConfigParams {
-        name: "GORBA EPIC 2026".to_owned(),
-        venue: "Sea to Sky Gondola".to_owned(),
-        lap_km: 8.0,
-        organizer: "GORBA".to_owned(),
-        scorer: "K. Singh".to_owned(),
-        entry_mode: EntryMode::Mixed,
-        plate_model: PlateModel::RiderPooled,
-        ..RideConfigParams::default()
-    }
 }
 
 // ------------------------------------------------------------ duration
@@ -175,52 +161,24 @@ fn test_setup_defaults() {
 // ---------------------------------------------------------- submit
 
 #[test]
-fn test_submit_errors_names_every_missing_minimum() {
+fn test_validated_config_names_every_missing_minimum() {
     // Arrange
     let params = blank_form();
 
     // Act
-    let errors = submit_errors(&params);
+    let errors = validated_config(&params)
+        .map(|_config| ())
+        .map_err(|errors| errors.join("; "));
 
     // Assert
     assert_eq!(
         errors,
-        vec![
+        Err(
             "name is required; venue is required; organizer is required; scorer is required; \
              lap length must be positive"
                 .to_owned()
-        ]
+        )
     );
-}
-
-#[test]
-fn test_submit_errors_reports_a_bound_violation() {
-    // Arrange
-    let params = RideConfigParams {
-        max_team_size: 1,
-        ..complete_form()
-    };
-
-    // Act
-    let errors = submit_errors(&params);
-
-    // Assert
-    assert_eq!(
-        errors,
-        vec!["max_team_size must be 2..10, got 1".to_owned()]
-    );
-}
-
-#[test]
-fn test_submit_errors_accepts_a_complete_setup() {
-    // Arrange
-    let params = complete_form();
-
-    // Act
-    let errors = submit_errors(&params);
-
-    // Assert
-    assert_eq!(errors, Vec::<String>::new());
 }
 
 // -------------------------------------------------------- form fields
@@ -344,6 +302,45 @@ fn test_params_from_fields_reads_the_radio_modes() -> Result<(), String> {
     assert_eq!(params.jokers_mode, "per_deck");
     assert_eq!(params.max_cards, Some(7));
     Ok(())
+}
+
+#[rstest]
+#[case("5", Some(5))]
+#[case("20", Some(20))]
+fn test_params_from_fields_accepts_the_cap_boundaries(
+    #[case] text: &str,
+    #[case] expected: Option<u32>,
+) -> Result<(), String> {
+    // Arrange
+    let mut fields = complete_fields();
+    fields.insert("cap_choice".to_owned(), text.to_owned());
+
+    // Act
+    let params = params_from_fields(&fields).map_err(|errors| errors.join("; "))?;
+
+    // Assert
+    assert_eq!(params.max_cards, expected);
+    Ok(())
+}
+
+#[rstest]
+#[case("4")]
+#[case("21")]
+fn test_params_from_fields_given_a_cap_outside_the_range_reports_it(#[case] text: &str) {
+    // Arrange
+    let mut fields = complete_fields();
+    fields.insert("cap_choice".to_owned(), text.to_owned());
+
+    // Act
+    let errors = params_from_fields(&fields);
+
+    // Assert
+    assert_eq!(
+        errors,
+        Err(vec![format!(
+            "Card cap must be 'Disabled' or a number 5..20, got '{text}'"
+        )])
+    );
 }
 
 #[test]

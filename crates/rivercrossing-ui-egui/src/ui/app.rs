@@ -38,7 +38,7 @@ use super::macos;
 use super::native::{self, NativeDialogs};
 use super::native_menu::NativeBar;
 use super::presenters::{publish_wordpress, simulator};
-use super::publish_job::{self, PublishOutcome, WordPressWriter};
+use super::publish_job::{self, PublishError, PublishOutcome, WordPressWriter};
 use super::single_instance::{self, FocusSignal, Raise};
 use super::sound::{SilentBackend, SoundPlayer};
 use super::state::exports::ExportKind;
@@ -89,7 +89,7 @@ impl AppPaths {
 /// One running publish attempt.
 struct PublishJob {
     /// The attempt's one report.
-    reports: Receiver<Result<PublishOutcome, String>>,
+    reports: Receiver<Result<PublishOutcome, PublishError>>,
     /// Set when the operator cancels.
     cancel: Arc<AtomicBool>,
 }
@@ -689,7 +689,7 @@ impl RiverCrossingApp {
     }
 
     /// Apply one store reply to the state.
-    fn apply_reply(&mut self, reply: Result<StoreReply, String>) {
+    fn apply_reply(&mut self, reply: Result<StoreReply, rivercrossing_store::StoreError>) {
         self.detail("store-reply", json!({ "kind": reply_kind(&reply) }));
         match reply {
             Ok(reply @ StoreReply::Ride { .. }) => self.apply_ride_reply(reply),
@@ -736,7 +736,7 @@ impl RiverCrossingApp {
                 );
                 self.state.note(message);
             }
-            Err(message) => self.apply_store_error(&message),
+            Err(error) => self.apply_store_error(&error.to_string()),
         }
     }
 
@@ -1051,7 +1051,8 @@ impl RiverCrossingApp {
                 self.detail("publish-cancelled", json!({}));
                 self.state.note("Publish cancelled");
             }
-            Err(message) => {
+            Err(error) => {
+                let message = error.to_string();
                 self.event("publish", json!({ "error": message }));
                 self.detail("publish-failed", json!({ "message": message }));
                 self.state.note(message);
@@ -1391,7 +1392,7 @@ fn viewport_minimized(ctx: &Context) -> bool {
 }
 
 /// Return the verbose-trace kind of one store reply, or `"error"` for a failure.
-fn reply_kind(reply: &Result<StoreReply, String>) -> &'static str {
+fn reply_kind(reply: &Result<StoreReply, rivercrossing_store::StoreError>) -> &'static str {
     match reply {
         Err(_) => "error",
         Ok(StoreReply::Rides(_)) => "rides",

@@ -281,35 +281,23 @@ pub(crate) fn rows(roster: &Roster) -> Vec<RiderRowEntry> {
         .collect()
 }
 
-/// Return whether one row holds *search* in any of its three cells.
+/// Return the trimmed, lowercased needle for a list search.
 ///
-/// The match is a case-insensitive substring; a blank search matches every row.
+/// Lowercase the search text once here, then pass the needle to [`row_matches`]
+/// for each row, so a typed search allocates once per render rather than once
+/// per row.
 #[must_use]
-pub(crate) fn row_matches(row: &RiderRow, search: &str) -> bool {
-    matches_needle(row, &search.trim().to_lowercase())
+pub(crate) fn search_needle(search: &str) -> String {
+    search.trim().to_lowercase()
 }
 
-/// Narrow *rows* to the rows whose Plate, Name or Team cell holds *search*.
+/// Return whether one row holds *needle* in any of its three cells.
 ///
-/// The match is a case-insensitive substring over the three cells; a blank
-/// search keeps every row. The survivors keep the given order.
+/// The match is a case-insensitive substring over the cells; a blank needle
+/// matches every row. *needle* is the output of [`search_needle`].
 #[must_use]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the editor filters through row_matches to keep its row indices; the batch filter stays the presenter's tested API"
-    )
-)]
-pub(crate) fn filter_rows(rows: &[RiderRow], search: &str) -> Vec<RiderRow> {
-    let needle = search.trim().to_lowercase();
-    if needle.is_empty() {
-        return rows.to_vec();
-    }
-    rows.iter()
-        .filter(|row| matches_needle(row, &needle))
-        .cloned()
-        .collect()
+pub(crate) fn row_matches(row: &RiderRow, needle: &str) -> bool {
+    matches_needle(row, needle)
 }
 
 // ---------------------------------------------------------------- delete

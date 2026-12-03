@@ -37,6 +37,17 @@ pub(crate) const RECORD_LABEL: &str = "Record";
 /// The accessible name of the console's plate-entry field.
 pub(crate) const PLATE_LABEL: &str = "Plate";
 
+/// What one entry-field submission does to the field's text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FieldAction {
+    /// Leave the text as it is (a blank submission, or an action that only notices).
+    Leave,
+    /// Keep the text so the operator can correct it.
+    Keep,
+    /// Clear the text after an accepted entry.
+    Clear,
+}
+
 /// What the console does after one entry-field submission.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct EntryOutcome {
@@ -44,10 +55,8 @@ pub(crate) struct EntryOutcome {
     pub(crate) notice: Option<String>,
     /// The sound cue to play, when one is played.
     pub(crate) cue: Option<Cue>,
-    /// Whether the entry field keeps its text.
-    pub(crate) keep_field: bool,
-    /// Whether the console clears the entry field.
-    pub(crate) cleared: bool,
+    /// What happens to the entry field's text.
+    pub(crate) field: FieldAction,
 }
 
 impl EntryOutcome {
@@ -56,8 +65,7 @@ impl EntryOutcome {
         Self {
             notice: None,
             cue: None,
-            keep_field: false,
-            cleared: false,
+            field: FieldAction::Leave,
         }
     }
 
@@ -66,8 +74,7 @@ impl EntryOutcome {
         Self {
             notice: Some(notice),
             cue: Some(Cue::Error),
-            keep_field: true,
-            cleared: false,
+            field: FieldAction::Keep,
         }
     }
 
@@ -77,8 +84,7 @@ impl EntryOutcome {
         Self {
             notice: Some(notice),
             cue: Some(cue),
-            keep_field: false,
-            cleared: true,
+            field: FieldAction::Clear,
         }
     }
 
@@ -87,8 +93,7 @@ impl EntryOutcome {
         Self {
             notice: Some(notice),
             cue: None,
-            keep_field: false,
-            cleared: false,
+            field: FieldAction::Leave,
         }
     }
 }

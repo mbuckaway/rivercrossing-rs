@@ -7,14 +7,41 @@
 //! publish returns. The writer seam is a trait so the orchestration is unit-tested without a site.
 
 use rivercrossing_wordpress::{
-    BasicAuth, PageDraft, PublishedPage, find_page_by_slug, publish_page,
+    BasicAuth, PageDraft, PublishedPage, WordPressError, find_page_by_slug, publish_page,
 };
 
 use crate::ui::presenters::export_input;
+use crate::ui::presenters::publish_wordpress::PublishKind;
 use crate::ui::state::exports::PublishStart;
 
 #[cfg(test)]
 mod tests;
+
+/// Why one publish attempt failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PublishError {
+    /// The page fragment could not be rendered.
+    Render(String),
+    /// The site refused one of its two calls.
+    Site(WordPressError),
+}
+
+impl std::fmt::Display for PublishError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Render(message) => write!(formatter, "{message}"),
+            Self::Site(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for PublishError {}
+
+impl From<WordPressError> for PublishError {
+    fn from(error: WordPressError) -> Self {
+        Self::Site(error)
+    }
+}
 
 /// The two network calls the publish makes.
 #[cfg_attr(test, mockall::automock)]
@@ -27,14 +54,19 @@ pub(crate) trait PageWriter {
     ///
     /// # Errors
     ///
-    /// Return the crate's own sentence when the lookup fails.
-    fn find(&self, base_url: &str, auth: &BasicAuth, slug: &str) -> Result<Option<i64>, String>;
+    /// Return the crate's own error when the lookup fails.
+    fn find(
+        &self,
+        base_url: &str,
+        auth: &BasicAuth,
+        slug: &str,
+    ) -> Result<Option<i64>, WordPressError>;
 
     /// Create or update the page that `draft` names.
     ///
     /// # Errors
     ///
-    /// Return the crate's own sentence when the publish fails.
+    /// Return the crate's own error when the publish fails.
     #[expect(
         clippy::elidable_lifetime_names,
         reason = "the trait object's PageDraft borrow names its lifetime for the mockall double"
@@ -44,15 +76,20 @@ pub(crate) trait PageWriter {
         base_url: &str,
         auth: &BasicAuth,
         draft: &PageDraft<'a>,
-    ) -> Result<PublishedPage, String>;
+    ) -> Result<PublishedPage, WordPressError>;
 }
 
 /// The real writer: the `rivercrossing-wordpress` crate over its HTTPS transport.
 pub(crate) struct WordPressWriter;
 
 impl PageWriter for WordPressWriter {
-    fn find(&self, base_url: &str, auth: &BasicAuth, slug: &str) -> Result<Option<i64>, String> {
-        find_page_by_slug(base_url, auth, slug).map_err(|error| error.to_string())
+    fn find(
+        &self,
+        base_url: &str,
+        auth: &BasicAuth,
+        slug: &str,
+    ) -> Result<Option<i64>, WordPressError> {
+        find_page_by_slug(base_url, auth, slug)
     }
 
     #[expect(
@@ -64,8 +101,8 @@ impl PageWriter for WordPressWriter {
         base_url: &str,
         auth: &BasicAuth,
         draft: &PageDraft<'a>,
-    ) -> Result<PublishedPage, String> {
-        publish_page(base_url, auth, draft).map_err(|error| error.to_string())
+    ) -> Result<PublishedPage, WordPressError> {
+        publish_page(base_url, auth, draft)
     }
 }
 
@@ -90,16 +127,16 @@ struct Site<'a> {
 ///
 /// # Errors
 ///
-/// Return the render refusal or the site's own sentence.
+/// Return the render refusal or the site's own error.
 pub(crate) fn run_publish(
     writer: &dyn PageWriter,
     start: &PublishStart,
     is_cancelled: &dyn Fn() -> bool,
-) -> Result<PublishOutcome, String> {
-    let content = if start.form.kind == "podium" {
-        export_input::render_wordpress_podium(&start.input)?
+) -> Result<PublishOutcome, PublishError> {
+    let content = if start.form.kind == PublishKind::Podium {
+        export_input::render_wordpress_podium(&start.input).map_err(PublishError::Render)?
     } else {
-        export_input::render_wordpress_full(&start.input)?
+        export_input::render_wordpress_full(&start.input).map_err(PublishError::Render)?
     };
     let auth = BasicAuth::new(start.form.username.as_str(), start.form.password.as_str());
     let site = Site {
@@ -121,7 +158,7 @@ pub(crate) fn run_publish(
         title: &start.form.title,
         slug: &start.form.slug,
         content: &content,
-        status: &start.form.status,
+        status: start.form.status.as_value(),
         parent,
         page_id,
     };
@@ -138,12 +175,12 @@ pub(crate) fn run_publish(
 ///
 /// # Errors
 ///
-/// Return the site's own sentence when the slug lookup fails.
+/// Return the site's own error when the slug lookup fails.
 fn resolve_parent(
     writer: &dyn PageWriter,
     site: &Site<'_>,
     parent: &str,
-) -> Result<Option<i64>, String> {
+) -> Result<Option<i64>, WordPressError> {
     let trimmed = parent.trim();
     if trimmed.is_empty() {
         return Ok(None);

@@ -10,8 +10,8 @@ use pretty_assertions::assert_eq;
 use rstest::rstest;
 
 use super::{
-    PUBLISH_KIND_CHOICES, PublishForm, STATUS_CHOICES, default_slug, default_title, kind_value,
-    slugify, status_value, validate,
+    PUBLISH_KIND_CHOICES, PublishForm, PublishKind, PublishStatus, STATUS_CHOICES, default_slug,
+    default_title, kind_value, slugify, status_value, validate,
 };
 
 /// A complete, valid dialog: an https site, its `WordPress` user, and the
@@ -38,8 +38,8 @@ fn valid_form() -> PublishForm {
         title: TITLE.to_owned(),
         slug: SLUG.to_owned(),
         parent: PARENT.to_owned(),
-        status: STATUS.to_owned(),
-        kind: "full".to_owned(),
+        status: PublishStatus::from_text(STATUS),
+        kind: PublishKind::from_text("full"),
     }
 }
 
@@ -161,6 +161,115 @@ fn test_kind_value_given_any_text_returns_a_choice_value(#[case] label: &str) {
 
     // Assert
     assert!(matches!(value, "full" | "podium"));
+}
+
+#[rstest]
+#[case("draft", PublishStatus::Draft)]
+#[case("Draft", PublishStatus::Draft)]
+#[case("publish", PublishStatus::Publish)]
+#[case("Publish", PublishStatus::Publish)]
+#[case("pending", PublishStatus::Pending)]
+#[case("Pending", PublishStatus::Pending)]
+#[case("private", PublishStatus::Private)]
+#[case("Private", PublishStatus::Private)]
+#[case("Scheduled", PublishStatus::Draft)]
+fn test_publish_status_from_text_maps_values_labels_and_unknown(
+    #[case] text: &str,
+    #[case] expected: PublishStatus,
+) {
+    // Arrange
+    let text = text.to_owned();
+
+    // Act
+    let status = PublishStatus::from_text(&text);
+
+    // Assert
+    assert_eq!(status, expected);
+}
+
+#[rstest]
+#[case(PublishStatus::Draft, "draft")]
+#[case(PublishStatus::Publish, "publish")]
+#[case(PublishStatus::Pending, "pending")]
+#[case(PublishStatus::Private, "private")]
+fn test_publish_status_as_value_returns_its_choice_value(
+    #[case] status: PublishStatus,
+    #[case] expected: &str,
+) {
+    // Arrange
+
+    // Act
+    let value = status.as_value();
+
+    // Assert
+    assert_eq!(value, expected);
+}
+
+#[rstest]
+#[case("full", PublishKind::Full)]
+#[case("Full results", PublishKind::Full)]
+#[case("podium", PublishKind::Podium)]
+#[case("Podium results", PublishKind::Podium)]
+#[case("bogus", PublishKind::Full)]
+fn test_publish_kind_from_text_maps_values_labels_and_unknown(
+    #[case] text: &str,
+    #[case] expected: PublishKind,
+) {
+    // Arrange
+    let text = text.to_owned();
+
+    // Act
+    let kind = PublishKind::from_text(&text);
+
+    // Assert
+    assert_eq!(kind, expected);
+}
+
+#[rstest]
+#[case(PublishKind::Full, "full")]
+#[case(PublishKind::Podium, "podium")]
+fn test_publish_kind_as_value_returns_its_choice_value(
+    #[case] kind: PublishKind,
+    #[case] expected: &str,
+) {
+    // Arrange
+
+    // Act
+    let value = kind.as_value();
+
+    // Assert
+    assert_eq!(value, expected);
+}
+
+#[test]
+fn test_publish_form_debug_redacts_the_password() {
+    // Arrange
+    let form = PublishForm {
+        password: "super-secret".to_owned(),
+        ..valid_form()
+    };
+
+    // Act
+    let printed = format!("{form:?}");
+
+    // Assert
+    assert!(!printed.contains("super-secret"), "{printed}");
+    assert!(printed.contains("<redacted>"), "{printed}");
+}
+
+#[test]
+fn test_publish_form_debug_given_a_blank_password_prints_it_blank() {
+    // Arrange
+    let form = PublishForm {
+        password: String::new(),
+        ..valid_form()
+    };
+
+    // Act
+    let printed = format!("{form:?}");
+
+    // Assert
+    assert!(printed.contains("password: \"\""), "{printed}");
 }
 
 // ---------------------------- slugify: the same algorithm as the app
@@ -511,12 +620,15 @@ fn test_publish_form_accepts_any_parent_page_text(#[case] parent: &str) {
 }
 
 #[rstest]
-#[case("full")]
-#[case("podium")]
-fn test_publish_form_accepts_either_publish_kind(#[case] kind: &str) {
+#[case("full", PublishKind::Full)]
+#[case("podium", PublishKind::Podium)]
+fn test_publish_form_accepts_either_publish_kind(
+    #[case] kind: &str,
+    #[case] expected: PublishKind,
+) {
     // Arrange
     let form = PublishForm {
-        kind: kind.to_owned(),
+        kind: PublishKind::from_text(kind),
         ..valid_form()
     };
 
@@ -525,6 +637,7 @@ fn test_publish_form_accepts_either_publish_kind(#[case] kind: &str) {
 
     // Assert
     assert!(valid);
+    assert_eq!(form.kind, expected);
 }
 
 #[test]
@@ -536,14 +649,14 @@ fn test_publish_form_defaults_its_kind_to_full() {
     let kind = form.kind;
 
     // Assert
-    assert_eq!(kind, "full");
+    assert_eq!(kind, PublishKind::Full);
 }
 
 #[test]
 fn test_publish_form_given_a_podium_kind_keeps_it() {
     // Arrange
     let form = PublishForm {
-        kind: "podium".to_owned(),
+        kind: PublishKind::Podium,
         ..valid_form()
     };
 
@@ -551,5 +664,5 @@ fn test_publish_form_given_a_podium_kind_keeps_it() {
     let kind = form.kind;
 
     // Assert
-    assert_eq!(kind, "podium");
+    assert_eq!(kind, PublishKind::Podium);
 }

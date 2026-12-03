@@ -9,10 +9,10 @@
 //! ([`build_test_ride_config`]).
 //!
 //! The rules follow the Python oracle's `ui/presenters/ride_defaults.py`. The
-//! shoe, lap-length and tie-break defaults are not duplicated here: the ride
-//! crate's own defaults and the standings crate's frozen order are passed
-//! straight through, so the test ride and a hand-opened ride setup cannot
-//! drift apart.
+//! shoe and lap-length defaults match the ride-setup dialog's own defaults
+//! ([`super::setup`]); a unit test pins the two together so they cannot drift.
+//! The tie-break order is passed straight through from the standings crate's
+//! frozen order.
 
 use rivercrossing_ride::{EntryMode, PlateModel, RideConfig, RideConfigParams, Timestamp};
 use rivercrossing_standings::DEFAULT_TIEBREAK_ORDER;

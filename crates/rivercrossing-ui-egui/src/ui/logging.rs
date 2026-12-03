@@ -139,13 +139,28 @@ fn open_file(dir: &Path, path: &Path, warnings: &mut Vec<String>) -> Option<File
         warnings.push(format!("could not create {}: {error}", dir.display()));
         return None;
     }
-    match File::create(path) {
+    match create_launch_file(path) {
         Ok(file) => Some(file),
         Err(error) => {
             warnings.push(format!("could not open {}: {error}", path.display()));
             None
         }
     }
+}
+
+/// Create this launch's log file, owner-only where the platform has the notion.
+///
+/// The log records ride names and absolute operator paths, so another local
+/// user must not read it; the file's mode matches the module log's.
+fn create_launch_file(path: &Path) -> std::io::Result<File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    options.open(path)
 }
 
 /// Return the launch instant as `YYYYMMDD-HHMMSS`.

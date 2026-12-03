@@ -3,11 +3,11 @@
 //! Unit tests for the publish job: the checkpoints, the create/update split and the failures.
 
 use rivercrossing_htmlexport::types::{ExportInput, ExportOptions, RideInfo};
-use rivercrossing_wordpress::PublishedPage;
+use rivercrossing_wordpress::{PublishedPage, WordPressError};
 use time::Month;
 
-use super::{MockPageWriter, PublishOutcome, run_publish};
-use crate::ui::presenters::publish_wordpress::PublishForm;
+use super::{MockPageWriter, PublishError, PublishOutcome, run_publish};
+use crate::ui::presenters::publish_wordpress::{PublishForm, PublishKind, PublishStatus};
 use crate::ui::state::exports::PublishStart;
 
 /// Return the job's page payload.
@@ -43,11 +43,57 @@ fn start(kind: &str) -> Result<PublishStart, Box<dyn std::error::Error>> {
             title: "GORBA EPIC 2026 — Results".to_owned(),
             slug: "gorba-epic-2026-results".to_owned(),
             parent: "0".to_owned(),
-            status: "publish".to_owned(),
-            kind: kind.to_owned(),
+            status: PublishStatus::Publish,
+            kind: PublishKind::from_text(kind),
         },
         input: Box::new(payload()?),
     })
+}
+
+/// Return the base URL every stub exchanges.
+const BASE_URL: &str = "https://example.test";
+
+/// Return the slug every full-results publish looks up.
+const SLUG: &str = "gorba-epic-2026-results";
+
+#[test]
+fn test_publish_start_debug_redacts_the_password() -> Result<(), Box<dyn std::error::Error>> {
+    // Arrange
+    let start = start("full")?;
+
+    // Act
+    let printed = format!("{start:?}");
+
+    // Assert
+    assert!(!printed.contains("abcd efgh"), "{printed}");
+    assert!(printed.contains("<redacted>"), "{printed}");
+    Ok(())
+}
+
+#[test]
+fn test_publish_error_display_renders_the_render_refusal() {
+    // Arrange
+    let error = PublishError::Render("the page could not be rendered".to_owned());
+
+    // Act
+    let printed = error.to_string();
+
+    // Assert
+    assert_eq!(printed, "the page could not be rendered");
+}
+
+#[test]
+fn test_publish_error_display_renders_the_site_error() {
+    // Arrange
+    let error = PublishError::Site(WordPressError::Unavailable {
+        message: "the site is down".to_owned(),
+    });
+
+    // Act
+    let printed = error.to_string();
+
+    // Assert
+    assert_eq!(printed, "the site is down");
 }
 
 /// Return the page a publish reports.
@@ -95,6 +141,11 @@ fn test_run_publish_given_an_existing_page_updates_it() -> Result<(), Box<dyn st
     let mut writer = MockPageWriter::new();
     writer
         .expect_find()
+        .with(
+            mockall::predicate::eq(BASE_URL),
+            mockall::predicate::always(),
+            mockall::predicate::eq(SLUG),
+        )
         .times(1)
         .returning(|_, _, _| Ok(Some(7)));
     writer
@@ -132,7 +183,15 @@ fn test_run_publish_given_a_cancel_after_the_lookup_does_not_publish()
 -> Result<(), Box<dyn std::error::Error>> {
     // Arrange
     let mut writer = MockPageWriter::new();
-    writer.expect_find().times(1).returning(|_, _, _| Ok(None));
+    writer
+        .expect_find()
+        .with(
+            mockall::predicate::eq(BASE_URL),
+            mockall::predicate::always(),
+            mockall::predicate::eq(SLUG),
+        )
+        .times(1)
+        .returning(|_, _, _| Ok(None));
     writer.expect_publish().times(0);
     let polls = std::cell::Cell::new(0_u32);
     let cancel = || {
@@ -154,16 +213,22 @@ fn test_run_publish_given_a_failed_lookup_returns_its_sentence()
 -> Result<(), Box<dyn std::error::Error>> {
     // Arrange
     let mut writer = MockPageWriter::new();
-    writer
-        .expect_find()
-        .times(1)
-        .returning(|_, _, _| Err("the site refused the login".to_owned()));
+    writer.expect_find().times(1).returning(|_, _, _| {
+        Err(WordPressError::Unavailable {
+            message: "the site refused the login".to_owned(),
+        })
+    });
 
     // Act
     let result = run_publish(&writer, &start("full")?, &|| false);
 
     // Assert
-    assert_eq!(result, Err("the site refused the login".to_owned()));
+    assert_eq!(
+        result,
+        Err(PublishError::Site(WordPressError::Unavailable {
+            message: "the site refused the login".to_owned(),
+        }))
+    );
     Ok(())
 }
 
@@ -172,17 +237,35 @@ fn test_run_publish_given_a_failed_publish_returns_its_sentence()
 -> Result<(), Box<dyn std::error::Error>> {
     // Arrange
     let mut writer = MockPageWriter::new();
-    writer.expect_find().times(1).returning(|_, _, _| Ok(None));
     writer
-        .expect_publish()
+        .expect_find()
+        .with(
+            mockall::predicate::eq(BASE_URL),
+            mockall::predicate::always(),
+            mockall::predicate::eq(SLUG),
+        )
         .times(1)
-        .returning(|_, _, _| Err("the site timed out".to_owned()));
+        .returning(|_, _, _| Ok(None));
+    writer.expect_publish().times(1).returning(|_, _, _| {
+        Err(WordPressError::Response {
+            code: "rest_forbidden".to_owned(),
+            message: "the site timed out".to_owned(),
+            status: 500,
+        })
+    });
 
     // Act
     let result = run_publish(&writer, &start("full")?, &|| false);
 
     // Assert
-    assert_eq!(result, Err("the site timed out".to_owned()));
+    assert_eq!(
+        result,
+        Err(PublishError::Site(WordPressError::Response {
+            code: "rest_forbidden".to_owned(),
+            message: "the site timed out".to_owned(),
+            status: 500,
+        }))
+    );
     Ok(())
 }
 
@@ -226,7 +309,15 @@ fn test_run_publish_given_a_blank_parent_publishes_at_the_top_level()
 -> Result<(), Box<dyn std::error::Error>> {
     // Arrange
     let mut writer = MockPageWriter::new();
-    writer.expect_find().times(1).returning(|_, _, _| Ok(None));
+    writer
+        .expect_find()
+        .with(
+            mockall::predicate::eq(BASE_URL),
+            mockall::predicate::always(),
+            mockall::predicate::eq(SLUG),
+        )
+        .times(1)
+        .returning(|_, _, _| Ok(None));
     writer
         .expect_publish()
         .withf(|_, _, draft| draft.parent.is_none())
@@ -337,13 +428,22 @@ fn test_run_publish_given_a_failed_parent_lookup_returns_its_sentence()
             mockall::predicate::eq("broken-parent"),
         )
         .times(1)
-        .returning(|_, _, _| Err("the site refused the parent lookup".to_owned()));
+        .returning(|_, _, _| {
+            Err(WordPressError::Unavailable {
+                message: "the site refused the parent lookup".to_owned(),
+            })
+        });
     writer.expect_publish().times(0);
 
     // Act
     let result = run_publish(&writer, &start_with_parent("broken-parent")?, &|| false);
 
     // Assert
-    assert_eq!(result, Err("the site refused the parent lookup".to_owned()));
+    assert_eq!(
+        result,
+        Err(PublishError::Site(WordPressError::Unavailable {
+            message: "the site refused the parent lookup".to_owned(),
+        }))
+    );
     Ok(())
 }

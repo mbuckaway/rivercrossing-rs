@@ -54,6 +54,31 @@ const CREDITED_STATUS: &str = "Credited";
 /// The Status cell of a crossing whose card is out of the ride.
 const VOID_STATUS: &str = "Void";
 
+/// The Crossing Detail's closed set of card dispositions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CardStatus {
+    /// One half of a live duplicate pair.
+    Duplicate,
+    /// The card waits in the hold queue.
+    Held,
+    /// The card is credited to the entry.
+    Credited,
+    /// The card is out of the ride.
+    Void,
+}
+
+impl CardStatus {
+    /// Return the Status cell this disposition renders.
+    const fn text(self) -> &'static str {
+        match self {
+            Self::Duplicate => DUPLICATE_STATUS,
+            Self::Held => HELD_STATUS,
+            Self::Credited => CREDITED_STATUS,
+            Self::Void => VOID_STATUS,
+        }
+    }
+}
+
 /// The joker's stored code.
 const JOKER_CODE: &str = "JK";
 
@@ -326,7 +351,7 @@ pub(crate) fn crossing_detail_fields(
         lap_time: lap_time_text(lap_seconds),
         total: format_duration(total_seconds),
         card: card_text_for(status, card.as_ref()),
-        held: status.to_owned(),
+        held: status.text().to_owned(),
     }
 }
 
@@ -375,25 +400,25 @@ fn held_status(
     engine: &RideEngine<Roster, SystemClock>,
     crossing: &Crossing,
     held: bool,
-) -> &'static str {
+) -> CardStatus {
     if is_duplicate(engine, crossing) {
-        return DUPLICATE_STATUS;
+        return CardStatus::Duplicate;
     }
     if held {
-        return HELD_STATUS;
+        return CardStatus::Held;
     }
     let credited = engine
         .card_for(crossing)
         .is_some_and(|card| engine.credited_cards(&crossing.entry_id).contains(&card));
     if engine.is_card_voided(crossing) || !credited {
-        return VOID_STATUS;
+        return CardStatus::Void;
     }
-    CREDITED_STATUS
+    CardStatus::Credited
 }
 
 /// Return the Card cell: the status word for a voided card, else the glyph.
-fn card_text_for(status: &str, card: Option<&Card>) -> String {
-    if status == VOID_STATUS {
+fn card_text_for(status: CardStatus, card: Option<&Card>) -> String {
+    if status == CardStatus::Void {
         return VOID_STATUS.to_owned();
     }
     card.map_or_else(String::new, |card| card_text(&card.code()))

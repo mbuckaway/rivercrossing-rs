@@ -69,27 +69,6 @@ pub(crate) enum IssueKind {
     DuplicateNumber,
 }
 
-impl IssueKind {
-    /// Return the oracle's spelling of this kind.
-    #[must_use]
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the kind spellings are pinned by the presenter tests; the view renders the detail text"
-        )
-    )]
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::TeamOfOne => "team-of-one",
-            Self::MissingName => "missing-name",
-            Self::MissingNumber => "missing-number",
-            Self::DuplicateName => "duplicate-name",
-            Self::DuplicateNumber => "duplicate-number",
-        }
-    }
-}
-
 /// One issue-list row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct IssueRow {
@@ -101,13 +80,24 @@ pub(crate) struct IssueRow {
     pub(crate) name: String,
     /// The operator-facing text.
     pub(crate) detail: String,
+    /// Whether the entry still holds at least one rider.
+    pub(crate) has_riders: bool,
+}
+
+/// The editor a selected issue row opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IssueEditor {
+    /// The teams editor, preselected on the team.
+    Team,
+    /// The rider editor, preselected on the rider's plate.
+    Rider,
 }
 
 /// The three fixes' enablement for one selected row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct IssueActions {
-    /// The editor a row opens: the teams editor or the rider editor.
-    pub(crate) open_editor: Option<&'static str>,
+    /// The editor a row opens.
+    pub(crate) open_editor: IssueEditor,
     /// Whether Convert to Solo is enabled.
     pub(crate) convert_solo: bool,
     /// Whether Assign Plate is enabled.
@@ -131,6 +121,7 @@ pub(crate) fn rows(roster: &Roster) -> Vec<IssueRow> {
                 plate: issue.entry.plate.clone(),
                 name: row_name(&issue),
                 detail: issue.message,
+                has_riders: !issue.entry.riders.is_empty(),
             })
         })
         .collect()
@@ -145,15 +136,15 @@ pub(crate) fn rows(roster: &Roster) -> Vec<IssueRow> {
 pub(crate) fn actions(roster: &Roster, row: &IssueRow) -> IssueActions {
     let editable = can_edit_structure(roster.status());
     let convertible = row.kind == IssueKind::TeamOfOne
+        && row.has_riders
         && roster.plate_model() == PlateModel::RiderPooled
-        && editable
-        && find_issue(roster, row).is_some_and(|issue| !issue.entry.riders.is_empty());
+        && editable;
     IssueActions {
-        open_editor: Some(if row.kind == IssueKind::TeamOfOne {
-            "team"
+        open_editor: if row.kind == IssueKind::TeamOfOne {
+            IssueEditor::Team
         } else {
-            "rider"
-        }),
+            IssueEditor::Rider
+        },
         convert_solo: convertible,
         assign_plate: row.kind == IssueKind::MissingNumber && editable,
         renumber: row.kind == IssueKind::DuplicateNumber && editable,

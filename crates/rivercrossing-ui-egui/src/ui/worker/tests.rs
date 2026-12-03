@@ -39,7 +39,10 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 const POLL_PAUSE: Duration = Duration::from_millis(2);
 
 /// One reply as the worker's channel carries it.
-type Reply = Result<StoreReply, String>;
+type Reply = Result<StoreReply, StoreError>;
+
+/// One applied command's reply, already rendered as text for a test failure.
+type Applied = Result<StoreReply, String>;
 
 // ------------------------------------------------------------- fixtures
 
@@ -102,20 +105,20 @@ fn acked(store: &mut Store, command: StoreCommand) -> Result<(), String> {
 // ------------------------------------------------------- reply readers
 
 /// Return the created ride's id.
-fn created_id(reply: Reply) -> Result<i64, String> {
+fn created_id(reply: Applied) -> Result<i64, String> {
     match reply {
         Ok(StoreReply::RideCreated(id)) => Ok(id),
         Ok(other) => Err(format!("expected RideCreated, got {other:?}")),
-        Err(message) => Err(message),
+        Err(error) => Err(error),
     }
 }
 
 /// Return the ride library's rows.
-fn ride_rows(reply: Reply) -> Result<Vec<RideRow>, String> {
+fn ride_rows(reply: Applied) -> Result<Vec<RideRow>, String> {
     match reply {
         Ok(StoreReply::Rides(rows)) => Ok(rows),
         Ok(other) => Err(format!("expected Rides, got {other:?}")),
-        Err(message) => Err(message),
+        Err(error) => Err(error),
     }
 }
 
@@ -136,7 +139,7 @@ struct LoadedParts {
 }
 
 /// Return a loaded ride's parts.
-fn loaded_ride(reply: Reply) -> Result<LoadedParts, String> {
+fn loaded_ride(reply: Applied) -> Result<LoadedParts, String> {
     match reply {
         Ok(StoreReply::Ride {
             id,
@@ -152,43 +155,43 @@ fn loaded_ride(reply: Reply) -> Result<LoadedParts, String> {
             audit_row_count,
         }),
         Ok(other) => Err(format!("expected Ride, got {other:?}")),
-        Err(message) => Err(message),
+        Err(error) => Err(error),
     }
 }
 
 /// Return the audit rows that a reply carries.
-fn audit_rows_reply(reply: Reply) -> Result<Vec<AuditRow>, String> {
+fn audit_rows_reply(reply: Applied) -> Result<Vec<AuditRow>, String> {
     match reply {
         Ok(StoreReply::AuditRows(rows)) => Ok(rows),
         Ok(other) => Err(format!("expected AuditRows, got {other:?}")),
-        Err(message) => Err(message),
+        Err(error) => Err(error),
     }
 }
 
 /// Return the previous session that a reply carries.
-fn previous_session_reply(reply: Reply) -> Result<PreviousSession, String> {
+fn previous_session_reply(reply: Applied) -> Result<PreviousSession, String> {
     match reply {
         Ok(StoreReply::PreviousSession(session)) => Ok(session),
         Ok(other) => Err(format!("expected PreviousSession, got {other:?}")),
-        Err(message) => Err(message),
+        Err(error) => Err(error),
     }
 }
 
 /// Return the backup path that a reply carries.
-fn backup_reply(reply: Reply) -> Result<std::path::PathBuf, String> {
+fn backup_reply(reply: Applied) -> Result<std::path::PathBuf, String> {
     match reply {
         Ok(StoreReply::Backup(path)) => Ok(path),
         Ok(other) => Err(format!("expected Backup, got {other:?}")),
-        Err(message) => Err(message),
+        Err(error) => Err(error),
     }
 }
 
 /// Return the edited ride's id and setup that a reply carries.
-fn updated_config(reply: Reply) -> Result<(i64, RideConfig), String> {
+fn updated_config(reply: Applied) -> Result<(i64, RideConfig), String> {
     match reply {
         Ok(StoreReply::RideUpdated { id, config }) => Ok((id, config)),
         Ok(other) => Err(format!("expected RideUpdated, got {other:?}")),
-        Err(message) => Err(message),
+        Err(error) => Err(error),
     }
 }
 
@@ -198,7 +201,10 @@ fn only_reply(mut replies: Vec<Reply>) -> Result<StoreReply, String> {
     if count != 1 {
         return Err(format!("expected one reply, got {count}"));
     }
-    replies.pop().ok_or_else(|| "no reply arrived".to_owned())?
+    replies
+        .pop()
+        .ok_or_else(|| "no reply arrived".to_owned())?
+        .map_err(|error| error.to_string())
 }
 
 /// Drain the worker until a reply arrives, with a bounded wait.

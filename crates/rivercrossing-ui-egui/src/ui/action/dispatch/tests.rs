@@ -5,28 +5,27 @@
 use rstest::rstest;
 
 use super::{DispatchError, dispatch};
-use crate::ui::action::effect::Effect;
 use crate::ui::action::enable::{GateState, RidePhase};
 use crate::ui::action::id::{
     ActionId, MI_BACKUP_NOW, MI_DENSITY_COMPACT, MI_EDIT_RIDE, MI_OPEN_LIBRARY, MI_SHOW_TIMES,
     MI_START_RIDE, MI_TEXT_SIZE_SMALL, WX_ID_EXIT,
 };
-use crate::ui::action::spec::{CheckKind, CommandId, NativeDialog};
+use crate::ui::action::spec::{CheckKind, CommandId, NativeDialog, Target};
 
 #[rstest]
-#[case(MI_OPEN_LIBRARY, Effect::OpenWindow("ride_library_dlg"))]
-#[case(MI_BACKUP_NOW, Effect::RunCommand(CommandId::BackupNow))]
-#[case(MI_SHOW_TIMES, Effect::ToggleCheck(CheckKind::PublishShowTimes))]
-#[case(MI_DENSITY_COMPACT, Effect::SetDensity("compact"))]
-#[case(MI_TEXT_SIZE_SMALL, Effect::SetTextSize("small"))]
+#[case(MI_OPEN_LIBRARY, Target::Window("ride_library_dlg"))]
+#[case(MI_BACKUP_NOW, Target::Command(CommandId::BackupNow))]
+#[case(MI_SHOW_TIMES, Target::Check(CheckKind::PublishShowTimes))]
+#[case(MI_DENSITY_COMPACT, Target::Density("compact"))]
+#[case(MI_TEXT_SIZE_SMALL, Target::TextSize("small"))]
 #[case(
     WX_ID_EXIT,
-    Effect::OpenNative {
+    Target::Native {
         dialog: NativeDialog::Confirm,
         then: CommandId::AppQuit,
     }
 )]
-fn test_dispatch_returns_the_target_effect(#[case] id: ActionId, #[case] expected: Effect) {
+fn test_dispatch_returns_the_target_effect(#[case] id: ActionId, #[case] expected: Target) {
     // Arrange
     let gate = GateState::default();
 
@@ -49,7 +48,7 @@ fn test_dispatch_opens_the_edit_setup_for_an_open_ride() {
     let result = dispatch(MI_EDIT_RIDE, &gate);
 
     // Assert
-    assert_eq!(result, Ok(Effect::OpenEditRide));
+    assert_eq!(result, Ok(Target::EditRide));
 }
 
 #[test]

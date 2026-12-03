@@ -306,6 +306,22 @@ fn test_build_test_ride_config_given_identity_arguments_uses_the_default_shoe() 
 }
 
 #[test]
+fn test_build_test_ride_config_keeps_the_setup_dialogs_shoe_and_lap_defaults() -> Result<(), String>
+{
+    // Arrange
+    let defaults = super::super::setup::defaults();
+
+    // Act
+    let config = test_ride()?;
+
+    // Assert
+    assert!((config.lap_km - defaults.lap_km).abs() < f64::EPSILON);
+    assert_eq!(config.deck_count, defaults.decks);
+    assert_eq!(config.jokers_per_deck, defaults.jokers_per_deck);
+    Ok(())
+}
+
+#[test]
 fn test_build_test_ride_config_given_identity_arguments_leaves_the_hand_uncapped()
 -> Result<(), String> {
     // Arrange

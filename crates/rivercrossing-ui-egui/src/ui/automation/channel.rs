@@ -32,13 +32,32 @@ const MAX_VIEWPORT_SIDE: f32 = 16_384.0;
 /// How long to wait before the next frame while a screenshot is outstanding.
 const CAPTURE_REPAINT: Duration = Duration::from_millis(16);
 
+/// The text that `Debug` prints in place of the control token.
+const REDACTED_TOKEN: &str = "<redacted>";
+
 /// The control acquisition: the craft options and the token the server authenticates with.
-#[derive(Debug)]
 pub struct ControlConfig {
     /// The port and token-file acquisition; `port` is set whenever the channel starts.
     pub options: ControlOptions,
     /// The 64-hex server token.
     pub token: String,
+}
+
+impl fmt::Debug for ControlConfig {
+    /// Print the acquisition without the credential.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let token = if self.token.is_empty() {
+            ""
+        } else {
+            REDACTED_TOKEN
+        };
+        f.debug_struct("ControlConfig")
+            .field("port", &self.options.port)
+            .field("token_file", &self.options.token_file)
+            .field("sources", &self.options.sources)
+            .field("token", &token)
+            .finish()
+    }
 }
 
 /// The live control server and the project method table it feeds.

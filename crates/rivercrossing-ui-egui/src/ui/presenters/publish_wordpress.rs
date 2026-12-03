@@ -55,12 +55,99 @@ const HTTPS_PREFIX: &str = "https://";
 const HTTPS_REQUIRED: &str =
     "site URL must start with https:// (WordPress credentials are only sent over HTTPS)";
 
+/// The text that `Debug` prints in place of the stored Application Password.
+const REDACTED_PASSWORD: &str = "<redacted>";
+
+/// The `WordPress` status a publish asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PublishStatus {
+    /// A draft post.
+    Draft,
+    /// A published post.
+    Publish,
+    /// A post awaiting review.
+    Pending,
+    /// A private post.
+    Private,
+}
+
+impl PublishStatus {
+    /// Return the choice value this status stores.
+    #[must_use]
+    pub(crate) const fn as_value(self) -> &'static str {
+        match self {
+            Self::Draft => "draft",
+            Self::Publish => "publish",
+            Self::Pending => "pending",
+            Self::Private => "private",
+        }
+    }
+
+    /// Return the status that a choice label or stored value names.
+    ///
+    /// Any other text, including a blank one, resolves to [`Self::Draft`].
+    #[must_use]
+    pub(crate) fn from_text(text: &str) -> Self {
+        let value = choice_value(&STATUS_CHOICES, text)
+            .or_else(|| choice_stored_value(&STATUS_CHOICES, text))
+            .unwrap_or(DEFAULT_STATUS);
+        Self::from_value(value)
+    }
+
+    /// Return the status a choice value names.
+    fn from_value(value: &str) -> Self {
+        match value {
+            "publish" => Self::Publish,
+            "pending" => Self::Pending,
+            "private" => Self::Private,
+            _ => Self::Draft,
+        }
+    }
+}
+
+/// The page a published result carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PublishKind {
+    /// Every entry's result.
+    Full,
+    /// Only the podium.
+    Podium,
+}
+
+impl PublishKind {
+    /// Return the choice value this kind stores.
+    #[must_use]
+    pub(crate) const fn as_value(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::Podium => PODIUM_KIND,
+        }
+    }
+
+    /// Return the kind that a choice label or stored value names.
+    ///
+    /// Any other text, including a blank one, resolves to [`Self::Full`].
+    #[must_use]
+    pub(crate) fn from_text(text: &str) -> Self {
+        Self::from_value(resolved_kind(text))
+    }
+
+    /// Return the kind a choice value names.
+    fn from_value(value: &str) -> Self {
+        if value == PODIUM_KIND {
+            Self::Podium
+        } else {
+            Self::Full
+        }
+    }
+}
+
 /// The publish dialog's field values at one instant.
 ///
 /// The view builds it when the operator asks to publish and the publish path
 /// reads it, so the dialog cannot change out from under a publish already in
-/// flight.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// flight. `Debug` redacts the Application Password.
+#[derive(Clone)]
 pub(crate) struct PublishForm {
     /// The site's base URL, such as `https://example.test`.
     pub(crate) base_url: String,
@@ -74,10 +161,31 @@ pub(crate) struct PublishForm {
     pub(crate) slug: String,
     /// The parent page's id or slug as typed; empty is top level.
     pub(crate) parent: String,
-    /// The `WordPress` status to ask for, one of [`STATUS_CHOICES`]' values.
-    pub(crate) status: String,
-    /// The page the results carry, one of [`PUBLISH_KIND_CHOICES`]' values.
-    pub(crate) kind: String,
+    /// The `WordPress` status to ask for.
+    pub(crate) status: PublishStatus,
+    /// The page the results carry.
+    pub(crate) kind: PublishKind,
+}
+
+impl std::fmt::Debug for PublishForm {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let password = if self.password.is_empty() {
+            ""
+        } else {
+            REDACTED_PASSWORD
+        };
+        formatter
+            .debug_struct("PublishForm")
+            .field("base_url", &self.base_url)
+            .field("username", &self.username)
+            .field("password", &password)
+            .field("title", &self.title)
+            .field("slug", &self.slug)
+            .field("parent", &self.parent)
+            .field("status", &self.status)
+            .field("kind", &self.kind)
+            .finish()
+    }
 }
 
 impl Default for PublishForm {
@@ -90,8 +198,8 @@ impl Default for PublishForm {
             title: String::new(),
             slug: String::new(),
             parent: String::new(),
-            status: DEFAULT_STATUS.to_owned(),
-            kind: DEFAULT_KIND.to_owned(),
+            status: PublishStatus::Draft,
+            kind: PublishKind::Full,
         }
     }
 }
@@ -131,6 +239,17 @@ fn choice_value(choices: &[(&'static str, &'static str)], label: &str) -> Option
     choices
         .iter()
         .find(|(rendered, _value)| *rendered == label)
+        .map(|(_rendered, value)| *value)
+}
+
+/// Return the value of `choices` that `stored` already is, when one matches.
+fn choice_stored_value(
+    choices: &[(&'static str, &'static str)],
+    stored: &str,
+) -> Option<&'static str> {
+    choices
+        .iter()
+        .find(|(_rendered, value)| *value == stored)
         .map(|(_rendered, value)| *value)
 }
 

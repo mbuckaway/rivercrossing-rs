@@ -17,13 +17,13 @@ use rivercrossing_ride::{
 use rivercrossing_roster::roster::{Roster, TeamFields};
 
 use super::{RELAY_HELP, editor_body, form_body};
-use crate::ui::presenters::teams::TeamRow;
-use crate::ui::state::{AppState, LoadedRide, TeamEditorRow};
+use crate::ui::presenters::teams::{TeamRow, TeamRowEntry};
+use crate::ui::state::{AppState, LoadedRide};
 use crate::ui::views::dialogs;
 
 /// Return one editor row.
-fn row(name: &str, plate: &str, members: usize) -> TeamEditorRow {
-    TeamEditorRow {
+fn row(name: &str, plate: &str, members: usize) -> TeamRowEntry {
+    TeamRowEntry {
         row: TeamRow {
             name: name.to_owned(),
             plate: plate.to_owned(),

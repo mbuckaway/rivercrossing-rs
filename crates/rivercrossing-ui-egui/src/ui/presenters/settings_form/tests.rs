@@ -364,6 +364,43 @@ fn test_settings_form_apply_given_the_speed_floor_accepts_it() {
 }
 
 #[test]
+fn test_settings_form_apply_given_the_speed_ceiling_accepts_it() {
+    // Arrange
+    let mut settings = default_settings();
+    let form = FormValues {
+        avg_speed_kmh: 200.0,
+        ..valid_form()
+    };
+
+    // Act
+    let messages = apply(&form, &mut settings);
+
+    // Assert
+    assert_eq!(messages, Vec::<String>::new());
+    assert_eq!(settings.avg_speed_kmh, 200.0);
+}
+
+#[test]
+fn test_settings_form_apply_given_a_speed_above_the_ceiling_caps_it_and_refuses() {
+    // Arrange
+    let mut settings = default_settings();
+    let form = FormValues {
+        avg_speed_kmh: 200.5,
+        ..valid_form()
+    };
+
+    // Act
+    let messages = apply(&form, &mut settings);
+
+    // Assert
+    assert_eq!(
+        messages,
+        vec!["Average rider speed must be at most 200 km/h".to_owned()]
+    );
+    assert_eq!(settings.avg_speed_kmh, 200.0);
+}
+
+#[test]
 fn test_settings_form_apply_given_a_speed_below_the_floor_floors_it_and_refuses() {
     // Arrange
     let mut settings = default_settings();

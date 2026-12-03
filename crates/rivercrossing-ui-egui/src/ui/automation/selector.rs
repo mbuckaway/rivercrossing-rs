@@ -92,9 +92,8 @@ pub(crate) fn match_unique<'a, T: Labelled>(
 /// Return the role and label `selector` names, or the reason it cannot be resolved.
 fn selector_target(selector: &Selector) -> Result<(&str, &str), String> {
     let (role, label) = match selector {
-        Selector::Action { action } => {
-            action_target(action).ok_or_else(|| format!("unknown action `{action}`"))?
-        }
+        Selector::Action { action } => super::actions::action_target(action)
+            .ok_or_else(|| format!("unknown action `{action}`"))?,
         Selector::RoleAndLabel { role, label, .. } => (role.as_str(), label.as_str()),
     };
     if let Selector::RoleAndLabel {
@@ -107,11 +106,4 @@ fn selector_target(selector: &Selector) -> Result<(&str, &str), String> {
         ));
     }
     Ok((role, label))
-}
-
-/// The AccessKit role and label of the on-screen control an action id names.
-///
-/// The lookup belongs to the automation actions, which own the console-button contract.
-pub(crate) fn action_target(action: &str) -> Option<(&'static str, &'static str)> {
-    super::actions::action_target(action)
 }
