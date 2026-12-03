@@ -169,7 +169,7 @@ fn test_layers_clean_workspace_returns_no_violations() {
     let result = violations(metadata);
 
     // Assert
-    assert_eq!(result, Ok(Vec::new()));
+    assert_eq!(result.ok(), Some(Vec::new()));
 }
 
 #[test]
@@ -181,7 +181,7 @@ fn test_layers_domain_dependency_on_eframe_is_a_violation() {
     let result = violations(metadata);
 
     // Assert
-    assert_eq!(result, Ok(vec!["cards -> eframe".to_owned()]));
+    assert_eq!(result.ok(), Some(vec!["cards -> eframe".to_owned()]));
 }
 
 #[test]
@@ -193,7 +193,7 @@ fn test_layers_ui_package_dependency_on_egui_is_allowed() {
     let result = violations(metadata);
 
     // Assert
-    assert_eq!(result, Ok(Vec::new()));
+    assert_eq!(result.ok(), Some(Vec::new()));
 }
 
 #[test]
@@ -205,7 +205,7 @@ fn test_layers_app_package_dependency_on_eframe_is_allowed() {
     let result = violations(metadata);
 
     // Assert
-    assert_eq!(result, Ok(Vec::new()));
+    assert_eq!(result.ok(), Some(Vec::new()));
 }
 
 #[test]
@@ -217,7 +217,7 @@ fn test_layers_app_package_with_backslash_path_is_allowed() {
     let result = violations(metadata);
 
     // Assert
-    assert_eq!(result, Ok(Vec::new()));
+    assert_eq!(result.ok(), Some(Vec::new()));
 }
 
 #[test]
@@ -229,7 +229,7 @@ fn test_layers_dev_dependency_on_winit_is_a_violation() {
     let result = violations(metadata);
 
     // Assert
-    assert_eq!(result, Ok(vec!["cards -> winit".to_owned()]));
+    assert_eq!(result.ok(), Some(vec!["cards -> winit".to_owned()]));
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn test_layers_build_dependency_on_rfd_is_a_violation() {
     let result = violations(metadata);
 
     // Assert
-    assert_eq!(result, Ok(vec!["cards -> rfd".to_owned()]));
+    assert_eq!(result.ok(), Some(vec!["cards -> rfd".to_owned()]));
 }
 
 #[test]
@@ -254,8 +254,8 @@ fn test_layers_violations_are_sorted() {
 
     // Assert
     assert_eq!(
-        result,
-        Ok(vec![
+        result.ok(),
+        Some(vec![
             "alpha -> egui".to_owned(),
             "alpha -> winit".to_owned(),
             "zebra -> eframe".to_owned(),
@@ -272,7 +272,7 @@ fn test_layers_similar_dependency_names_are_not_flagged() {
     let result = violations(metadata);
 
     // Assert
-    assert_eq!(result, Ok(Vec::new()));
+    assert_eq!(result.ok(), Some(Vec::new()));
 }
 
 #[test]
@@ -284,7 +284,7 @@ fn test_layers_egui_kittest_dev_dependency_is_a_violation() {
     let result = violations(metadata);
 
     // Assert
-    assert_eq!(result, Ok(vec!["cards -> egui_kittest".to_owned()]));
+    assert_eq!(result.ok(), Some(vec!["cards -> egui_kittest".to_owned()]));
 }
 
 #[test]
@@ -296,7 +296,7 @@ fn test_layers_package_without_dependencies_is_allowed() {
     let result = violations(metadata);
 
     // Assert
-    assert_eq!(result, Ok(Vec::new()));
+    assert_eq!(result.ok(), Some(Vec::new()));
 }
 
 #[test]
@@ -308,7 +308,10 @@ fn test_layers_non_workspace_package_is_ignored() {
     let result = violations(metadata);
 
     // Assert
-    assert_eq!(result, Ok(vec!["rivercrossing-cards -> eframe".to_owned()]));
+    assert_eq!(
+        result.ok(),
+        Some(vec!["rivercrossing-cards -> eframe".to_owned()])
+    );
 }
 
 #[test]
@@ -324,6 +327,23 @@ fn test_layers_malformed_json_returns_invalid_json() {
 }
 
 #[test]
+fn test_layers_malformed_json_keeps_the_parse_error_as_its_source() {
+    // Arrange
+    let metadata = r#"{ "packages": [ }"#;
+
+    // Act
+    let result = violations(metadata);
+
+    // Assert
+    let error = result.expect_err("malformed JSON is a failure");
+    assert_eq!(error.to_string(), "cargo metadata is not valid JSON");
+    assert!(
+        std::error::Error::source(&error).is_some(),
+        "the parse error stays in the source chain"
+    );
+}
+
+#[test]
 fn test_layers_metadata_without_packages_returns_missing_packages() {
     // Arrange
     let metadata = r#"{ "workspace_root": "/work" }"#;
@@ -332,5 +352,5 @@ fn test_layers_metadata_without_packages_returns_missing_packages() {
     let result = violations(metadata);
 
     // Assert
-    assert_eq!(result, Err(LayersError::MissingPackages));
+    assert!(matches!(result, Err(LayersError::MissingPackages)));
 }
