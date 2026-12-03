@@ -7,7 +7,7 @@ use std::path::Path;
 
 use pretty_assertions::assert_eq;
 
-use super::{write_bytes_atomic, write_bytes_atomic_with};
+use super::{create_staging_file, temp_path, write_bytes_atomic, write_bytes_atomic_with};
 use crate::error::CsvIoError;
 
 #[test]
@@ -35,7 +35,7 @@ fn test_writer_write_bytes_atomic_replaces_existing_bytes() -> Result<(), Box<dy
 }
 
 #[test]
-fn test_writer_write_bytes_atomic_with_rename_failure_keeps_the_destination_and_no_temp()
+fn test_writer_write_bytes_atomic_with_rename_failure_keeps_the_destination_and_no_staging_file()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::TempDir::new()?;
     let path = dir.path().join("roster.csv");
@@ -47,7 +47,7 @@ fn test_writer_write_bytes_atomic_with_rename_failure_keeps_the_destination_and_
 
     assert!(matches!(result, Err(CsvIoError::Io(_))));
     assert_eq!(std::fs::read(&path)?, b"old\r\n".to_vec());
-    assert!(!dir.path().join("roster.csv.tmp").exists());
+    assert_eq!(std::fs::read_dir(dir.path())?.count(), 1);
     Ok(())
 }
 
@@ -73,4 +73,28 @@ fn test_writer_write_bytes_atomic_path_without_file_name_returns_invalid_input()
         error,
         CsvIoError::Io(cause) if cause.kind() == ErrorKind::InvalidInput
     ));
+}
+
+#[test]
+fn test_writer_temp_path_gives_each_export_its_own_staging_name() {
+    let path = Path::new("roster.csv");
+
+    let first = temp_path(path).expect("the path carries a file name");
+    let second = temp_path(path).expect("the path carries a file name");
+
+    assert_ne!(first, second);
+}
+
+#[test]
+fn test_writer_create_staging_file_refuses_an_existing_file_and_keeps_its_bytes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::TempDir::new()?;
+    let staged = dir.path().join("planted.tmp");
+    std::fs::write(&staged, b"planted\r\n")?;
+
+    let error = create_staging_file(&staged).expect_err("an existing staging file is refused");
+
+    assert_eq!(error.kind(), ErrorKind::AlreadyExists);
+    assert_eq!(std::fs::read(&staged)?, b"planted\r\n".to_vec());
+    Ok(())
 }

@@ -10,15 +10,14 @@
 
 #![forbid(unsafe_code)]
 
-pub mod commit;
-pub mod error;
-pub mod export;
-pub mod model;
-pub mod preview;
-
+mod commit;
+mod error;
+mod export;
 mod format;
 mod header;
+mod model;
 mod normalize;
+mod preview;
 mod wire;
 mod writer;
 

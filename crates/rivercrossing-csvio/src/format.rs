@@ -50,7 +50,7 @@ fn zero_repr(value: f64) -> String {
 
 /// Count the characters of *text* as a decimal exponent.
 fn count_chars(text: &str) -> i32 {
-    text.chars().fold(0_i32, |count, _| count + 1)
+    i32::try_from(text.chars().count()).unwrap_or(i32::MAX)
 }
 
 /// Count the leading zero characters of *text*.

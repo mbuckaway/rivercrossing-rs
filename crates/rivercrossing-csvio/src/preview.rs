@@ -14,10 +14,12 @@ use std::path::Path;
 
 use rivercrossing_roster::enums::{EntryMode, EntryType, PlateModel, RideStatus};
 use rivercrossing_roster::lock::can_edit_structure;
-use rivercrossing_roster::names::{collapse_fold, near_duplicate_groups, rider_name_key};
+use rivercrossing_roster::names::{
+    canonical_person_name, collapse_fold, near_duplicate_groups, rider_name_key,
+};
 use rivercrossing_roster::plates::{compare_numeric, increment_decimal};
 use rivercrossing_roster::roster::{MIN_TEAM_SIZE, MIN_TEAM_SIZE_USIZE, Roster};
-use rivercrossing_roster::types::{Entry, Rider};
+use rivercrossing_roster::types::Entry;
 
 use crate::error::CsvIoError;
 use crate::header::{self, HeaderMap};
@@ -101,11 +103,11 @@ pub(crate) fn preview_bytes(
     };
     let mapping = match header::resolve(&header_row.fields) {
         Ok(mapping) => mapping,
-        Err(error) => {
+        Err(message) => {
             return Ok(whole_file_conflict(
                 source,
                 roster,
-                problem(header_row.line, ProblemCode::Header, &error.to_string()),
+                problem(header_row.line, ProblemCode::Header, message),
             ));
         }
     };
@@ -129,18 +131,8 @@ pub(crate) fn preview_bytes(
     })
 }
 
-/// The entries and problems of one whole preview pass.
-struct PreviewParts {
-    /// The assembled entries.
-    entries: Vec<ParsedEntry>,
-    /// The blocking conflicts, in row order.
-    conflicts: Vec<ImportProblem>,
-    /// The non-blocking warnings, in row order.
-    warnings: Vec<ImportProblem>,
-}
-
 /// Parse, reject, assemble and merge the findings of one pass.
-fn assemble_all(reader: &RowReader<'_>, records: &[WireRecord], roster: &Roster) -> PreviewParts {
+fn assemble_all(reader: &RowReader<'_>, records: &[WireRecord], roster: &Roster) -> Assembly {
     let (rows, row_conflicts) = read_data_rows(records, reader);
     let (accepted, solo_conflicts) = reject_team_rows(rows, roster);
     let converted = converted_team_names(&accepted, roster, reader.options);
@@ -153,7 +145,7 @@ fn assemble_all(reader: &RowReader<'_>, records: &[WireRecord], roster: &Roster)
     warnings.extend(duplicate_rider_warnings(&accepted));
     warnings.extend(near_duplicate_team_warnings(&accepted, &converted));
     warnings.sort_by_key(|problem| problem.row);
-    PreviewParts {
+    Assembly {
         entries: assembly.entries,
         conflicts,
         warnings,
@@ -234,7 +226,11 @@ struct RowReader<'a> {
 
 impl RowReader<'_> {
     /// Parse one data row, or report why it is excluded.
-    fn parse(&self, row: usize, record: &[String]) -> Result<Option<DataRow>, ImportProblem> {
+    fn parse(
+        &self,
+        row: usize,
+        record: &csv::StringRecord,
+    ) -> Result<Option<DataRow>, ImportProblem> {
         let first = cell(record, self.mapping.first_name);
         let last = cell(record, self.mapping.last_name);
         let type_cell = cell(record, self.mapping.kind);
@@ -249,13 +245,13 @@ impl RowReader<'_> {
             return Err(problem(row, ProblemCode::MissingName, MISSING_NAME_PROBLEM));
         }
         let sex = parse_sex(row, &sex_raw, self.options)?;
-        let team_name = normalize::display_team_name(&team_raw);
+        let team_name = normalize::collapse_whitespace(&team_raw);
         let kind = parse_kind(row, &type_cell, &team_name)?;
         let is_team = kind == EntryType::Team;
         Ok(Some(DataRow {
             row,
-            first_name: normalize::canonical_person_name(&first),
-            last_name: normalize::canonical_person_name(&last),
+            first_name: canonical_person_name(&first),
+            last_name: canonical_person_name(&last),
             is_team,
             team_name: if is_team { team_name } else { String::new() },
             team_key: if is_team {
@@ -271,7 +267,7 @@ impl RowReader<'_> {
 }
 
 /// Return *field*'s trimmed cell, or an empty string when it is unmapped.
-fn cell(record: &[String], index: Option<usize>) -> String {
+fn cell(record: &csv::StringRecord, index: Option<usize>) -> String {
     index
         .and_then(|index| record.get(index))
         .map_or_else(String::new, |value| value.trim().to_owned())
@@ -773,6 +769,10 @@ fn relay_structural_problem(roster: &Roster, plate: &str, parsed: &ParsedEntry) 
 }
 
 /// Return whether *parsed* changes the matched entry's kind or team roster.
+///
+/// A team's members compare field by field on their trimmed name parts, so a
+/// name that moves between the first-name and last-name fields counts as a
+/// changed member.
 pub(crate) fn relay_composition_changed(existing: &Entry, parsed: &ParsedEntry) -> bool {
     if existing.kind != parsed.kind {
         return true;
@@ -780,9 +780,14 @@ pub(crate) fn relay_composition_changed(existing: &Entry, parsed: &ParsedEntry) 
     if parsed.kind == EntryType::Solo {
         return false;
     }
-    let existing_names: Vec<String> = existing.riders.iter().map(Rider::full_name).collect();
-    let parsed_names: Vec<String> = parsed.riders.iter().map(rider_full_name).collect();
-    existing_names != parsed_names
+    !existing
+        .riders
+        .iter()
+        .map(|rider| (rider.first_name.trim(), rider.last_name.trim()))
+        .eq(parsed
+            .riders
+            .iter()
+            .map(|rider| (rider.first_name.trim(), rider.last_name.trim())))
 }
 
 // ---------------------------------------------------------- pooled model
@@ -1128,13 +1133,17 @@ fn near_duplicate_team_warnings(
 
 // ---------------------------------------------------------------- helpers
 
-/// Return the trimmed non-blank name parts joined by one space.
+/// Return the non-blank name parts joined by one space.
 fn full_name(first: &str, last: &str) -> String {
-    [first, last]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut name = String::with_capacity(first.len() + last.len() + 1);
+    if !first.is_empty() {
+        name.push_str(first);
+    }
+    if !first.is_empty() && !last.is_empty() {
+        name.push(' ');
+    }
+    name.push_str(last);
+    name
 }
 
 /// Return a parsed rider's full display name.

@@ -6,6 +6,8 @@
 //! dialect: CRLF terminators on write, the formula guard on every cell, and no
 //! automatic type conversion.
 
+use std::borrow::Cow;
+
 use crate::error::CsvIoError;
 
 /// The `UTF-8` byte-order mark that a spreadsheet may put before the header.
@@ -29,7 +31,7 @@ pub(crate) struct WireRecord {
     /// The one-based file line where the record starts.
     pub(crate) line: usize,
     /// The record's fields, in column order.
-    pub(crate) fields: Vec<String>,
+    pub(crate) fields: csv::StringRecord,
 }
 
 /// Read every record of a CSV payload.
@@ -50,34 +52,64 @@ pub(crate) fn read_records(bytes: &[u8]) -> Result<Vec<WireRecord>, CsvIoError> 
         .has_headers(false)
         .flexible(true)
         .from_reader(payload);
+    let mut scanner = LineScanner::new(payload);
     let mut records = Vec::new();
     for (index, record) in reader.records().enumerate() {
         let record = record.map_err(|error| malformed(&error))?;
         ensure_fields_fit(&record)?;
         records.push(WireRecord {
-            line: record_line(payload, &record, index),
-            fields: record.iter().map(str::to_owned).collect(),
+            line: scanner.line_for(record.position(), index),
+            fields: record,
         });
     }
     Ok(records)
 }
 
-/// Return the one-based file line where *record* starts.
+/// Counts a payload's line breaks once while the reader walks its records.
 ///
-/// The byte offset that the reader reports points at, or just before, the
-/// record's first byte, including any blank lines it skips. A quoted cell may
-/// hold a newline, so the line counts the payload's line breaks up to and
-/// including that offset. A reader that reports no position falls back to the
-/// record's one-based index.
-fn record_line(payload: &[u8], record: &csv::StringRecord, index: usize) -> usize {
-    record
-        .position()
-        .and_then(|position| usize::try_from(position.byte()).ok())
-        .and_then(|byte| payload.get(..=byte))
-        .map_or_else(
-            || index.saturating_add(1),
-            |prefix| count_line_breaks(prefix).saturating_add(1),
-        )
+/// The scanner resumes where the previous record stopped, so a whole payload
+/// is counted once rather than once per record. The byte range it counts is
+/// the same inclusive prefix that a prefix scan would count, so a record's
+/// reported line is unchanged.
+#[derive(Debug)]
+struct LineScanner<'a> {
+    /// The payload whose line breaks are counted.
+    payload: &'a [u8],
+    /// The payload offset just past the last scanned byte.
+    scanned: usize,
+    /// The line breaks counted before [`Self::scanned`].
+    breaks: usize,
+}
+
+impl<'a> LineScanner<'a> {
+    /// Build a scanner for *payload*.
+    fn new(payload: &'a [u8]) -> Self {
+        Self {
+            payload,
+            scanned: 0,
+            breaks: 0,
+        }
+    }
+
+    /// Return the one-based file line where the record at *position* starts.
+    ///
+    /// A record that reports no position, a position behind the scanned
+    /// cursor, or a position past the payload falls back to its one-based
+    /// index.
+    fn line_for(&mut self, position: Option<&csv::Position>, index: usize) -> usize {
+        let Some(end) = position
+            .and_then(|position| usize::try_from(position.byte()).ok())
+            .filter(|end| *end >= self.scanned)
+        else {
+            return index.saturating_add(1);
+        };
+        let Some(slice) = self.payload.get(self.scanned..=end) else {
+            return index.saturating_add(1);
+        };
+        self.breaks = self.breaks.saturating_add(count_line_breaks(slice));
+        self.scanned = end.saturating_add(1);
+        self.breaks.saturating_add(1)
+    }
 }
 
 /// Return the number of line breaks in *bytes*.
@@ -99,7 +131,9 @@ fn count_line_breaks(bytes: &[u8]) -> usize {
 /// Write records as CRLF-terminated CSV bytes.
 ///
 /// Every cell passes the formula guard, including a header cell, so a
-/// spreadsheet never runs a cell that starts with a formula leader.
+/// spreadsheet never runs a cell that starts with a formula leader. A record
+/// whose cells all pass the guard is written straight from the caller's
+/// strings, so an unguarded export copies no cell.
 ///
 /// # Errors
 ///
@@ -110,10 +144,17 @@ pub(crate) fn write_records(records: &[Vec<String>]) -> Result<Vec<u8>, CsvIoErr
         .quote_style(csv::QuoteStyle::Necessary)
         .from_writer(Vec::new());
     for record in records {
-        let guarded: Vec<String> = record.iter().map(|cell| neutralise_formula(cell)).collect();
-        writer
-            .write_record(&guarded)
-            .map_err(|error| malformed(&error))?;
+        if record.iter().any(|cell| needs_formula_guard(cell)) {
+            let guarded: Vec<Cow<'_, str>> =
+                record.iter().map(|cell| neutralise_formula(cell)).collect();
+            writer
+                .write_record(guarded.iter().map(|cell| &**cell))
+                .map_err(|error| malformed(&error))?;
+        } else {
+            writer
+                .write_record(record)
+                .map_err(|error| malformed(&error))?;
+        }
     }
     writer.into_inner().map_err(|error| CsvIoError::Malformed {
         message: format!("malformed CSV data: {}", error.error()),
@@ -123,14 +164,20 @@ pub(crate) fn write_records(records: &[Vec<String>]) -> Result<Vec<u8>, CsvIoErr
 /// Return *cell* with the formula guard applied.
 ///
 /// A cell that starts with a formula leader gets a leading apostrophe, so a
-/// spreadsheet reads it as text. A leading space is not neutralised, because
-/// the guard prefixes and never strips.
+/// spreadsheet reads it as text. A cell without a leader is returned borrowed,
+/// so the guard copies only the cells it changes. A leading space is not
+/// neutralised, because the guard prefixes and never strips.
 #[must_use]
-pub(crate) fn neutralise_formula(cell: &str) -> String {
-    if cell.starts_with(FORMULA_LEADERS) {
-        return format!("'{cell}");
+pub(crate) fn neutralise_formula(cell: &str) -> Cow<'_, str> {
+    if needs_formula_guard(cell) {
+        return Cow::Owned(format!("'{cell}"));
     }
-    cell.to_owned()
+    Cow::Borrowed(cell)
+}
+
+/// Return whether *cell* starts with a formula leader.
+fn needs_formula_guard(cell: &str) -> bool {
+    cell.starts_with(FORMULA_LEADERS)
 }
 
 /// Return the malformed-payload error for a CSV reader or writer failure.

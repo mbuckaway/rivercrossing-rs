@@ -11,6 +11,7 @@ use rivercrossing_standings::StandingsError;
 /// import or the export stopped. A wrapped roster or standings refusal keeps
 /// that crate's own sentence as the display text.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum CsvIoError {
     /// A filesystem read or write failed.
     #[error("io: {0}")]

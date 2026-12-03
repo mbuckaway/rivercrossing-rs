@@ -5,20 +5,31 @@
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
-use super::{MAX_FIELD_BYTES, WireRecord, neutralise_formula, read_records, write_records};
+use super::{
+    LineScanner, MAX_FIELD_BYTES, WireRecord, neutralise_formula, read_records, write_records,
+};
 use crate::error::CsvIoError;
+
+/// Build the wire record of *line* from *fields*.
+fn record(line: usize, fields: &[&str]) -> WireRecord {
+    WireRecord {
+        line,
+        fields: fields.iter().copied().collect(),
+    }
+}
+
+/// Build the reader position at *byte*.
+fn position(byte: u64) -> csv::Position {
+    let mut position = csv::Position::new();
+    position.set_byte(byte);
+    position
+}
 
 #[test]
 fn test_read_records_quoted_comma_keeps_one_field() {
     let records = read_records(b"a,\"b,c\",d\r\n").expect("the payload parses");
 
-    assert_eq!(
-        records,
-        vec![WireRecord {
-            line: 1,
-            fields: vec!["a".to_owned(), "b,c".to_owned(), "d".to_owned()],
-        }]
-    );
+    assert_eq!(records, vec![record(1, &["a", "b,c", "d"])]);
 }
 
 #[test]
@@ -27,16 +38,7 @@ fn test_read_records_crlf_input_splits_records() {
 
     assert_eq!(
         records,
-        vec![
-            WireRecord {
-                line: 1,
-                fields: vec!["a".to_owned(), "b".to_owned()],
-            },
-            WireRecord {
-                line: 2,
-                fields: vec!["c".to_owned(), "d".to_owned()],
-            },
-        ]
+        vec![record(1, &["a", "b"]), record(2, &["c", "d"])]
     );
 }
 
@@ -44,13 +46,7 @@ fn test_read_records_crlf_input_splits_records() {
 fn test_read_records_strips_one_leading_utf8_bom() {
     let records = read_records(b"\xEF\xBB\xBFa,b\n").expect("the payload parses");
 
-    assert_eq!(
-        records,
-        vec![WireRecord {
-            line: 1,
-            fields: vec!["a".to_owned(), "b".to_owned()],
-        }]
-    );
+    assert_eq!(records, vec![record(1, &["a", "b"])]);
 }
 
 /// The Python `csv` module closes an unclosed quote at end of input, and so
@@ -59,32 +55,14 @@ fn test_read_records_strips_one_leading_utf8_bom() {
 fn test_read_records_unclosed_quote_closes_at_end_of_input() {
     let records = read_records(b"a,\"b").expect("the reader closes the quote at end of input");
 
-    assert_eq!(
-        records,
-        vec![WireRecord {
-            line: 1,
-            fields: vec!["a".to_owned(), "b".to_owned()],
-        }]
-    );
+    assert_eq!(records, vec![record(1, &["a", "b"])]);
 }
 
 #[test]
 fn test_read_records_ragged_rows_are_accepted() {
     let records = read_records(b"a,b\nc\n").expect("the payload parses");
 
-    assert_eq!(
-        records,
-        vec![
-            WireRecord {
-                line: 1,
-                fields: vec!["a".to_owned(), "b".to_owned()],
-            },
-            WireRecord {
-                line: 2,
-                fields: vec!["c".to_owned()],
-            },
-        ]
-    );
+    assert_eq!(records, vec![record(1, &["a", "b"]), record(2, &["c"])]);
 }
 
 #[test]
@@ -93,13 +71,7 @@ fn test_read_records_field_at_the_limit_is_accepted() {
 
     let records = read_records(field.as_bytes()).expect("a field at the limit is accepted");
 
-    assert_eq!(
-        records,
-        vec![WireRecord {
-            line: 1,
-            fields: vec![field],
-        }]
-    );
+    assert_eq!(records, vec![record(1, &[field.as_str()])]);
 }
 
 #[test]
@@ -129,16 +101,7 @@ fn test_read_records_blank_line_is_dropped() {
 
     assert_eq!(
         records,
-        vec![
-            WireRecord {
-                line: 1,
-                fields: vec!["a".to_owned(), "b".to_owned()],
-            },
-            WireRecord {
-                line: 3,
-                fields: vec!["c".to_owned(), "d".to_owned()],
-            },
-        ]
+        vec![record(1, &["a", "b"]), record(3, &["c", "d"])]
     );
 }
 
@@ -150,16 +113,19 @@ fn test_read_records_quoted_newline_reports_the_next_records_own_line() {
 
     assert_eq!(
         records,
-        vec![
-            WireRecord {
-                line: 1,
-                fields: vec!["a".to_owned(), "b\nc".to_owned()],
-            },
-            WireRecord {
-                line: 3,
-                fields: vec!["d".to_owned(), "e".to_owned()],
-            },
-        ]
+        vec![record(1, &["a", "b\nc"]), record(3, &["d", "e"])]
+    );
+}
+
+/// A bare carriage return is a record terminator in the reader's dialect, and
+/// it advances the reported line exactly as a newline does.
+#[test]
+fn test_read_records_lone_cr_advances_the_reported_line() {
+    let records = read_records(b"a,b\rc,d\r").expect("the payload parses");
+
+    assert_eq!(
+        records,
+        vec![record(1, &["a", "b"]), record(2, &["c", "d"])]
     );
 }
 
@@ -168,6 +134,34 @@ fn test_read_records_empty_input_returns_no_records() {
     let records = read_records(b"").expect("an empty payload parses");
 
     assert_eq!(records, Vec::<WireRecord>::new());
+}
+
+#[test]
+fn test_wire_line_scanner_missing_position_falls_back_to_the_index() {
+    let mut scanner = LineScanner::new(b"a,b\nc,d\n");
+
+    let line = scanner.line_for(None, 4);
+
+    assert_eq!(line, 5);
+}
+
+#[test]
+fn test_wire_line_scanner_position_behind_the_cursor_falls_back_to_the_index() {
+    let mut scanner = LineScanner::new(b"a,b\nc,d\n");
+    let first = scanner.line_for(Some(&position(0)), 0);
+
+    let line = scanner.line_for(Some(&position(0)), 7);
+
+    assert_eq!((first, line), (1, 8));
+}
+
+#[test]
+fn test_wire_line_scanner_position_past_the_payload_falls_back_to_the_index() {
+    let mut scanner = LineScanner::new(b"a,b\n");
+
+    let line = scanner.line_for(Some(&position(99)), 2);
+
+    assert_eq!(line, 3);
 }
 
 #[rstest]
@@ -180,7 +174,7 @@ fn test_read_records_empty_input_returns_no_records() {
 #[case::plain("plain", "plain")]
 #[case::leading_space(" plain", " plain")]
 fn test_wire_neutralise_formula_guards_each_leader(#[case] cell: &str, #[case] expected: &str) {
-    assert_eq!(neutralise_formula(cell), expected);
+    assert_eq!(neutralise_formula(cell).as_ref(), expected);
 }
 
 #[test]

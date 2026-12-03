@@ -279,7 +279,8 @@ fn commit_pooled_team(
 fn pooled_target(roster: &Roster, parsed: &ParsedEntry) -> Option<TeamEdits> {
     let mut counts: Vec<(&Entry, usize)> = Vec::new();
     for parsed_rider in &parsed.riders {
-        let Some(owner) = roster.resolve_plate(plate_of(parsed_rider)) else {
+        let Some(owner) = plate_of(parsed_rider).and_then(|plate| roster.resolve_plate(plate))
+        else {
             continue;
         };
         if owner.kind != EntryType::Team {
@@ -325,10 +326,13 @@ fn join_plan(
 
 /// Return what the pooled join does with one parsed member.
 fn join_step(roster: &Roster, target: &EntryId, parsed: &ParsedRider) -> Result<Join, CsvIoError> {
-    Ok(match owner_of(roster, plate_of(parsed))? {
+    let Some(plate) = plate_of(parsed) else {
+        return Ok(Join::Add(rider_from(parsed)));
+    };
+    Ok(match owner_of(roster, plate)? {
         Owner::Solo(id, rider) => Join::Convert(id, rider),
         Owner::Team(id) if id == *target => Join::Keep,
-        Owner::Team(_) => Join::Move(plate_of(parsed).to_owned()),
+        Owner::Team(_) => Join::Move(plate.to_owned()),
         Owner::New => Join::Add(rider_from(parsed)),
     })
 }
@@ -381,7 +385,11 @@ fn form_pooled_team(
 fn converted_members(roster: &mut Roster, parsed: &ParsedEntry) -> Result<Vec<Rider>, CsvIoError> {
     let mut riders = Vec::new();
     for parsed_rider in &parsed.riders {
-        match owner_of(roster, plate_of(parsed_rider))? {
+        let Some(plate) = plate_of(parsed_rider) else {
+            riders.push(rider_from(parsed_rider));
+            continue;
+        };
+        match owner_of(roster, plate)? {
             Owner::Solo(id, rider) => {
                 roster.delete_entry(&id)?;
                 riders.push(rider);
@@ -616,9 +624,9 @@ fn rider_differs(
         || existing.sex != parsed.sex)
 }
 
-/// Return *parsed*'s own plate, or an empty string when it names none.
-fn plate_of(parsed: &ParsedRider) -> &str {
-    parsed.plate.as_deref().unwrap_or_default()
+/// Return *parsed*'s own plate, when it names one.
+fn plate_of(parsed: &ParsedRider) -> Option<&str> {
+    parsed.plate.as_deref()
 }
 
 /// Build a roster rider from a parsed rider, keeping the parsed plate.

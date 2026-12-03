@@ -10,8 +10,11 @@ use rivercrossing_roster::enums::{EntryMode, EntryType, PlateModel, RideStatus};
 use rivercrossing_roster::plates::compare_numeric;
 use rivercrossing_roster::roster::{Roster, TeamFields};
 use rivercrossing_roster::types::{Entry, Rider};
+use rstest::rstest;
 
-use super::{MAX_PREVIEW_BYTES, check_size, preview, preview_bytes};
+use super::{
+    MAX_PREVIEW_BYTES, check_size, full_name, preview, preview_bytes, relay_composition_changed,
+};
 use crate::error::CsvIoError;
 use crate::header::NO_NAME_COLUMN;
 use crate::model::{
@@ -1730,4 +1733,115 @@ fn test_preview_given_a_small_file_reads_it() -> Result<(), Box<dyn std::error::
     assert_eq!(parsed.riders, 1);
     assert_eq!(parsed.source_path, path);
     Ok(())
+}
+
+// ------------------------------------------------------------ name helpers
+
+#[rstest]
+#[case::both("Ada", "Lovelace", "Ada Lovelace")]
+#[case::first_only("Ada", "", "Ada")]
+#[case::last_only("", "Lovelace", "Lovelace")]
+#[case::neither("", "", "")]
+fn test_preview_full_name_joins_the_non_blank_parts(
+    #[case] first: &str,
+    #[case] last: &str,
+    #[case] expected: &str,
+) {
+    assert_eq!(full_name(first, last), expected);
+}
+
+/// Build a restored relay team on plate 5 with *riders*.
+fn restored_team(riders: Vec<Rider>) -> Entry {
+    Entry::restored("t", "5", "Wolves", EntryType::Team, riders)
+}
+
+/// Build a parsed relay team on plate 5 with *riders*.
+fn parsed_team(riders: Vec<ParsedRider>) -> ParsedEntry {
+    ParsedEntry {
+        plate: "5".to_owned(),
+        display_name: "Wolves".to_owned(),
+        kind: EntryType::Team,
+        riders,
+        notes: String::new(),
+    }
+}
+
+/// Build a parsed rider with no plate and no sex.
+fn parsed_rider(first: &str, last: &str) -> ParsedRider {
+    ParsedRider {
+        first_name: first.to_owned(),
+        last_name: last.to_owned(),
+        plate: None,
+        sex: None,
+    }
+}
+
+#[test]
+fn test_preview_relay_composition_same_member_parts_is_unchanged() {
+    let existing = restored_team(vec![
+        rider("Ada", "Lovelace", None),
+        rider("Bo", "Two", None),
+    ]);
+    let parsed = parsed_team(vec![
+        parsed_rider("Ada", "Lovelace"),
+        parsed_rider("Bo", "Two"),
+    ]);
+
+    assert!(!relay_composition_changed(&existing, &parsed));
+}
+
+#[test]
+fn test_preview_relay_composition_member_swap_is_changed() {
+    let existing = restored_team(vec![
+        rider("Ada", "Lovelace", None),
+        rider("Bo", "Two", None),
+    ]);
+    let parsed = parsed_team(vec![
+        parsed_rider("Bo", "Two"),
+        parsed_rider("Ada", "Lovelace"),
+    ]);
+
+    assert!(relay_composition_changed(&existing, &parsed));
+}
+
+#[test]
+fn test_preview_relay_composition_when_a_name_moves_between_the_name_fields_is_changed() {
+    let existing = restored_team(vec![rider("Ada van", "Lovelace", None)]);
+    let parsed = parsed_team(vec![parsed_rider("Ada", "van Lovelace")]);
+
+    assert!(relay_composition_changed(&existing, &parsed));
+}
+
+#[test]
+fn test_preview_relay_composition_when_the_kind_differs_is_changed() {
+    let existing = Entry::restored(
+        "s",
+        "5",
+        "Ada Lovelace",
+        EntryType::Solo,
+        vec![rider("Ada", "Lovelace", None)],
+    );
+    let parsed = parsed_team(vec![parsed_rider("Ada", "Lovelace")]);
+
+    assert!(relay_composition_changed(&existing, &parsed));
+}
+
+#[test]
+fn test_preview_relay_composition_of_a_solo_entry_ignores_the_riders() {
+    let existing = Entry::restored(
+        "s",
+        "5",
+        "Ada Lovelace",
+        EntryType::Solo,
+        vec![rider("Ada", "Lovelace", None)],
+    );
+    let parsed = ParsedEntry {
+        plate: "5".to_owned(),
+        display_name: "Ada Byron".to_owned(),
+        kind: EntryType::Solo,
+        riders: vec![parsed_rider("Ada", "Byron")],
+        notes: String::new(),
+    };
+
+    assert!(!relay_composition_changed(&existing, &parsed));
 }

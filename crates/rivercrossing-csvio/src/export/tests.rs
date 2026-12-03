@@ -11,7 +11,7 @@ use rivercrossing_ride::EntryId;
 use rivercrossing_roster::enums::{EntryMode, PlateModel, RideStatus};
 use rivercrossing_roster::roster::{EntryEdit, Roster, TeamFields};
 use rivercrossing_roster::types::Rider;
-use rivercrossing_standings::{EntryResult, Placed, SnapshotKind};
+use rivercrossing_standings::{EntryResult, Placed, SnapshotKind, StandingsError};
 
 use super::{export, export_standings};
 use crate::error::CsvIoError;
@@ -456,6 +456,54 @@ Ada,Lovelace,solo,,1,,F,2,0,,60.0\r\n";
     Ok(())
 }
 
+#[test]
+fn test_export_finished_roster_with_cards_but_no_hand_returns_standings() {
+    let dir = tempfile::TempDir::new().expect("the temporary directory is created");
+    let path = dir.path().join("roster.csv");
+    let roster = finished_pooled();
+    let solo = EntryResult {
+        cards: cards(&["9C"]),
+        ..result("1", "Ada Lovelace")
+    };
+
+    let error = export(&roster, &path, Some(&[placed(solo, Some(1))]))
+        .expect_err("a non-empty card set with no hand name is refused");
+
+    assert!(matches!(
+        error,
+        CsvIoError::Standings(StandingsError::EmptyHand)
+    ));
+}
+
+#[test]
+fn test_export_duplicate_placed_plate_keeps_the_first_row() -> Result<(), Box<dyn std::error::Error>>
+{
+    let dir = tempfile::TempDir::new()?;
+    let path = dir.path().join("roster.csv");
+    let mut roster = mixed(PlateModel::RiderPooled);
+    add_solo(&mut roster, rider("Ada", "Lovelace", Some("F")), "1");
+    roster.set_status(RideStatus::Finished);
+    let first = EntryResult {
+        laps: 2,
+        total_time: 60.0,
+        ..result("1", "Ada Lovelace")
+    };
+    let second = EntryResult {
+        laps: 9,
+        total_time: 99.0,
+        ..result("1", "Ada Lovelace")
+    };
+    let rows = vec![placed(first, Some(1)), placed(second, Some(2))];
+
+    export(&roster, &path, Some(&rows))?;
+
+    let expected: &[u8] =
+        b"FIRSTNAME,LASTNAME,TYPE,TEAMNAME,PLATE,NOTES,SEX,laps,cards,best_hand,total_time\r\n\
+Ada,Lovelace,solo,,1,,F,2,0,,60.0\r\n";
+    assert_eq!(written(&path)?, expected.to_vec());
+    Ok(())
+}
+
 // ----------------------------------------------------- standings export
 
 /// Build the two ranked rows that the base standings tests pin.
@@ -581,6 +629,24 @@ fn test_export_standings_draw_card_writes_its_code() -> Result<(), Box<dyn std::
 1,7,Ada Lovelace,solo,,12,,KD\r\n";
     assert_eq!(written(&path)?, expected.to_vec());
     Ok(())
+}
+
+#[test]
+fn test_export_standings_with_cards_but_no_hand_returns_standings() {
+    let dir = tempfile::TempDir::new().expect("the temporary directory is created");
+    let path = dir.path().join("standings.csv");
+    let row = EntryResult {
+        cards: cards(&["9C"]),
+        ..result("1", "Ada Lovelace")
+    };
+
+    let error = export_standings(&[placed(row, Some(1))], &path, false)
+        .expect_err("a non-empty card set with no hand name is refused");
+
+    assert!(matches!(
+        error,
+        CsvIoError::Standings(StandingsError::EmptyHand)
+    ));
 }
 
 #[test]
