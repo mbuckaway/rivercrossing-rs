@@ -32,6 +32,7 @@ fn entry(key: &str, plate: &str) -> Entry {
 #[rstest]
 #[case(1)]
 #[case(11)]
+#[case(300)]
 fn test_roster_new_given_max_team_size_out_of_range_is_refused(#[case] size: u32) {
     let error = Roster::new(EntryMode::Solo, size, PlateModel::RiderPooled, None)
         .expect_err("a size outside 2..10 is refused");
@@ -792,6 +793,59 @@ fn test_create_team_entry_of_one_given_two_riders_refuses() {
         error,
         RosterError::TeamSize {
             message: "create_team_entry_of_one takes exactly one rider, got 2".to_owned(),
+        }
+    );
+}
+
+#[test]
+fn test_create_team_entry_of_one_given_a_blank_plate_refuses_the_shape() {
+    let mut roster = relay();
+
+    let error = roster
+        .create_team_entry_of_one(with_plate("Team A", vec![rider(None)], " "))
+        .expect_err("a blank plate does not fit the model");
+
+    assert_eq!(
+        error,
+        RosterError::PlateShape {
+            plate: " ".to_owned(),
+            reason: "must not be empty".to_owned(),
+        }
+    );
+}
+
+#[test]
+fn test_create_team_entry_of_one_given_a_non_numeric_plate_refuses_the_shape() {
+    let mut roster = relay();
+
+    let error = roster
+        .create_team_entry_of_one(with_plate("Team A", vec![rider(None)], "7A"))
+        .expect_err("a non-numeric plate does not fit the model");
+
+    assert_eq!(
+        error,
+        RosterError::PlateShape {
+            plate: "7A".to_owned(),
+            reason: "must be a whole number".to_owned(),
+        }
+    );
+}
+
+#[test]
+fn test_create_team_entry_of_one_given_a_claimed_plate_refuses_the_duplicate() {
+    let mut roster = relay();
+    roster
+        .create_solo_entry(rider(None), "7")
+        .expect("a fresh plate is accepted");
+
+    let error = roster
+        .create_team_entry_of_one(with_plate("Team A", vec![rider(None)], "7"))
+        .expect_err("the plate is already claimed");
+
+    assert_eq!(
+        error,
+        RosterError::DuplicatePlate {
+            plate: "7".to_owned(),
         }
     );
 }

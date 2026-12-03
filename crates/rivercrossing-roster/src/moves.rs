@@ -160,12 +160,13 @@ impl Roster {
         let rider = self.take_rider(facts.index, index);
         let rider_name = rider.full_name();
         let to_plate = self.place_rider(destination.slot, rider);
-        if !self.source_is_empty(facts.index) {
-            recompute(model, self.entry_at(Slot::Live(facts.index)));
-        }
-        let from_plate = self
-            .entry_by_key(&from.0)
-            .map_or_else(String::new, |entry| entry.plate.clone());
+        let from_plate = {
+            let source = self.entry_at(Slot::Live(facts.index));
+            if !source.riders.is_empty() {
+                recompute(model, source);
+            }
+            source.plate.clone()
+        };
         self.log(
             "move_rider",
             json!({"rider_name": rider_name, "from_plate": from_plate, "to_plate": to_plate}),
@@ -210,12 +211,7 @@ impl Roster {
         }
         let source_key = self.entry_key(source_index);
         let (rider, from_display_name, emptied) = {
-            let entries = self.entries_mut();
-            #[expect(
-                clippy::indexing_slicing,
-                reason = "the index came from the same, unmodified entry vector"
-            )]
-            let source = &mut entries[source_index];
+            let source = self.entry_at(Slot::Live(source_index));
             let rider = source.riders.remove(rider_index);
             let from_display_name = source.display_name.clone();
             let emptied = source.riders.is_empty();
@@ -332,12 +328,7 @@ impl Roster {
         }
         let model = self.plate_model();
         let (rider_name, plate, display_name, emptied) = {
-            let entries = self.entries_mut();
-            #[expect(
-                clippy::indexing_slicing,
-                reason = "the index came from the same, unmodified entry vector"
-            )]
-            let target = &mut entries[facts.index];
+            let target = self.entry_at(Slot::Live(facts.index));
             let rider = target.riders.remove(index);
             let rider_name = rider.full_name();
             let emptied = target.riders.is_empty();
@@ -416,25 +407,21 @@ impl Roster {
 
     /// Refuse a pooled rider's plate unless it is whole and free.
     fn require_addable_plate(&self, rider: &Rider) -> Result<(), RosterError> {
-        let Some(plate) = rider.plate.clone() else {
+        let Some(plate) = rider.plate.as_deref() else {
             return Err(RosterError::InvalidMove {
                 message: "rider_pooled riders must each carry a plate".to_owned(),
             });
         };
-        plates::require_whole_plate(&plate)?;
-        plates::require_plates_free(self.entries(), &[plate.as_str()])
+        plates::require_whole_plate(plate)?;
+        plates::require_plates_free(self.entries(), &[plate])
     }
 
     /// Take the rider at *`rider_index`* out of the live entry at
     /// *`entry_index`*.
     fn take_rider(&mut self, entry_index: usize, rider_index: usize) -> Rider {
-        let entries = self.entries_mut();
-        #[expect(
-            clippy::indexing_slicing,
-            reason = "the index came from the same, unmodified entry vector"
-        )]
-        let source = &mut entries[entry_index];
-        source.riders.remove(rider_index)
+        self.entry_at(Slot::Live(entry_index))
+            .riders
+            .remove(rider_index)
     }
 
     /// Append *rider* to the entry that *slot* names, and return its plate.

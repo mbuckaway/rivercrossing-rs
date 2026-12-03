@@ -31,10 +31,14 @@ pub fn rider_name_key(first_name: &str, last_name: &str) -> String {
 /// this fold, so the two cannot disagree on what "the same team" means.
 #[must_use]
 pub fn collapse_fold(raw: &str) -> String {
-    raw.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
+    let mut collapsed = String::with_capacity(raw.len());
+    for word in raw.split_whitespace() {
+        if !collapsed.is_empty() {
+            collapsed.push(' ');
+        }
+        collapsed.push_str(word);
+    }
+    collapsed.to_lowercase()
 }
 
 /// Return *raw*'s canonical display case.
@@ -85,6 +89,10 @@ pub fn team_name_key(name: &str) -> String {
         .collect()
 }
 
+/// One accumulating near-duplicate group: its fuzzy key, the first name and
+/// the later names that share the key.
+type Group<'a, T> = (String, &'a str, Vec<(&'a str, T)>);
+
 /// Group near-duplicate names by their [`team_name_key`].
 ///
 /// Each group is the name seen first and the later `(name, item)` pairs that
@@ -95,20 +103,21 @@ pub fn team_name_key(name: &str) -> String {
 pub fn near_duplicate_groups<'a, T>(
     names: impl IntoIterator<Item = (&'a str, T)>,
 ) -> Vec<(&'a str, Vec<(&'a str, T)>)> {
-    let mut groups: Vec<(&'a str, Vec<(&'a str, T)>)> = Vec::new();
+    let mut groups: Vec<Group<'a, T>> = Vec::new();
     for (name, item) in names {
         let key = team_name_key(name);
         match groups
             .iter_mut()
-            .find(|(first, _)| team_name_key(first) == key)
+            .find(|(group_key, _, _)| *group_key == key)
         {
-            Some((_, later)) => later.push((name, item)),
-            None => groups.push((name, Vec::new())),
+            Some((_, _, later)) => later.push((name, item)),
+            None => groups.push((key, name, Vec::new())),
         }
     }
     groups
         .into_iter()
-        .filter(|(_, later)| !later.is_empty())
+        .filter(|(_, _, later)| !later.is_empty())
+        .map(|(_, first, later)| (first, later))
         .collect()
 }
 
