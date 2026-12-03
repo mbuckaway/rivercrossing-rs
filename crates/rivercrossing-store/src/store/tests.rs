@@ -2374,7 +2374,7 @@ fn test_store_roster_for_round_trips_a_solo_entry() {
     let entry = &rebuilt.entries()[0];
     assert_eq!(
         (
-            entry.key.as_str(),
+            entry.key.0.as_str(),
             entry.plate.as_str(),
             entry.display_name.as_str(),
             entry.kind,

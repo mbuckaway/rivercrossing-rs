@@ -161,7 +161,7 @@ fn race(engine: &RideEngine<Roster, SystemClock>, roster: &Roster) -> Vec<(Strin
     let plates: HashMap<&str, &str> = roster
         .entries()
         .iter()
-        .map(|entry| (entry.key.as_str(), entry.plate.as_str()))
+        .map(|entry| (entry.key.0.as_str(), entry.plate.as_str()))
         .collect();
     let gun = engine.actual_start();
     engine
@@ -1339,7 +1339,7 @@ fn test_run_simulation_given_a_relay_ride_records_the_entry_plate() -> Result<()
     let mut entries: Vec<&str> = roster
         .entries()
         .iter()
-        .map(|entry| entry.key.as_str())
+        .map(|entry| entry.key.0.as_str())
         .collect();
     crossed.sort_unstable();
     entries.sort_unstable();
@@ -1516,7 +1516,7 @@ fn test_run_simulation_given_short_lap_riders_shortens_the_orders_leading_entrie
         roster
             .entries()
             .iter()
-            .filter(|entry| !flagged.contains(entry.key.as_str()))
+            .filter(|entry| !flagged.contains(entry.key.0.as_str()))
             .all(|entry| engine.lap_times(&entry.id()) == vec![60.0, 60.0])
     );
     Ok(())
@@ -1769,7 +1769,7 @@ fn test_run_simulation_given_a_relay_ride_keeps_team_stop_a_no_op() -> Result<()
     let key = roster
         .entries()
         .first()
-        .map(|entry| entry.key.as_str())
+        .map(|entry| entry.key.0.as_str())
         .unwrap_or_default();
     assert_eq!(engine.crossings().len(), 8);
     assert!(

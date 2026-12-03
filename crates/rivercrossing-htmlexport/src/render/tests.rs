@@ -73,7 +73,6 @@ fn placed(place: Option<u32>, result: EntryResult) -> Placed {
         place,
         result,
         tie_note: None,
-        draw_required: false,
     }
 }
 
@@ -346,7 +345,7 @@ fn test_render_given_a_tiebreak_card_renders_the_draw_badge_and_record_pair() {
     let mut result = sample("88", "Moss Ridge Riders", SnapshotKind::Solo, 11);
     result.tiebreak_card = Some(card("AD"));
     let mut row = placed(Some(1), result);
-    row.draw_required = true;
+    row.tie_note = Some("draw required".to_owned());
     let input = input_with(vec![row], ExportOptions::default());
 
     // Act

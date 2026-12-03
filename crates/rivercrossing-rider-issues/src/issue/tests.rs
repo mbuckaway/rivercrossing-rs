@@ -49,7 +49,7 @@ fn test_rider_issue_given_a_rider_reports_every_field() {
     // Assert
     assert_eq!(issue.kind, IssueKind::DuplicateName);
     assert_eq!(issue.message, "duplicate rider name Sam Ellis");
-    assert_eq!(issue.entry.key, "key-1");
+    assert_eq!(issue.entry.key.0, "key-1");
     assert_eq!(
         issue.rider.map(Rider::full_name),
         Some("Sam Ellis".to_owned())
@@ -70,6 +70,6 @@ fn test_rider_issue_given_a_team_scoped_issue_reports_no_rider() {
     // Assert
     assert_eq!(issue.kind, IssueKind::TeamOfOne);
     assert_eq!(issue.message, "team size must be at least 2, got 1");
-    assert_eq!(issue.entry.key, "key-1");
+    assert_eq!(issue.entry.key.0, "key-1");
     assert_eq!(issue.rider, None);
 }

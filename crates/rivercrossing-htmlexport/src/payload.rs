@@ -110,7 +110,7 @@ fn result_row(placed: &Placed, logo: Option<String>) -> Result<ResultRow, Export
         total: (!dns).then(|| format_duration(result.total_time)),
         best_lap: (!dns).then(|| format_duration(result.best_lap)),
         sex: result.sex.clone(),
-        tie: placed.draw_required,
+        tie: placed.draw_required(),
         dnf: result.dnf,
         dns,
         cards: result

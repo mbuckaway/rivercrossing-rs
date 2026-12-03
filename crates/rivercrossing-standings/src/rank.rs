@@ -128,7 +128,6 @@ fn dns_placed(result: &EntryResult) -> Placed {
         place: None,
         result: result.clone(),
         tie_note: None,
-        draw_required: false,
     }
 }
 
@@ -254,7 +253,6 @@ pub(crate) fn place_runs(runs: Vec<Vec<EntryResult>>) -> Vec<Placed> {
             place: Some(place),
             result,
             tie_note: tie_note.clone(),
-            draw_required: is_draw,
         }));
         place = place.saturating_add(width);
     }

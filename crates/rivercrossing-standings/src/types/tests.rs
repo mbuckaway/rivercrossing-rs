@@ -114,7 +114,6 @@ fn test_placed_is_dns_without_a_place() {
         place: None,
         result: fixture_result(),
         tie_note: None,
-        draw_required: false,
     };
     assert_eq!(placed.place, None);
     assert!(placed.is_dns());
@@ -126,20 +125,30 @@ fn test_placed_is_not_dns_with_a_place() {
         place: Some(1),
         result: fixture_result(),
         tie_note: None,
-        draw_required: false,
     };
     assert_eq!(placed.place, Some(1));
     assert!(!placed.is_dns());
 }
 
 #[test]
-fn test_placed_keeps_its_tie_markings() {
+fn test_placed_without_a_tie_note_needs_no_draw() {
+    let placed = Placed {
+        place: Some(1),
+        result: fixture_result(),
+        tie_note: None,
+    };
+
+    assert!(!placed.draw_required());
+}
+
+#[test]
+fn test_placed_with_a_tie_note_needs_the_draw() {
     let placed = Placed {
         place: Some(2),
         result: fixture_result(),
         tie_note: Some("draw required".to_owned()),
-        draw_required: true,
     };
+
     assert_eq!(placed.tie_note.as_deref(), Some("draw required"));
-    assert!(placed.draw_required);
+    assert!(placed.draw_required());
 }

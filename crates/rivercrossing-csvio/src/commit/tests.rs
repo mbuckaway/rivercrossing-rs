@@ -158,7 +158,7 @@ fn views(roster: &Roster) -> Vec<EntryView> {
         .entries()
         .iter()
         .map(|entry| EntryView {
-            key: entry.key.clone(),
+            key: entry.key.0.clone(),
             plate: entry.plate.clone(),
             display_name: entry.display_name.clone(),
             kind: entry.kind,
@@ -378,7 +378,7 @@ fn test_commit_relay_given_a_changed_team_recreates_it() {
         roster
             .entries()
             .iter()
-            .map(|entry| (entry.key.as_str() == "t", entry.plate.as_str()))
+            .map(|entry| (entry.key.0.as_str() == "t", entry.plate.as_str()))
             .collect::<Vec<_>>(),
         vec![(false, "5")]
     );
@@ -620,14 +620,14 @@ fn test_commit_pooled_given_a_member_on_another_team_moves_it_to_the_target() {
         roster
             .entries()
             .iter()
-            .map(|entry| entry.key.as_str())
+            .map(|entry| entry.key.0.as_str())
             .collect::<Vec<_>>(),
         vec!["a", "b"]
     );
     assert_eq!(
         roster
             .resolve_plate("1")
-            .map(|entry| (entry.key.as_str(), entry.riders.len())),
+            .map(|entry| (entry.key.0.as_str(), entry.riders.len())),
         Some(("b", 3))
     );
     assert_eq!(

@@ -15,6 +15,18 @@ use crate::status::RideStatus;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct EntryId(pub String);
 
+impl From<String> for EntryId {
+    fn from(key: String) -> Self {
+        Self(key)
+    }
+}
+
+impl From<&str> for EntryId {
+    fn from(key: &str) -> Self {
+        Self(key.to_owned())
+    }
+}
+
 /// One rider as the ride engine reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RiderSnapshot {
@@ -130,3 +142,6 @@ pub trait RosterView {
         reason: &str,
     ) -> Result<EntryId, RideError>;
 }
+
+#[cfg(test)]
+mod tests;

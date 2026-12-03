@@ -244,7 +244,7 @@ fn duplicate_team_entry<'a>(
     let key = rider_name_key(name, "");
     roster.entries().iter().find(|entry| {
         entry.kind == EntryType::Team
-            && exclude.is_none_or(|id| entry.key != id.0)
+            && exclude.is_none_or(|id| entry.key.0 != id.0)
             && rider_name_key(&entry.display_name, "") == key
     })
 }

@@ -226,6 +226,15 @@ fn test_gorba_target_given_r_82_opens_the_organizer_site() {
     // Act
     let target = GORBA_TARGET;
 
-    // Assert: the link opens the organizer's site, whatever the frozen label spells.
+    // Assert
     assert_eq!(target, "https://gorba.ca");
+}
+
+#[test]
+fn test_gorba_url_given_r_82_spells_the_organizer_site() {
+    // Act
+    let label = GORBA_URL;
+
+    // Assert: the visible label matches the target it opens.
+    assert_eq!(label, GORBA_TARGET);
 }

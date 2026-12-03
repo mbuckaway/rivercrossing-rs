@@ -98,7 +98,7 @@ fn test_rider_issues_given_an_undersized_team_reports_team_of_one(
     // Assert
     assert_eq!(issue.kind, IssueKind::TeamOfOne);
     assert_eq!(issue.message, message);
-    assert_eq!(issue.entry.key, "k1");
+    assert_eq!(issue.entry.key.0, "k1");
     assert_eq!(issue.rider, None);
 }
 
@@ -136,7 +136,7 @@ fn test_rider_issues_given_blank_name_parts_reports_missing_name(
     // Assert
     assert_eq!(issue.kind, IssueKind::MissingName);
     assert_eq!(issue.message, "missing name");
-    assert_eq!(issue.entry.key, "k1");
+    assert_eq!(issue.entry.key.0, "k1");
     assert_eq!(issue.rider.map(Rider::full_name), Some(String::new()));
 }
 
@@ -159,7 +159,7 @@ fn test_rider_issues_given_a_pooled_rider_with_a_blank_plate_reports_missing_num
     // Assert
     assert_eq!(issue.kind, IssueKind::MissingNumber);
     assert_eq!(issue.message, "missing plate");
-    assert_eq!(issue.entry.key, "k1");
+    assert_eq!(issue.entry.key.0, "k1");
     assert_eq!(
         issue.rider.map(Rider::full_name),
         Some("Alex Roy".to_owned())
@@ -193,7 +193,7 @@ fn test_rider_issues_given_a_case_and_whitespace_duplicate_name_reports_duplicat
     // Assert
     assert_eq!(issue.kind, IssueKind::DuplicateName);
     assert_eq!(issue.message, "duplicate rider name mary   anne KNIBBE");
-    assert_eq!(issue.entry.key, "k2");
+    assert_eq!(issue.entry.key.0, "k2");
     assert_eq!(
         issue.rider.map(Rider::full_name),
         Some("mary   anne KNIBBE".to_owned())
@@ -217,7 +217,7 @@ fn test_rider_issues_given_two_teams_sharing_a_normalized_name_reports_duplicate
     // Assert
     assert_eq!(issue.kind, IssueKind::DuplicateTeamName);
     assert_eq!(issue.message, "duplicate team name \"  thunder \"");
-    assert_eq!(issue.entry.key, "k2");
+    assert_eq!(issue.entry.key.0, "k2");
     assert_eq!(issue.rider, None);
 }
 
@@ -308,7 +308,7 @@ fn test_rider_issues_given_near_duplicate_team_names_reports_the_prefixed_warnin
         issue.message,
         "⚠ warning: possible duplicate team name: \"good 2 go\" and \"good 2go\""
     );
-    assert_eq!(issue.entry.key, "k2");
+    assert_eq!(issue.entry.key.0, "k2");
     assert_eq!(issue.rider, None);
 }
 
@@ -329,7 +329,7 @@ fn test_rider_issues_given_two_pooled_riders_sharing_a_plate_reports_duplicate_n
     // Assert
     assert_eq!(issue.kind, IssueKind::DuplicateNumber);
     assert_eq!(issue.message, "duplicate plate 7");
-    assert_eq!(issue.entry.key, "k2");
+    assert_eq!(issue.entry.key.0, "k2");
     assert_eq!(
         issue.rider.map(Rider::full_name),
         Some("Alex Roy".to_owned())
@@ -351,7 +351,7 @@ fn test_rider_issues_given_two_relay_entries_sharing_a_plate_reports_duplicate_n
     // Assert
     assert_eq!(issue.kind, IssueKind::DuplicateNumber);
     assert_eq!(issue.message, "duplicate plate 7");
-    assert_eq!(issue.entry.key, "k2");
+    assert_eq!(issue.entry.key.0, "k2");
     assert_eq!(issue.rider, None);
 }
 
@@ -381,7 +381,7 @@ fn test_rider_issues_given_a_dnf_one_rider_team_still_reports_team_of_one() {
     // Assert
     assert_eq!(issue.kind, IssueKind::TeamOfOne);
     assert_eq!(issue.message, "team size must be at least 2, got 1");
-    assert_eq!(issue.entry.key, "k1");
+    assert_eq!(issue.entry.key.0, "k1");
 }
 
 #[test]

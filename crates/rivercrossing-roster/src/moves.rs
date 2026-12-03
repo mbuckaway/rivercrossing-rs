@@ -93,7 +93,7 @@ impl Roster {
         let Some((source_index, rider_index, _kind)) = self.rider_position(rider_plate) else {
             return Err(rider_not_found());
         };
-        let source = EntryId(self.entry_key(source_index));
+        let source = self.entry_key(source_index);
         self.move_rider_validated(destination, &source, rider_index)
     }
 
@@ -238,7 +238,7 @@ impl Roster {
             }),
         );
         if emptied {
-            self.dissolve_emptied(&EntryId(source_key));
+            self.dissolve_emptied(&source_key);
         }
         Ok(id)
     }
@@ -438,7 +438,7 @@ impl Roster {
         self.entries()
             .iter()
             .enumerate()
-            .find(|(_, target)| target.key == id.0)
+            .find(|(_, target)| target.key.0 == id.0)
             .map(|(index, target)| LiveFacts {
                 index,
                 kind: target.kind,
@@ -478,7 +478,7 @@ impl Roster {
             .entries()
             .iter()
             .enumerate()
-            .find(|(_, entry)| entry.key == id.0)
+            .find(|(_, entry)| entry.key.0 == id.0)
         {
             return Some(Destination {
                 slot: Slot::Live(index),
@@ -490,7 +490,7 @@ impl Roster {
             .retired_entries()
             .iter()
             .enumerate()
-            .find(|(_, entry)| entry.key == id.0)?;
+            .find(|(_, entry)| entry.key.0 == id.0)?;
         Some(Destination {
             slot: Slot::Retired(index),
             kind: entry.kind,
@@ -514,7 +514,7 @@ impl Roster {
     }
 
     /// Return the key of the live entry at *index*.
-    fn entry_key(&self, index: usize) -> String {
+    fn entry_key(&self, index: usize) -> EntryId {
         let entries = self.entries();
         #[expect(
             clippy::indexing_slicing,

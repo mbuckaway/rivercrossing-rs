@@ -281,7 +281,7 @@ fn test_resolve_plate_given_an_entry_plate_returns_the_entry() {
 
     let found = resolve_plate(&entries, PlateModel::RiderPooled, "12");
 
-    assert_eq!(found.map(|entry| entry.key.as_str()), Some("key-12"));
+    assert_eq!(found.map(|entry| entry.key.0.as_str()), Some("key-12"));
 }
 
 #[test]
@@ -290,7 +290,7 @@ fn test_resolve_plate_given_a_pooled_rider_plate_returns_the_entry() {
 
     let found = resolve_plate(&entries, PlateModel::RiderPooled, "45");
 
-    assert_eq!(found.map(|entry| entry.key.as_str()), Some("key-9"));
+    assert_eq!(found.map(|entry| entry.key.0.as_str()), Some("key-9"));
 }
 
 #[test]
@@ -316,7 +316,7 @@ fn test_resolve_plate_given_a_relay_entry_plate_returns_the_entry() {
 
     let found = resolve_plate(&entries, PlateModel::TeamRelay, "7");
 
-    assert_eq!(found.map(|entry| entry.key.as_str()), Some("key-7"));
+    assert_eq!(found.map(|entry| entry.key.0.as_str()), Some("key-7"));
 }
 
 // ------------------------------------------------------ shape_entry_plate

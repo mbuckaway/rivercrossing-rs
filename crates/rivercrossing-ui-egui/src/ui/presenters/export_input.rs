@@ -18,6 +18,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
+use rivercrossing_htmlexport::error::ExportError;
 use rivercrossing_htmlexport::format::png_data_uri;
 use rivercrossing_htmlexport::render::{
     render as render_page, render_poster as poster_page, render_poster_wordpress, render_wordpress,
@@ -264,7 +265,7 @@ fn unique_rider_count(engine: &RideEngine<Roster, SystemClock>, roster: &Roster)
         .iter()
         .filter(|entry| {
             laps_by_key
-                .get(entry.key.as_str())
+                .get(entry.key.0.as_str())
                 .is_some_and(|laps| *laps > 0)
         })
         .map(|entry| entry.riders.len())
@@ -285,20 +286,18 @@ pub(crate) fn render_html(input: &ExportInput) -> Result<String, String> {
 ///
 /// # Errors
 ///
-/// Return the exporter's own sentence when the payload or the template
-/// refuses.
-pub(crate) fn render_wordpress_full(input: &ExportInput) -> Result<String, String> {
-    render_wordpress(input).map_err(|error| error.to_string())
+/// Return the exporter's own refusal when the payload or the template refuses.
+pub(crate) fn render_wordpress_full(input: &ExportInput) -> Result<String, ExportError> {
+    render_wordpress(input)
 }
 
 /// Render *input* as the `WordPress` podium fragment.
 ///
 /// # Errors
 ///
-/// Return the exporter's own sentence when the payload or the template
-/// refuses.
-pub(crate) fn render_wordpress_podium(input: &ExportInput) -> Result<String, String> {
-    render_poster_wordpress(input).map_err(|error| error.to_string())
+/// Return the exporter's own refusal when the payload or the template refuses.
+pub(crate) fn render_wordpress_podium(input: &ExportInput) -> Result<String, ExportError> {
+    render_poster_wordpress(input)
 }
 
 /// Render *input* as the self-contained podium poster page.

@@ -21,6 +21,7 @@ use craft::ui::shell::embed::CloseDecision;
 use craft::ui::testing::access::{AccessTree, violations};
 use craft::ui::testing::focus::AccessActionKind;
 use craft::ui::testing::{Fixture, Target};
+use rivercrossing_htmlexport::error::ExportError;
 use rivercrossing_ride::{
     EntryMode, PlateModel, RideConfig, RideConfigParams, RideEngine, RideStatus, SystemClock,
 };
@@ -44,7 +45,7 @@ use crate::ui::action::id::{
 use crate::ui::action::spec::{
     ACTIONS, ActionSpec, CommandId, NativeDialog, Target as ActionTarget,
 };
-use crate::ui::help::{MockBrowserLauncher, USER_GUIDE, USER_GUIDE_FILE};
+use crate::ui::help::{LaunchError, MockBrowserLauncher, USER_GUIDE, USER_GUIDE_FILE};
 use crate::ui::presenters::console::{
     PLATE_LABEL, RECORD_LABEL, RIDE_STARTED, START_RIDE_LABEL, STOP_RIDE_LABEL,
 };
@@ -3671,7 +3672,11 @@ fn test_the_user_guide_launch_failure_posts_a_notice() -> Result<(), Box<dyn std
         .expect_open()
         .withf(|path: &Path| path.ends_with(USER_GUIDE_FILE))
         .times(1)
-        .returning(|_| Err("no browser".to_owned()));
+        .returning(|_| {
+            Err(LaunchError::Spawn {
+                message: "no browser".to_owned(),
+            })
+        });
     app.borrow_mut().set_browser(Box::new(launcher));
     app.borrow_mut().state.pending_command = Some(CommandId::OpenUserGuide);
 
@@ -3879,7 +3884,7 @@ fn test_drain_publish_given_a_cancelled_outcome_posts_the_note() {
 fn test_drain_publish_given_an_error_posts_the_note_and_offers_retry() {
     // Arrange
     let (app, _directory) = headless_app(None);
-    let error = PublishError::Render("the page did not render".to_owned());
+    let error = PublishError::Render(ExportError::Template("the page did not render".to_owned()));
     app.borrow_mut().publish_job = Some(publish_job_with(Some(Err(error))));
 
     // Act
@@ -3891,7 +3896,7 @@ fn test_drain_publish_given_an_error_posts_the_note_and_offers_retry() {
     assert_eq!(guard.state.dialogs.top(), None);
     assert_eq!(
         guard.state.notice.as_deref(),
-        Some("the page did not render")
+        Some("template: the page did not render")
     );
     assert_eq!(
         guard.state.pending_native,

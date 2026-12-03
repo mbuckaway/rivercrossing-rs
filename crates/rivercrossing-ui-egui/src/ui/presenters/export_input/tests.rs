@@ -190,7 +190,7 @@ fn finished_engine_with_manual_draw(
         .entries()
         .iter()
         .zip(cards)
-        .map(|(entry, card)| json!({"entry_id": entry.key.clone(), "card": card}))
+        .map(|(entry, card)| json!({"entry_id": entry.key.0.clone(), "card": card}))
         .collect();
     store
         .append(
@@ -768,7 +768,8 @@ fn test_render_html_given_a_finished_ride_returns_the_page() -> Result<(), Strin
 }
 
 #[test]
-fn test_render_wordpress_full_given_a_finished_ride_returns_the_fragment() -> Result<(), String> {
+fn test_render_wordpress_full_given_a_finished_ride_returns_the_fragment()
+-> Result<(), Box<dyn std::error::Error>> {
     // Arrange
     let (roster, config, engine) = finished_mixed()?;
     let input = compose(&engine, &roster, &config)?;
@@ -784,7 +785,8 @@ fn test_render_wordpress_full_given_a_finished_ride_returns_the_fragment() -> Re
 }
 
 #[test]
-fn test_render_wordpress_podium_given_a_finished_ride_returns_the_fragment() -> Result<(), String> {
+fn test_render_wordpress_podium_given_a_finished_ride_returns_the_fragment()
+-> Result<(), Box<dyn std::error::Error>> {
     // Arrange
     let (roster, config, engine) = finished_mixed()?;
     let input = compose(&engine, &roster, &config)?;

@@ -166,7 +166,7 @@ fn test_roster_entries_returns_the_entries_in_creation_order() {
     let keys: Vec<&str> = roster
         .entries()
         .iter()
-        .map(|item| item.key.as_str())
+        .map(|item| item.key.0.as_str())
         .collect();
     assert_eq!(keys, ["k1", "k2"]);
 }
@@ -179,7 +179,7 @@ fn test_roster_retired_entries_returns_the_retired_entries() {
     let keys: Vec<&str> = roster
         .retired_entries()
         .iter()
-        .map(|item| item.key.as_str())
+        .map(|item| item.key.0.as_str())
         .collect();
     assert_eq!(keys, ["k3"]);
 }
@@ -2425,7 +2425,7 @@ fn test_resolve_plate_given_a_pooled_rider_plate_returns_the_entry() {
         .expect("a valid team is accepted");
 
     assert_eq!(
-        roster.resolve_plate("45").map(|entry| entry.key.clone()),
+        roster.resolve_plate("45").map(|entry| entry.key.0.clone()),
         Some(id.0.clone())
     );
 }
@@ -2552,7 +2552,7 @@ fn test_load_entries_keeps_the_existing_entries() {
         roster
             .entries()
             .iter()
-            .map(|entry| entry.key.clone())
+            .map(|entry| entry.key.0.clone())
             .collect::<Vec<_>>(),
         [live.0, "key-0".to_owned()]
     );
@@ -2591,7 +2591,7 @@ fn test_load_entries_keeps_the_retired_entries_alone() {
         roster
             .retired_entries()
             .iter()
-            .map(|entry| entry.key.as_str())
+            .map(|entry| entry.key.0.as_str())
             .collect::<Vec<_>>(),
         ["retired1"]
     );
@@ -2660,7 +2660,7 @@ fn test_load_retired_entries_keeps_the_live_entries_alone() {
         roster
             .entries()
             .iter()
-            .map(|entry| entry.key.as_str())
+            .map(|entry| entry.key.0.as_str())
             .collect::<Vec<_>>(),
         [live.0.as_str()]
     );

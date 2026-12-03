@@ -2,7 +2,7 @@
 
 //! Unit tests for the bundled user guide: its content and its per-user write.
 
-use super::{USER_GUIDE, USER_GUIDE_FILE, write_user_guide};
+use super::{GuideError, LaunchError, USER_GUIDE, USER_GUIDE_FILE, write_user_guide};
 
 /// The chapter and appendix anchors the guide must carry.
 const GUIDE_ANCHORS: [&str; 13] = [
@@ -59,9 +59,10 @@ fn test_user_guide_file_name_is_the_browser_page_name() {
 }
 
 #[test]
-fn test_write_user_guide_writes_the_embedded_page_under_the_config_dir() -> Result<(), String> {
+fn test_write_user_guide_writes_the_embedded_page_under_the_config_dir()
+-> Result<(), Box<dyn std::error::Error>> {
     // Arrange: the per-user directory shape that `config_dir_for` builds on macOS.
-    let home = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let home = tempfile::tempdir()?;
     let home_text = home.path().display().to_string();
     let config = rivercrossing_store::config_dir_for("macos", &|name| {
         (name == "HOME").then(|| home_text.clone())
@@ -79,25 +80,25 @@ fn test_write_user_guide_writes_the_embedded_page_under_the_config_dir() -> Resu
             .join("RiverCrossing")
     );
     assert_eq!(path, config.join(USER_GUIDE_FILE));
-    let written = std::fs::read(&path).map_err(|error| error.to_string())?;
+    let written = std::fs::read(&path)?;
     assert_eq!(written, USER_GUIDE.as_bytes());
     Ok(())
 }
 
 #[test]
-fn test_write_user_guide_given_a_file_path_refuses() -> Result<(), String> {
+fn test_write_user_guide_given_a_file_path_refuses() -> Result<(), Box<dyn std::error::Error>> {
     // Arrange: a directory that cannot be created because a file holds its name.
-    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let directory = tempfile::tempdir()?;
     let blocked = directory.path().join("blocked");
-    std::fs::write(&blocked, "not a directory").map_err(|error| error.to_string())?;
+    std::fs::write(&blocked, "not a directory")?;
     let expected_prefix = format!("cannot create {}", blocked.display());
 
     // Act
-    let message = write_user_guide(&blocked)
-        .err()
-        .ok_or_else(|| "the guide was written into a file path".to_owned())?;
+    let error = write_user_guide(&blocked).expect_err("the guide was written into a file path");
 
     // Assert
+    assert!(matches!(&error, GuideError::Create { .. }));
+    let message = error.to_string();
     assert!(
         message.starts_with(&expected_prefix),
         "unexpected message: {message}"
@@ -106,22 +107,38 @@ fn test_write_user_guide_given_a_file_path_refuses() -> Result<(), String> {
 }
 
 #[test]
-fn test_write_user_guide_given_the_page_name_taken_by_a_directory_refuses() -> Result<(), String> {
+fn test_write_user_guide_given_the_page_name_taken_by_a_directory_refuses()
+-> Result<(), Box<dyn std::error::Error>> {
     // Arrange: the directory exists, but the page's own name is held by a directory.
-    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let directory = tempfile::tempdir()?;
     let page = directory.path().join(USER_GUIDE_FILE);
-    std::fs::create_dir(&page).map_err(|error| error.to_string())?;
+    std::fs::create_dir(&page)?;
     let expected_prefix = format!("cannot write {}", page.display());
 
     // Act
-    let message = write_user_guide(directory.path())
-        .err()
-        .ok_or_else(|| "the guide was written over a directory".to_owned())?;
+    let error =
+        write_user_guide(directory.path()).expect_err("the guide was written over a directory");
 
     // Assert
+    assert!(matches!(&error, GuideError::Write { .. }));
+    let message = error.to_string();
     assert!(
         message.starts_with(&expected_prefix),
         "unexpected message: {message}"
     );
     Ok(())
+}
+
+#[test]
+fn test_launch_error_display_renders_the_openers_sentence() {
+    // Arrange
+    let error = LaunchError::Spawn {
+        message: "no browser".to_owned(),
+    };
+
+    // Act
+    let printed = error.to_string();
+
+    // Assert
+    assert_eq!(printed, "no browser");
 }

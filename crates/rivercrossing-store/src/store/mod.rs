@@ -903,7 +903,7 @@ fn insert_roster_entry(
         params![
             ride_id,
             entry.plate,
-            entry.key,
+            entry.key.0,
             entry.display_name,
             entry.kind.as_str(),
             team_size,

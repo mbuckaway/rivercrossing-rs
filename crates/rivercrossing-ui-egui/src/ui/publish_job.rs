@@ -6,6 +6,7 @@
 //! Cancel is honoured at every checkpoint: before the lookup, before the publish, and after the
 //! publish returns. The writer seam is a trait so the orchestration is unit-tested without a site.
 
+use rivercrossing_htmlexport::error::ExportError;
 use rivercrossing_wordpress::{
     BasicAuth, PageDraft, PublishedPage, WordPressError, find_page_by_slug, publish_page,
 };
@@ -18,10 +19,10 @@ use crate::ui::state::exports::PublishStart;
 mod tests;
 
 /// Why one publish attempt failed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) enum PublishError {
     /// The page fragment could not be rendered.
-    Render(String),
+    Render(ExportError),
     /// The site refused one of its two calls.
     Site(WordPressError),
 }
@@ -29,13 +30,20 @@ pub(crate) enum PublishError {
 impl std::fmt::Display for PublishError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Render(message) => write!(formatter, "{message}"),
+            Self::Render(error) => write!(formatter, "{error}"),
             Self::Site(error) => write!(formatter, "{error}"),
         }
     }
 }
 
-impl std::error::Error for PublishError {}
+impl std::error::Error for PublishError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Render(error) => Some(error),
+            Self::Site(error) => Some(error),
+        }
+    }
+}
 
 impl From<WordPressError> for PublishError {
     fn from(error: WordPressError) -> Self {

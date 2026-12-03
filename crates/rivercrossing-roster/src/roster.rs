@@ -260,7 +260,7 @@ impl Roster {
         self.entries
             .iter()
             .chain(self.retired.iter())
-            .find(|entry| entry.key == key)
+            .find(|entry| entry.key.0 == key)
     }
 
     /// Return one past the highest numeric plate in use.
@@ -588,7 +588,7 @@ impl Roster {
     /// has left draft.
     pub fn delete_entry(&mut self, id: &EntryId) -> Result<(), RosterError> {
         let status = self.status;
-        let Some(entry) = self.entries.iter().find(|entry| entry.key == id.0) else {
+        let Some(entry) = self.entries.iter().find(|entry| entry.key.0 == id.0) else {
             return Err(entry_not_found(id));
         };
         if !lock::can_delete_entry(status, entry.has_data) {
@@ -598,7 +598,7 @@ impl Roster {
         }
         let plate = entry.plate.clone();
         let display_name = entry.display_name.clone();
-        self.entries.retain(|entry| entry.key != id.0);
+        self.entries.retain(|entry| entry.key.0 != id.0);
         self.log(
             "delete_entry",
             json!({"plate": plate, "display_name": display_name}),
@@ -880,7 +880,7 @@ impl Roster {
         self.entries
             .iter()
             .enumerate()
-            .find(|(_, entry)| entry.key == id.0)
+            .find(|(_, entry)| entry.key.0 == id.0)
             .map(|(index, entry)| {
                 (
                     index,
@@ -893,10 +893,10 @@ impl Roster {
 
     /// Borrow the live or retired entry that *id* names.
     pub(crate) fn entry_mut(&mut self, id: &EntryId) -> Option<&mut Entry> {
-        if let Some(index) = self.entries.iter().position(|entry| entry.key == id.0) {
+        if let Some(index) = self.entries.iter().position(|entry| entry.key.0 == id.0) {
             return self.entries.get_mut(index);
         }
-        self.retired.iter_mut().find(|entry| entry.key == id.0)
+        self.retired.iter_mut().find(|entry| entry.key.0 == id.0)
     }
 
     /// Return the live entries as a mutable list, for the moves' member edits.
@@ -928,7 +928,7 @@ impl Roster {
     /// A key that names no live entry does nothing, because a caller dissolves
     /// only an entry it has just emptied.
     pub(crate) fn dissolve_emptied(&mut self, id: &EntryId) {
-        let Some(index) = self.entries.iter().position(|entry| entry.key == id.0) else {
+        let Some(index) = self.entries.iter().position(|entry| entry.key.0 == id.0) else {
             return;
         };
         let entry = self.entries.remove(index);

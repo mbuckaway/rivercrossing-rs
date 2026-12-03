@@ -2,7 +2,11 @@
 
 //! Unit tests for the publish job: the checkpoints, the create/update split and the failures.
 
+use rivercrossing_hands::best_hand;
+use rivercrossing_htmlexport::error::ExportError;
 use rivercrossing_htmlexport::types::{ExportInput, ExportOptions, RideInfo};
+use rivercrossing_ride::EntryId;
+use rivercrossing_standings::{EntryResult, Placed, SnapshotKind};
 use rivercrossing_wordpress::{PublishedPage, WordPressError};
 use time::Month;
 
@@ -73,13 +77,15 @@ fn test_publish_start_debug_redacts_the_password() -> Result<(), Box<dyn std::er
 #[test]
 fn test_publish_error_display_renders_the_render_refusal() {
     // Arrange
-    let error = PublishError::Render("the page could not be rendered".to_owned());
+    let error = PublishError::Render(ExportError::Template(
+        "the page could not be rendered".to_owned(),
+    ));
 
     // Act
     let printed = error.to_string();
 
     // Assert
-    assert_eq!(printed, "the page could not be rendered");
+    assert_eq!(printed, "template: the page could not be rendered");
 }
 
 #[test]
@@ -223,12 +229,11 @@ fn test_run_publish_given_a_failed_lookup_returns_its_sentence()
     let result = run_publish(&writer, &start("full")?, &|| false);
 
     // Assert
-    assert_eq!(
+    assert!(matches!(
         result,
-        Err(PublishError::Site(WordPressError::Unavailable {
-            message: "the site refused the login".to_owned(),
-        }))
-    );
+        Err(PublishError::Site(WordPressError::Unavailable { message }))
+            if message == "the site refused the login"
+    ));
     Ok(())
 }
 
@@ -258,14 +263,14 @@ fn test_run_publish_given_a_failed_publish_returns_its_sentence()
     let result = run_publish(&writer, &start("full")?, &|| false);
 
     // Assert
-    assert_eq!(
+    assert!(matches!(
         result,
         Err(PublishError::Site(WordPressError::Response {
-            code: "rest_forbidden".to_owned(),
-            message: "the site timed out".to_owned(),
-            status: 500,
-        }))
-    );
+            code,
+            message,
+            status,
+        })) if code == "rest_forbidden" && message == "the site timed out" && status == 500
+    ));
     Ok(())
 }
 
@@ -439,11 +444,54 @@ fn test_run_publish_given_a_failed_parent_lookup_returns_its_sentence()
     let result = run_publish(&writer, &start_with_parent("broken-parent")?, &|| false);
 
     // Assert
-    assert_eq!(
+    assert!(matches!(
         result,
-        Err(PublishError::Site(WordPressError::Unavailable {
-            message: "the site refused the parent lookup".to_owned(),
-        }))
-    );
+        Err(PublishError::Site(WordPressError::Unavailable { message }))
+            if message == "the site refused the parent lookup"
+    ));
+    Ok(())
+}
+
+/// Return one valid publish start whose one placed row has a non-numeric plate.
+fn start_with_bad_plate() -> Result<PublishStart, Box<dyn std::error::Error>> {
+    let mut start = start("full")?;
+    start.input.placed.push(Placed {
+        place: Some(1),
+        result: EntryResult {
+            entry_id: EntryId("key-1".to_owned()),
+            plate: "not-a-number".to_owned(),
+            name: "Sam Ellis".to_owned(),
+            kind: SnapshotKind::Solo,
+            laps: 1,
+            total_time: 60.0,
+            best_lap: 60.0,
+            cards: Vec::new(),
+            hand: best_hand(&[]),
+            dnf: false,
+            sex: None,
+            tiebreak_card: None,
+        },
+        tie_note: None,
+    });
+    Ok(start)
+}
+
+#[test]
+fn test_run_publish_given_an_unrenderable_row_returns_the_render_refusal()
+-> Result<(), Box<dyn std::error::Error>> {
+    // Arrange: the render fails before any network call.
+    let mut writer = MockPageWriter::new();
+    writer.expect_find().times(0);
+    writer.expect_publish().times(0);
+
+    // Act
+    let result = run_publish(&writer, &start_with_bad_plate()?, &|| false);
+
+    // Assert
+    assert!(matches!(
+        result,
+        Err(PublishError::Render(ExportError::PlateNotNumeric { plate }))
+            if plate == "not-a-number"
+    ));
     Ok(())
 }

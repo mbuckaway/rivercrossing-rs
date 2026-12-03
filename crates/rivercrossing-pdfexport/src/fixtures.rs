@@ -300,6 +300,5 @@ fn placed(place: Option<u32>, result: EntryResult) -> Placed {
         place,
         result,
         tie_note: None,
-        draw_required: false,
     }
 }

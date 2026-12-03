@@ -29,8 +29,8 @@ const LICENSE: &str = "GPL-3.0-only";
 /// The organizer site the About box's link opens (R-82).
 const GORBA_TARGET: &str = "https://gorba.ca";
 
-/// The link's visible spelling, kept as the frozen About layout draws it.
-const GORBA_URL: &str = "https://gorba.example";
+/// The link's visible spelling: the organizer's site (R-82).
+const GORBA_URL: &str = "https://gorba.ca";
 
 /// The shortcut rows' visible height before the table scrolls; the design's seven rows fit it
 /// (`design/mockups/index.html`, `#s-shortcuts`).

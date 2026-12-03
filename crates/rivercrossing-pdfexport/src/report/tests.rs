@@ -71,7 +71,6 @@ fn solo_row(index: usize) -> Placed {
         place: Some(number + 1),
         result,
         tie_note: None,
-        draw_required: false,
     }
 }
 

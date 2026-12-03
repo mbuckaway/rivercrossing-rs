@@ -1371,7 +1371,7 @@ fn test_preview_leaves_the_roster_and_its_audit_log_unchanged() {
         .iter()
         .map(|entry| {
             (
-                entry.key.clone(),
+                entry.key.0.clone(),
                 entry.plate.clone(),
                 entry.display_name.clone(),
                 entry.riders.len(),
@@ -1387,7 +1387,7 @@ fn test_preview_leaves_the_roster_and_its_audit_log_unchanged() {
         .iter()
         .map(|entry| {
             (
-                entry.key.clone(),
+                entry.key.0.clone(),
                 entry.plate.clone(),
                 entry.display_name.clone(),
                 entry.riders.len(),

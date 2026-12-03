@@ -921,7 +921,7 @@ impl RiverCrossingApp {
             .map_or_else(PathBuf::new, Path::to_path_buf);
         match help::write_user_guide(&directory) {
             Ok(path) => self.launch_guide(&path),
-            Err(message) => self.state.note(message),
+            Err(error) => self.state.note(error.to_string()),
         }
     }
 

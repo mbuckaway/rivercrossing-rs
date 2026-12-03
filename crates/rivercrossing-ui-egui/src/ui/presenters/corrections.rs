@@ -267,7 +267,7 @@ fn resolve_dnf_entry(roster: &Roster, text: &str) -> Option<String> {
         }
         if entry.display_name.eq_ignore_ascii_case(text)
             || entry.plate.eq_ignore_ascii_case(text)
-            || entry.key.eq_ignore_ascii_case(text)
+            || entry.key.0.eq_ignore_ascii_case(text)
         {
             return Some(entry.plate.clone());
         }
