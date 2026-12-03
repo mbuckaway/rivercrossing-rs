@@ -24,12 +24,13 @@ use craft::ui::contract::{
     Bind, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
 };
 use craft::ui::display::{Badge, Divider, Progress, Shade, Text};
+use craft::ui::fonts::FontRef;
 use craft::ui::list::ListRow;
 use craft::ui::notices::{Notice, NoticeAction};
-use craft::ui::primitives::IconSpec;
+use craft::ui::primitives::{DocRun, IconSpec};
 use craft::ui::runtime::env::{Env, WindowKey};
 use craft::ui::shell::{AppShell, Title, TitleBar};
-use craft::ui::style::UiTokens;
+use craft::ui::style::{DataColor, UiTokens};
 use craft::ui::table::Table;
 use craft::ui::tabs::{Tab, TabStrip};
 use craft::ui::text::TextField;
@@ -77,6 +78,9 @@ const FEED_ROWS: u16 = 8;
 
 /// The review tables' visible rows before they scroll inside their panel.
 const REVIEW_ROWS: u16 = 8;
+
+/// The clock read-out's point size: the mockup's `.readout` 22 px.
+const CLOCK_READING_SIZE: f32 = 22.0;
 
 /// The Start and Stop ride buttons, gated by and dispatching their §15 actions.
 const RUN_BUTTONS: [(ActionId, &str, Variant); 2] = [
@@ -720,7 +724,18 @@ fn clock_column(ui: &mut Ui, view: ClockView, width: f32) {
                     .show(ui);
                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                     ui.push_id(label, |ui| {
-                        let _ = Text::new(reading.clone()).role(TypeRole::Title).show(ui);
+                        // The mockup sets the read-out in the mono face at 22 px (`.readout`);
+                        // `Text::spans` ignores the type role, so the span names its own colour.
+                        let ink = DataColor::new(Color32::from(Srgba::from(
+                            Env::of(ui).tokens.color.text.normal,
+                        )));
+                        let span = DocRun::new(
+                            reading.as_str(),
+                            FontRef::monospace(),
+                            CLOCK_READING_SIZE,
+                            ink,
+                        );
+                        let _ = Text::spans(&[span]).show(ui);
                     });
                 });
             });
