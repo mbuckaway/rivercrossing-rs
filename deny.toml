@@ -39,7 +39,15 @@ skip = [
   { name = "lazy_static", reason = "transitive (several crates); the workspace uses std OnceLock/LazyLock directly" },
 ]
 
-# The craft-libs, egui and winit forks are git dependencies on storytold's GitHub org.
+# Every git source is a fork on storytold's GitHub org: craft-libs, egui and winit, plus
+# vectorcraft and winprint.rs (both transitive).
 [sources]
 unknown-registry = "deny"
-unknown-git = "allow"
+unknown-git = "deny"
+allow-git = [
+  "https://github.com/storytold/craft-libs",
+  "https://github.com/storytold/egui.git",
+  "https://github.com/storytold/winit.git",
+  "https://github.com/storytold/vectorcraft.git",
+  "https://github.com/storytold/winprint.rs",
+]

@@ -8,23 +8,24 @@ on:
     tags: ["v*"]
 
 jobs:
-  # macOS is Developer-ID signed and notarized when all six APPLE_* secrets are
-  # present; otherwise it publishes the unsigned DMG (advisory gate — a partial
-  # set counts as absent). Windows ships unsigned by decision (R-01).
+  # macOS is Developer-ID signed and notarized only on a version tag, when all six
+  # APPLE_* secrets are present; a PR and a partial set publish the unsigned DMG
+  # (advisory gate). Windows ships unsigned by decision (R-01).
   macos:
     runs-on: macos-latest
-    env:
-      APPLE_DEVELOPER_ID: ${{ secrets.APPLE_DEVELOPER_ID }}
-      APPLE_CERTIFICATE_B64: ${{ secrets.APPLE_CERTIFICATE_B64 }}
-      APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
-      APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-      APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
-      APPLE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Detect signing secrets (advisory gate)
         id: signing
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          APPLE_DEVELOPER_ID: ${{ secrets.APPLE_DEVELOPER_ID }}
+          APPLE_CERTIFICATE_B64: ${{ secrets.APPLE_CERTIFICATE_B64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          APPLE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
         run: |
           missing=0
           for s in APPLE_DEVELOPER_ID APPLE_CERTIFICATE_B64 APPLE_CERT_PASSWORD \
@@ -40,7 +41,10 @@ jobs:
           fi
 
       - name: Import the Developer ID certificate
-        if: steps.signing.outputs.signed == '1'
+        if: startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.signed == '1'
+        env:
+          APPLE_CERTIFICATE_B64: ${{ secrets.APPLE_CERTIFICATE_B64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
         run: |
           keychain="${RUNNER_TEMP}/rc-signing.keychain-db"
           echo "${APPLE_CERTIFICATE_B64}" | base64 --decode > "${RUNNER_TEMP}/cert.p12"
@@ -111,7 +115,8 @@ jobs:
             libasound2-dev pkg-config
       - name: Install nfpm
         run: |
-          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@latest
+          # Pin the packager so each release builds with a known tool version.
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Build the Linux packages
         run: bash packaging/package-linux.sh

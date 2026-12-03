@@ -1,6 +1,6 @@
 # rustup reads this file: `rustup toolchain install` (no args).
 [toolchain]
-channel = "stable"
+channel = "1.95.0"
 profile = "minimal"
 components = ["rustfmt", "clippy", "llvm-tools"]
 
