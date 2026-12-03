@@ -12,6 +12,8 @@
 //! `WordPress` fragments and the poster, which inline the scoped stylesheet or
 //! carry the poster's own plan instead.
 
+use std::sync::LazyLock;
+
 use minijinja::value::{Serde, Value, ValueKind};
 use minijinja::{AutoEscape, Environment, Error, ErrorKind, Output, State, UndefinedBehavior};
 
@@ -31,9 +33,19 @@ const COMPILED_CSS_WP: &str = include_str!("../templates/compiled_css_wp");
 /// The vendored `@font-face` subsets that every template inlines.
 const FONTS_CSS: &str = include_str!("../templates/fonts_css");
 
+/// The one environment that renders every vendored template.
+///
+/// A single environment keeps its compiled template cache warm across renders.
+static ENVIRONMENT: LazyLock<Environment<'static>> = LazyLock::new(build_environment);
+
 /// Return the environment that renders the vendored templates.
 #[must_use]
-pub(crate) fn environment() -> Environment<'static> {
+pub(crate) fn environment() -> &'static Environment<'static> {
+    &ENVIRONMENT
+}
+
+/// Build the environment that renders the vendored templates.
+fn build_environment() -> Environment<'static> {
     let mut environment = Environment::new();
     environment.set_loader(template);
     environment.set_auto_escape_callback(|_| AutoEscape::Html);
@@ -80,10 +92,18 @@ fn format_value(out: &mut Output, state: &mut State<'_, '_>, value: &Value) -> R
             Some(number) => write!(out, "{number}"),
             None => write!(out, "{value}"),
         },
-        ValueKind::String => match state.auto_escape() {
-            AutoEscape::Html => write_escaped(out, value.as_str().unwrap_or_default()),
-            _ => out.write_str(value.as_str().unwrap_or_default()),
-        },
+        ValueKind::String => {
+            let Some(text) = value.as_str() else {
+                return Err(Error::new(
+                    ErrorKind::InvalidOperation,
+                    "cannot render a string-kind value that is not a string as text",
+                ));
+            };
+            match state.auto_escape() {
+                AutoEscape::Html => write_escaped(out, text),
+                _ => out.write_str(text),
+            }
+        }
         ValueKind::Bool | ValueKind::None | ValueKind::Undefined => write!(out, "{value}"),
         _ => {
             return Err(Error::new(

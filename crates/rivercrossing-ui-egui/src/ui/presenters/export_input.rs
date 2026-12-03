@@ -23,6 +23,7 @@ use rivercrossing_htmlexport::render::{
     render as render_page, render_poster as poster_page, render_poster_wordpress, render_wordpress,
 };
 use rivercrossing_htmlexport::types::{ExportInput, ExportOptions, RideInfo};
+use rivercrossing_pdfexport::geometry::PageFormat;
 use rivercrossing_pdfexport::poster::podium_poster;
 use rivercrossing_pdfexport::report::{PdfInput, render as report};
 use rivercrossing_ride::{RideConfig, RideEngine, SystemClock};
@@ -379,7 +380,7 @@ pub(crate) fn export_standings_csv(input: &ExportInput, path: &Path) -> Result<P
 fn pdf_input(input: &ExportInput, options: &PdfOptions) -> PdfInput {
     PdfInput {
         export: input.clone(),
-        letter: options.letter,
+        format: PageFormat::from(options.letter),
         created_at: options.created_at,
         logo_png: options.logo_png.clone(),
     }

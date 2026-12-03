@@ -76,7 +76,7 @@ fn test_run_publish_given_no_existing_page_creates_it() -> Result<(), Box<dyn st
     writer
         .expect_publish()
         .withf(|base, _auth, draft| {
-            base == "https://example.test" && draft.page_id.is_none() && draft.parent == 0
+            base == "https://example.test" && draft.page_id.is_none() && draft.parent.is_none()
         })
         .times(1)
         .returning(|_, _, _| Ok(page(true)));
@@ -209,7 +209,7 @@ fn test_run_publish_given_a_numeric_parent_uses_it_as_the_page_id()
         .returning(|_, _, _| Ok(None));
     writer
         .expect_publish()
-        .withf(|_, _, draft| draft.page_id.is_none() && draft.parent == 42)
+        .withf(|_, _, draft| draft.page_id.is_none() && draft.parent == Some(42))
         .times(1)
         .returning(|_, _, _| Ok(page(true)));
 
@@ -229,7 +229,7 @@ fn test_run_publish_given_a_blank_parent_publishes_at_the_top_level()
     writer.expect_find().times(1).returning(|_, _, _| Ok(None));
     writer
         .expect_publish()
-        .withf(|_, _, draft| draft.parent == 0)
+        .withf(|_, _, draft| draft.parent.is_none())
         .times(1)
         .returning(|_, _, _| Ok(page(true)));
 
@@ -266,7 +266,7 @@ fn test_run_publish_given_a_slug_parent_resolves_the_page_id()
         .returning(|_, _, _| Ok(Some(9)));
     writer
         .expect_publish()
-        .withf(|_, _, draft| draft.parent == 9 && draft.page_id.is_none())
+        .withf(|_, _, draft| draft.parent == Some(9) && draft.page_id.is_none())
         .times(1)
         .returning(|_, _, _| Ok(page(true)));
 
@@ -303,7 +303,7 @@ fn test_run_publish_given_a_missing_slug_parent_publishes_at_the_top_level()
         .returning(|_, _, _| Ok(None));
     writer
         .expect_publish()
-        .withf(|_, _, draft| draft.parent == 0)
+        .withf(|_, _, draft| draft.parent.is_none())
         .times(1)
         .returning(|_, _, _| Ok(page(true)));
 

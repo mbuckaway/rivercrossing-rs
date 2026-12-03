@@ -30,12 +30,6 @@ pub const CARD_GAP_IN: f32 = 0.04;
 /// The card face's hairline border width, in points.
 pub const CARD_BOX_LINE_PT: f32 = 0.4;
 
-/// The inline team logo's edge, in inches.
-pub const INLINE_LOGO_IN: f32 = 0.14;
-
-/// The trailing gap after an inline team logo, in inches.
-pub const INLINE_LOGO_GAP_IN: f32 = 0.03;
-
 /// The cover logo's width, in inches.
 pub const COVER_LOGO_WIDTH_IN: f32 = 0.8;
 
@@ -205,10 +199,29 @@ pub const A4: PageSize = PageSize {
     height_pt: A4_HEIGHT_PT,
 };
 
-/// Return the paper size for *letter* (Letter) or A4.
+/// The paper format choice for a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageFormat {
+    /// US Letter.
+    Letter,
+    /// A4.
+    A4,
+}
+
+impl From<bool> for PageFormat {
+    /// Return Letter when *letter* is true, A4 otherwise.
+    fn from(letter: bool) -> Self {
+        if letter { Self::Letter } else { Self::A4 }
+    }
+}
+
+/// Return the paper size for *format*.
 #[must_use]
-pub fn page_size(letter: bool) -> PageSize {
-    if letter { LETTER } else { A4 }
+pub fn page_size(format: PageFormat) -> PageSize {
+    match format {
+        PageFormat::Letter => LETTER,
+        PageFormat::A4 => A4,
+    }
 }
 
 /// Return the printable width between the margins, in inches.

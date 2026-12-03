@@ -6,6 +6,7 @@
 //! and lands the bytes atomically, so a failed export never truncates a
 //! previous report.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use rivercrossing_htmlexport::payload::build_payload;
@@ -14,6 +15,7 @@ use rivercrossing_htmlexport::types::ExportInput;
 use time::OffsetDateTime;
 
 use crate::error::PdfError;
+use crate::geometry::PageFormat;
 use crate::layout::report_pages;
 use crate::writer;
 
@@ -23,8 +25,8 @@ use crate::writer;
 pub struct PdfInput {
     /// Everything the payload and the section plan need.
     pub export: ExportInput,
-    /// Whether the page is Letter instead of A4.
-    pub letter: bool,
+    /// The paper format.
+    pub format: PageFormat,
     /// The caller's pinned creation timestamp.
     pub created_at: OffsetDateTime,
     /// The organizer logo's PNG bytes.
@@ -43,7 +45,7 @@ pub struct PdfInput {
 pub fn render(input: &PdfInput, path: &Path) -> Result<(), PdfError> {
     let payload = build_payload(&input.export)?;
     let plan = sections(&payload, &input.export.placed);
-    let pages = report_pages(&payload, &plan, input.letter, input.logo_png.as_deref())?;
+    let pages = report_pages(&payload, &plan, input.format, input.logo_png.as_deref())?;
     let bytes = writer::write(&pages, &payload.event.title, input.created_at)?;
     write_bytes_atomic(path, &bytes)?;
     Ok(())
@@ -58,18 +60,25 @@ pub(crate) fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<(
 ///
 /// The rename is the seam: a test injects a failing one and proves that a
 /// pre-existing report survives untouched. It is not a test-only exemption —
-/// production passes the real rename — so one implementation serves both. A
-/// failed write or rename removes the temporary file, so no `.tmp` sibling is
-/// left behind.
+/// production passes the real rename — so one implementation serves both. The
+/// temporary file is created exclusively, so a pre-planted file or symlink is
+/// refused instead of truncated, and two writers never share one. A failed write
+/// or rename removes the temporary file, so no `.tmp` sibling is left behind.
 pub(crate) fn write_bytes_atomic_with(
     path: &Path,
     bytes: &[u8],
     rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
     let temporary = temp_path(path)?;
-    if let Err(error) = std::fs::write(&temporary, bytes) {
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    if let Err(error) = file.write_all(bytes) {
+        drop(file);
         return Err(discard_temporary(&temporary, error));
     }
+    drop(file);
     if let Err(error) = rename(&temporary, path) {
         return Err(discard_temporary(&temporary, error));
     }

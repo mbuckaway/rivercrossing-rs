@@ -3,16 +3,17 @@
 //! Tests for the print geometry: every oracle constant and the column widths.
 
 use pretty_assertions::assert_eq;
+use rstest::rstest;
 
 use super::{
     A4, A4_HEIGHT_PT, A4_WIDTH_PT, AVG_COL_IN, BEST_LAP_COL_IN, CARD_BOX_BORDER, CARD_BOX_FILL,
     CARD_BOX_LINE_PT, CARD_COMPACT_GUARD_IN, CARD_COMPACT_SCALE, CARD_FULL_GUARD_IN,
     CARD_FULL_SCALE, CARD_GAP_IN, CARD_PAD_IN, CARDS_COL_IN, COVER_LOGO_HEADER_RESERVE_IN,
     COVER_LOGO_WIDTH_IN, Color, DEEP_STEEL, ENTRY_COL_IN, ENTRY_COL_WIDE_IN, FIELD_BEST_COL_IN,
-    FOOTER_GAP_IN, FOOTER_RULE_LINE_PT, HEADING_GUARD_IN, INK, INLINE_LOGO_GAP_IN, INLINE_LOGO_IN,
-    LAPS_BOARD_LAPS_IN, LAPS_COL_IN, LAPS_COL_TIME_IN, LAPS_COL_WIDE_IN, LETTER, LETTER_HEIGHT_PT,
-    LETTER_WIDTH_PT, MARGIN_IN, PLACE_COL_IN, PLACE_COL_WIDE_IN, PLATE_COL_IN, PLATE_COL_WIDE_IN,
-    PODIUM_GUARD_IN, POINTS_PER_INCH, POSTER_HEADING_GUARD_IN, REGISTRATION_LINE_PT,
+    FOOTER_GAP_IN, FOOTER_RULE_LINE_PT, HEADING_GUARD_IN, INK, LAPS_BOARD_LAPS_IN, LAPS_COL_IN,
+    LAPS_COL_TIME_IN, LAPS_COL_WIDE_IN, LETTER, LETTER_HEIGHT_PT, LETTER_WIDTH_PT, MARGIN_IN,
+    PLACE_COL_IN, PLACE_COL_WIDE_IN, PLATE_COL_IN, PLATE_COL_WIDE_IN, PODIUM_GUARD_IN,
+    POINTS_PER_INCH, POSTER_HEADING_GUARD_IN, PageFormat, REGISTRATION_LINE_PT,
     REGISTRATION_TICK_IN, ROW_GUARD_IN, ROW_HEIGHT_IN, ROW_RULE_LINE_PT, RULE_LINE_PT, STEEL,
     SUIT_RED, TEAM_ENTRY_COL_IN, TEAM_ENTRY_COL_WIDE_IN, TIME_COL_IN, TOTAL_COL_IN, TYPE_COL_IN,
     content_width_in, field_widths, laps_solo_widths, laps_team_widths, page_size,
@@ -51,8 +52,6 @@ fn test_geometry_page_constants_are_the_oracle_values() {
     assert_close(CARD_PAD_IN, 0.04);
     assert_close(CARD_GAP_IN, 0.04);
     assert_close(CARD_BOX_LINE_PT, 0.4);
-    assert_close(INLINE_LOGO_IN, 0.14);
-    assert_close(INLINE_LOGO_GAP_IN, 0.03);
     assert_close(COVER_LOGO_WIDTH_IN, 0.8);
     assert_close(COVER_LOGO_HEADER_RESERVE_IN, 0.42);
     assert_close(CARD_FULL_SCALE, 0.92);
@@ -124,38 +123,69 @@ fn test_geometry_colours_are_the_industry_tokens() {
 }
 
 #[test]
-fn test_geometry_page_sizes_are_letter_and_a4() {
+fn test_geometry_letter_page_sizes_are_the_oracle_values() {
     // Arrange / Act / Assert
     assert_close(LETTER_WIDTH_PT, 612.0);
     assert_close(LETTER_HEIGHT_PT, 792.0);
-    assert_close(A4_WIDTH_PT, 595.28);
-    assert_close(A4_HEIGHT_PT, 841.89);
     assert_close(LETTER.width_pt, 612.0);
     assert_close(LETTER.height_pt, 792.0);
+}
+
+#[test]
+fn test_geometry_a4_page_sizes_are_the_oracle_values() {
+    // Arrange / Act / Assert
+    assert_close(A4_WIDTH_PT, 595.28);
+    assert_close(A4_HEIGHT_PT, 841.89);
     assert_close(A4.width_pt, 595.28);
     assert_close(A4.height_pt, 841.89);
 }
 
-#[test]
-fn test_geometry_page_size_selects_letter_or_a4() {
-    // Arrange / Act
-    let letter = page_size(true);
-    let a4 = page_size(false);
+#[rstest]
+#[case(PageFormat::Letter, 612.0, 792.0)]
+#[case(PageFormat::A4, 595.28, 841.89)]
+fn test_geometry_page_size_selects_the_format(
+    #[case] format: PageFormat,
+    #[case] width_pt: f32,
+    #[case] height_pt: f32,
+) {
+    // Act
+    let size = page_size(format);
 
     // Assert
-    assert_close(letter.width_pt, 612.0);
-    assert_close(a4.width_pt, 595.28);
+    assert_close(size.width_pt, width_pt);
+    assert_close(size.height_pt, height_pt);
+}
+
+#[rstest]
+#[case(true, PageFormat::Letter)]
+#[case(false, PageFormat::A4)]
+fn test_geometry_page_format_from_the_letter_flag(
+    #[case] letter: bool,
+    #[case] expected: PageFormat,
+) {
+    // Act
+    let format = PageFormat::from(letter);
+
+    // Assert
+    assert_eq!(format, expected);
 }
 
 #[test]
-fn test_geometry_content_width_removes_both_margins() {
-    // Arrange / Act
-    let letter = content_width_in(LETTER_WIDTH_PT);
-    let a4 = content_width_in(A4_WIDTH_PT);
+fn test_geometry_letter_content_width_removes_both_margins() {
+    // Act
+    let width = content_width_in(LETTER_WIDTH_PT);
 
     // Assert
-    assert_close(letter, 7.34);
-    assert_close(a4, 7.107_778);
+    assert_close(width, 7.34);
+}
+
+#[test]
+fn test_geometry_a4_content_width_removes_both_margins() {
+    // Act
+    let width = content_width_in(A4_WIDTH_PT);
+
+    // Assert
+    assert_close(width, 7.107_778);
 }
 
 #[test]

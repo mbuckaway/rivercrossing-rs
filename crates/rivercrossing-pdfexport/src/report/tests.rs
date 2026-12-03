@@ -17,7 +17,7 @@ use time::{Date, Month, OffsetDateTime, Time, UtcOffset};
 
 use super::{PdfInput, render, temp_path, write_bytes_atomic, write_bytes_atomic_with};
 use crate::error::PdfError;
-use crate::geometry::{A4_HEIGHT_PT, A4_WIDTH_PT, LETTER_HEIGHT_PT, LETTER_WIDTH_PT};
+use crate::geometry::{A4_HEIGHT_PT, A4_WIDTH_PT, LETTER_HEIGHT_PT, LETTER_WIDTH_PT, PageFormat};
 use crate::pdf_read;
 
 /// The 1×1 transparent PNG (`rivercrossing_htmlexport::types::TRANSPARENT_PNG`).
@@ -88,7 +88,7 @@ fn input(rows: usize) -> PdfInput {
             self_test_unverified: false,
             tie_note: None,
         },
-        letter: true,
+        format: PageFormat::Letter,
         created_at: stamp(),
         logo_png: None,
     }
@@ -167,7 +167,7 @@ fn test_render_letter_page_is_letter_sized() -> Result<(), Box<dyn std::error::E
     let dir = TempDir::new()?;
     let path = dir.path().join("report.pdf");
     let mut input = input(1);
-    input.letter = true;
+    input.format = PageFormat::Letter;
 
     // Act
     render(&input, &path)?;
@@ -193,7 +193,7 @@ fn test_render_a4_page_is_a4_sized() -> Result<(), Box<dyn std::error::Error>> {
     let dir = TempDir::new()?;
     let path = dir.path().join("report.pdf");
     let mut input = input(1);
-    input.letter = false;
+    input.format = PageFormat::A4;
 
     // Act
     render(&input, &path)?;
@@ -331,6 +331,28 @@ fn test_write_bytes_atomic_given_a_refused_rename_removes_the_temporary_file()
     );
     assert_eq!(std::fs::read(&path)?, b"old");
     assert!(!temp_path(&path)?.exists());
+    Ok(())
+}
+
+#[test]
+fn test_write_bytes_atomic_given_a_planted_temporary_sibling_refuses_and_keeps_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    // Arrange
+    let dir = TempDir::new()?;
+    let path = dir.path().join("report.pdf");
+    let temporary = temp_path(&path)?;
+    std::fs::write(&temporary, b"planted")?;
+
+    // Act
+    let result = write_bytes_atomic(&path, b"new");
+
+    // Assert: the exclusive create refuses the planted file and clobbers nothing.
+    assert_eq!(
+        result.map_err(|error| error.kind()),
+        Err(std::io::ErrorKind::AlreadyExists)
+    );
+    assert_eq!(std::fs::read(&temporary)?, b"planted");
+    assert!(!path.exists());
     Ok(())
 }
 

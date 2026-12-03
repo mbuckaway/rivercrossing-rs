@@ -431,7 +431,7 @@ fn test_wordpress_poster_context_inlines_the_scoped_stylesheet() {
 }
 
 #[test]
-fn test_wordpress_poster_context_keeps_the_poster_sections() {
+fn test_poster_context_renders_the_poster_sections() {
     // Arrange
     let payload = solo_payload();
     let environment = environment();
@@ -440,10 +440,22 @@ fn test_wordpress_poster_context_keeps_the_poster_sections() {
     let poster = environment
         .render_str(POSTER_LOOP, poster_context(&payload, None))
         .expect("the poster context renders");
+
+    // Assert
+    assert_eq!(poster, "=5;");
+}
+
+#[test]
+fn test_wordpress_poster_context_renders_the_poster_sections() {
+    // Arrange
+    let payload = solo_payload();
+    let environment = environment();
+
+    // Act
     let wordpress = environment
         .render_str(POSTER_LOOP, wordpress_poster_context(&payload, None))
         .expect("the fragment context renders");
 
     // Assert
-    assert_eq!(wordpress, poster);
+    assert_eq!(wordpress, "=5;");
 }

@@ -727,5 +727,5 @@ impl AppState {
 
 /// Return the export footer's stamp.
 fn generated_stamp() -> String {
-    format!("Generated {}", OffsetDateTime::now_utc())
+    rivercrossing_htmlexport::format::format_generated(OffsetDateTime::now_utc())
 }

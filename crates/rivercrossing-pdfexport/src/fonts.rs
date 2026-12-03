@@ -8,6 +8,8 @@
 //! boxes and the paragraph wrapping use real glyph metrics rather than a
 //! character count.
 
+use std::sync::LazyLock;
+
 use skrifa::instance::{LocationRef, Size};
 use skrifa::{FontRef, MetadataProvider};
 
@@ -44,15 +46,30 @@ impl FontFace {
     }
 }
 
-/// Read one embedded face, or none when the bytes do not parse.
+/// The three embedded faces, parsed once for the process.
+static BODY: LazyLock<Option<FontRef<'static>>> = LazyLock::new(|| parse(FontFace::Body));
+static HEADING: LazyLock<Option<FontRef<'static>>> = LazyLock::new(|| parse(FontFace::Heading));
+static GLYPH: LazyLock<Option<FontRef<'static>>> = LazyLock::new(|| parse(FontFace::Glyph));
+
+/// Parse *face*'s embedded bytes, or none when they do not parse.
 ///
 /// The bytes are compile-time assets proven by this module's tests, so the
 /// `None` arm only keeps the metric functions infallible.
-fn font(face: FontFace) -> Option<FontRef<'static>> {
+fn parse(face: FontFace) -> Option<FontRef<'static>> {
     FontRef::new(face.bytes()).ok()
 }
 
+/// Return the parsed embedded face for *face*.
+fn font(face: FontFace) -> Option<&'static FontRef<'static>> {
+    match face {
+        FontFace::Body => BODY.as_ref(),
+        FontFace::Heading => HEADING.as_ref(),
+        FontFace::Glyph => GLYPH.as_ref(),
+    }
+}
+
 /// Return the face's design units per em.
+#[cfg(test)]
 #[must_use]
 pub fn units_per_em(face: FontFace) -> f32 {
     font(face).map_or(0.0, |font| {
@@ -77,6 +94,7 @@ pub fn text_width(face: FontFace, text: &str, size_pt: f32) -> f32 {
 }
 
 /// Return whether *face* carries a glyph for every character in *text*.
+#[cfg(test)]
 #[must_use]
 pub fn glyphs_available(face: FontFace, text: &str) -> bool {
     font(face).is_some_and(|font| {

@@ -2,6 +2,7 @@
 
 //! The production transport: a blocking `ureq` agent with the pinned policy.
 
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use zeroize::Zeroizing;
@@ -19,13 +20,23 @@ pub(crate) const TIMEOUT_SECONDS: u64 = 30;
 /// Return the agent policy for every `WordPress` request.
 ///
 /// A status is a value, so a `WordPress` error body survives a 4xx or 5xx
-/// answer; a redirect carries no `Authorization` header; and one operation is
+/// answer; a redirect carries no `Authorization` header; only `https` URLs are
+/// fetched, so a redirect cannot downgrade the connection; and one operation is
 /// bounded at 30 s.
 pub(crate) fn agent_config() -> ureq::config::Config {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
+        .https_only(true)
         .timeout_global(Some(Duration::from_secs(TIMEOUT_SECONDS)))
         .build()
+}
+
+/// The one transport that every public entry point reuses.
+static TRANSPORT: LazyLock<UreqTransport> = LazyLock::new(UreqTransport::new);
+
+/// Return the shared transport, so one agent and its connection pool serve every call.
+pub(crate) fn shared_transport() -> &'static UreqTransport {
+    &TRANSPORT
 }
 
 /// The production transport, backed by one [`ureq::Agent`].

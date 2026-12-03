@@ -9,7 +9,7 @@ use crate::auth::BasicAuth;
 use crate::error::WordPressError;
 use crate::http::{Transport, request_json_with, rest_url};
 use crate::json;
-use crate::transport::UreqTransport;
+use crate::transport::shared_transport;
 
 /// What a site's REST index advertises about itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,7 +33,7 @@ pub struct SiteInfo {
 /// object. A refused credential set returns [`WordPressError::Auth`], and a
 /// `WordPress` error document returns [`WordPressError::Response`].
 pub fn discover(base_url: &str, auth: &BasicAuth) -> Result<SiteInfo, WordPressError> {
-    discover_with(&UreqTransport::new(), base_url, auth)
+    discover_with(shared_transport(), base_url, auth)
 }
 
 /// Return what the site at `base_url` advertises through `transport`.

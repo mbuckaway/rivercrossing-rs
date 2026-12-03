@@ -131,20 +131,27 @@ pub(crate) fn run_publish(
 
 /// Return the parent page id that *parent* names.
 ///
-/// A blank parent is top level (`0`), a numeric value is the page id, and anything else is a slug
-/// the site resolves. A slug the site does not hold is top level too, exactly as the Python
-/// `_resolve_parent` treats it; a failed lookup is the publish's failure, never a silent `0`.
+/// A blank parent or `0` is top level (`None`), a numeric value is the page id, and anything else
+/// is a slug the site resolves. A slug the site does not hold is top level too, exactly as the
+/// Python `_resolve_parent` treats it; a failed lookup is the publish's failure, never a silent
+/// top level.
 ///
 /// # Errors
 ///
 /// Return the site's own sentence when the slug lookup fails.
-fn resolve_parent(writer: &dyn PageWriter, site: &Site<'_>, parent: &str) -> Result<i64, String> {
+fn resolve_parent(
+    writer: &dyn PageWriter,
+    site: &Site<'_>,
+    parent: &str,
+) -> Result<Option<i64>, String> {
     let trimmed = parent.trim();
     if trimmed.is_empty() {
-        return Ok(0);
+        return Ok(None);
     }
     if let Ok(id) = trimmed.parse::<i64>() {
-        return Ok(id);
+        return Ok((id != 0).then_some(id));
     }
-    Ok(writer.find(site.base_url, site.auth, trimmed)?.unwrap_or(0))
+    Ok(writer
+        .find(site.base_url, site.auth, trimmed)?
+        .filter(|id| *id != 0))
 }

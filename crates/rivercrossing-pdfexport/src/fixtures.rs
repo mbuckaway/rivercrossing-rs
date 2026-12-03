@@ -26,6 +26,7 @@ use rivercrossing_ride::EntryId;
 use rivercrossing_standings::{EntryResult, Placed, SnapshotKind};
 use time::{Date, Month, OffsetDateTime, Time, UtcOffset};
 
+use crate::geometry::PageFormat;
 use crate::report::PdfInput;
 
 /// The ride name every golden render titles itself with.
@@ -58,7 +59,7 @@ const SOLO_CARDS: [[&str; 5]; 6] = [
 pub(crate) fn golden_input() -> PdfInput {
     PdfInput {
         export: golden_export(),
-        letter: true,
+        format: PageFormat::Letter,
         created_at: golden_created_at(),
         logo_png: None,
     }
@@ -90,7 +91,7 @@ pub(crate) fn solo_input() -> PdfInput {
             self_test_unverified: false,
             tie_note: None,
         },
-        letter: true,
+        format: PageFormat::Letter,
         created_at: golden_created_at(),
         logo_png: None,
     }

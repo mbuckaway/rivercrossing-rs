@@ -32,7 +32,7 @@ impl Suit {
 
     /// Return the code letter of this suit.
     #[must_use]
-    pub(crate) const fn letter(self) -> char {
+    pub const fn letter(self) -> char {
         match self {
             Self::Clubs => 'C',
             Self::Diamonds => 'D',
@@ -136,7 +136,7 @@ impl Rank {
 
     /// Return the code token of this rank.
     #[must_use]
-    pub(crate) const fn token(self) -> &'static str {
+    pub const fn token(self) -> &'static str {
         match self {
             Self::Two => "2",
             Self::Three => "3",

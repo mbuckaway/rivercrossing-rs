@@ -27,7 +27,7 @@ use crate::writer;
 /// file cannot be written.
 pub fn podium_poster(input: &PdfInput, path: &Path) -> Result<(), PdfError> {
     let payload = build_payload(&input.export)?;
-    let pages = poster_pages(&payload, input.letter, input.logo_png.as_deref())?;
+    let pages = poster_pages(&payload, input.format, input.logo_png.as_deref())?;
     let bytes = writer::write(&pages, &payload.event.title, input.created_at)?;
     write_bytes_atomic(path, &bytes)?;
     Ok(())

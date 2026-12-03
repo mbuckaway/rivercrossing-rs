@@ -7,6 +7,7 @@ use thiserror::Error;
 
 /// One failure the PDF exporter reports.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum PdfError {
     /// The organizer logo is not a PNG.
     #[error("logo: {0}")]
@@ -20,12 +21,24 @@ pub enum PdfError {
     /// The page model cannot place the content.
     #[error("layout: {0}")]
     Layout(String),
+    /// The document's creation year is not representable.
+    #[error("metadata: {0}")]
+    Metadata(String),
     /// The document could not be written.
     #[error("write: {0}")]
     Write(String),
     /// A filesystem operation failed.
+    ///
+    /// The cause is rendered through `Display`, so `source()` is `None` and a
+    /// chain walker never prints the io message twice.
     #[error("io: {0}")]
-    Io(#[from] std::io::Error),
+    Io(std::io::Error),
+}
+
+impl From<std::io::Error> for PdfError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
 }
 
 #[cfg(test)]

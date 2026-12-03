@@ -11,12 +11,15 @@
 
 use std::fmt::Write as _;
 
+#[cfg(test)]
 use serde_json::{Map, Value};
 
+#[cfg(test)]
 use crate::error::ExportError;
+#[cfg(test)]
+use crate::types::DEFAULT_LAP_KM;
 use crate::types::{
-    CardPair, DEFAULT_LAP_KM, EventInfo, ExportOptions, LapsBoardRow, RacePayload, ResultRow,
-    TimeBoardRow,
+    CardPair, EventInfo, ExportOptions, LapsBoardRow, RacePayload, ResultRow, TimeBoardRow,
 };
 
 /// One node of the ordered JSON tree that the record is built from.
@@ -56,7 +59,8 @@ pub fn to_json(payload: &RacePayload) -> String {
 ///
 /// Return [`ExportError::Json`] when the record is not an object, when a
 /// required block or field is missing, or when a field has the wrong type.
-pub fn from_record(value: &Value) -> Result<RacePayload, ExportError> {
+#[cfg(test)]
+pub(crate) fn from_record(value: &Value) -> Result<RacePayload, ExportError> {
     let root = object(value, "the record")?;
     Ok(RacePayload {
         event: event_from(required(root, "event", "the record")?)?,
@@ -309,6 +313,7 @@ fn write_string(text: &str, out: &mut String) {
 }
 
 /// Return *value* as a JSON object, or the record error naming *context*.
+#[cfg(test)]
 fn object<'a>(value: &'a Value, context: &str) -> Result<&'a Map<String, Value>, ExportError> {
     value
         .as_object()
@@ -316,13 +321,16 @@ fn object<'a>(value: &'a Value, context: &str) -> Result<&'a Map<String, Value>,
 }
 
 /// Return *value* as a JSON array, or the record error naming *context*.
-fn array<'a>(value: &'a Value, context: &str) -> Result<&'a Vec<Value>, ExportError> {
+#[cfg(test)]
+fn array<'a>(value: &'a Value, context: &str) -> Result<&'a [Value], ExportError> {
     value
         .as_array()
+        .map(Vec::as_slice)
         .ok_or_else(|| ExportError::Json(format!("{context} is not a JSON array")))
 }
 
 /// Return the value of *key*, or the record error naming *context*.
+#[cfg(test)]
 fn required<'a>(
     map: &'a Map<String, Value>,
     key: &str,
@@ -333,12 +341,16 @@ fn required<'a>(
 }
 
 /// Return the string field *key*, or the record error naming *context*.
+#[cfg(test)]
 fn text(map: &Map<String, Value>, key: &str, context: &str) -> Result<String, ExportError> {
-    let value = required(map, key, context)?;
-    text_value(value, &format!("{context} field '{key}'"))
+    required(map, key, context)?
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| ExportError::Json(format!("{context} field '{key}' is not a string")))
 }
 
 /// Return *value* as a string, or the record error naming *context*.
+#[cfg(test)]
 fn text_value(value: &Value, context: &str) -> Result<String, ExportError> {
     value
         .as_str()
@@ -347,6 +359,7 @@ fn text_value(value: &Value, context: &str) -> Result<String, ExportError> {
 }
 
 /// Return the integer field *key*, or the record error naming *context*.
+#[cfg(test)]
 fn integer(map: &Map<String, Value>, key: &str, context: &str) -> Result<i64, ExportError> {
     let value = required(map, key, context)?;
     value
@@ -355,6 +368,7 @@ fn integer(map: &Map<String, Value>, key: &str, context: &str) -> Result<i64, Ex
 }
 
 /// Return the `u32` field *key*, or the record error naming *context*.
+#[cfg(test)]
 fn count_u32(map: &Map<String, Value>, key: &str, context: &str) -> Result<u32, ExportError> {
     let value = integer(map, key, context)?;
     u32::try_from(value)
@@ -362,6 +376,7 @@ fn count_u32(map: &Map<String, Value>, key: &str, context: &str) -> Result<u32, 
 }
 
 /// Return the `usize` field *key*, or the record error naming *context*.
+#[cfg(test)]
 fn count_usize(map: &Map<String, Value>, key: &str, context: &str) -> Result<usize, ExportError> {
     let value = integer(map, key, context)?;
     usize::try_from(value)
@@ -369,6 +384,7 @@ fn count_usize(map: &Map<String, Value>, key: &str, context: &str) -> Result<usi
 }
 
 /// Return the optional string field *key*; an absent key or a null reads as none.
+#[cfg(test)]
 fn optional_text(map: &Map<String, Value>, key: &str) -> Result<Option<String>, ExportError> {
     match map.get(key) {
         None | Some(Value::Null) => Ok(None),
@@ -380,6 +396,7 @@ fn optional_text(map: &Map<String, Value>, key: &str) -> Result<Option<String>, 
 }
 
 /// Return the optional boolean field *key*; an absent key reads as false.
+#[cfg(test)]
 fn optional_bool(map: &Map<String, Value>, key: &str) -> Result<bool, ExportError> {
     match map.get(key) {
         None => Ok(false),
@@ -391,6 +408,7 @@ fn optional_bool(map: &Map<String, Value>, key: &str) -> Result<bool, ExportErro
 }
 
 /// Return the card list of *key*; an absent key reads as no cards.
+#[cfg(test)]
 fn cards(map: &Map<String, Value>, key: &str) -> Result<Vec<CardPair>, ExportError> {
     let Some(value) = map.get(key) else {
         return Ok(Vec::new());
@@ -399,6 +417,7 @@ fn cards(map: &Map<String, Value>, key: &str) -> Result<Vec<CardPair>, ExportErr
 }
 
 /// Return the optional card pair of *key*; an absent key or a null reads as none.
+#[cfg(test)]
 fn optional_card(map: &Map<String, Value>, key: &str) -> Result<Option<CardPair>, ExportError> {
     match map.get(key) {
         None | Some(Value::Null) => Ok(None),
@@ -407,9 +426,10 @@ fn optional_card(map: &Map<String, Value>, key: &str) -> Result<Option<CardPair>
 }
 
 /// Return one record card pair.
+#[cfg(test)]
 fn card_pair(value: &Value) -> Result<CardPair, ExportError> {
     let items = array(value, "a card pair")?;
-    let [rank, suit] = items.as_slice() else {
+    let [rank, suit] = items else {
         return Err(ExportError::Json(
             "a card pair must hold exactly two cards".to_owned(),
         ));
@@ -421,6 +441,7 @@ fn card_pair(value: &Value) -> Result<CardPair, ExportError> {
 }
 
 /// Return the event block of *value*.
+#[cfg(test)]
 fn event_from(value: &Value) -> Result<EventInfo, ExportError> {
     let map = object(value, "event")?;
     Ok(EventInfo {
@@ -438,6 +459,7 @@ fn event_from(value: &Value) -> Result<EventInfo, ExportError> {
 }
 
 /// Return the options block of *value*; the record never carries `lap_km`.
+#[cfg(test)]
 fn options_from(value: &Value) -> Result<ExportOptions, ExportError> {
     let map = object(value, "options")?;
     Ok(ExportOptions {
@@ -451,11 +473,13 @@ fn options_from(value: &Value) -> Result<ExportOptions, ExportError> {
 }
 
 /// Return every result row of *value*.
+#[cfg(test)]
 fn results_from(value: &Value) -> Result<Vec<ResultRow>, ExportError> {
     array(value, "results")?.iter().map(result_from).collect()
 }
 
 /// Return one result row of *value*.
+#[cfg(test)]
 fn result_from(value: &Value) -> Result<ResultRow, ExportError> {
     let map = object(value, "a results row")?;
     Ok(ResultRow {
@@ -479,6 +503,7 @@ fn result_from(value: &Value) -> Result<ResultRow, ExportError> {
 }
 
 /// Return every most-laps row of *value*.
+#[cfg(test)]
 fn laps_board_from(value: &Value) -> Result<Vec<LapsBoardRow>, ExportError> {
     array(value, "lapsBoard")?
         .iter()
@@ -487,6 +512,7 @@ fn laps_board_from(value: &Value) -> Result<Vec<LapsBoardRow>, ExportError> {
 }
 
 /// Return one most-laps row of *value*.
+#[cfg(test)]
 fn laps_row_from(value: &Value) -> Result<LapsBoardRow, ExportError> {
     let map = object(value, "a lapsBoard row")?;
     Ok(LapsBoardRow {
@@ -499,6 +525,7 @@ fn laps_row_from(value: &Value) -> Result<LapsBoardRow, ExportError> {
 }
 
 /// Return every fastest-laps row of *value*.
+#[cfg(test)]
 fn time_board_from(value: &Value) -> Result<Vec<TimeBoardRow>, ExportError> {
     array(value, "timeBoard")?
         .iter()
@@ -507,6 +534,7 @@ fn time_board_from(value: &Value) -> Result<Vec<TimeBoardRow>, ExportError> {
 }
 
 /// Return one fastest-laps row of *value*.
+#[cfg(test)]
 fn time_row_from(value: &Value) -> Result<TimeBoardRow, ExportError> {
     let map = object(value, "a timeBoard row")?;
     Ok(TimeBoardRow {

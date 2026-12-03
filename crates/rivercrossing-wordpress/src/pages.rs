@@ -17,7 +17,7 @@ use crate::auth::BasicAuth;
 use crate::error::WordPressError;
 use crate::http::{Transport, request_json_with, rest_url};
 use crate::json::{as_array, as_object, integer_field, text_field};
-use crate::transport::UreqTransport;
+use crate::transport::shared_transport;
 
 /// The page a publish call created or updated.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,8 +43,8 @@ pub struct PageDraft<'a> {
     pub content: &'a str,
     /// The page status to write.
     pub status: &'a str,
-    /// The parent page id; 0 for a top-level page.
-    pub parent: i64,
+    /// The parent page id; `None` for a top-level page.
+    pub parent: Option<i64>,
     /// The page id to update; `None` creates a page.
     pub page_id: Option<i64>,
 }
@@ -52,7 +52,8 @@ pub struct PageDraft<'a> {
 impl<'a> PageDraft<'a> {
     /// Return a draft that creates a new top-level page.
     ///
-    /// `parent` is 0 and `page_id` is `None`, so a publish creates the page.
+    /// `parent` is `None` and `page_id` is `None`, so a publish creates the
+    /// page.
     #[must_use]
     pub fn new(title: &'a str, slug: &'a str, content: &'a str, status: &'a str) -> Self {
         Self {
@@ -60,7 +61,7 @@ impl<'a> PageDraft<'a> {
             slug,
             content,
             status,
-            parent: 0,
+            parent: None,
             page_id: None,
         }
     }
@@ -82,7 +83,7 @@ pub fn find_page_by_slug(
     auth: &BasicAuth,
     slug: &str,
 ) -> Result<Option<i64>, WordPressError> {
-    find_page_by_slug_with(&UreqTransport::new(), base_url, auth, slug)
+    find_page_by_slug_with(shared_transport(), base_url, auth, slug)
 }
 
 /// Create the page when `draft.page_id` is `None`, otherwise update it.
@@ -103,7 +104,7 @@ pub fn publish_page(
     auth: &BasicAuth,
     draft: &PageDraft<'_>,
 ) -> Result<PublishedPage, WordPressError> {
-    publish_page_with(&UreqTransport::new(), base_url, auth, draft)
+    publish_page_with(shared_transport(), base_url, auth, draft)
 }
 
 /// Return the id of the first page at `slug`, or `None` when the site lists none.
@@ -166,7 +167,7 @@ pub(crate) fn publish_page_with(
         "title": draft.title,
         "slug": draft.slug,
         "status": draft.status,
-        "parent": draft.parent,
+        "parent": draft.parent.unwrap_or(0),
         "content": draft.content,
     });
     let payload = serde_json::to_vec(&body).map_err(|error| {
