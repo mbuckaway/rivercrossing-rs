@@ -84,30 +84,44 @@ fn test_discover_parses_namespaces_and_application_password_support() {
 }
 
 #[test]
-fn test_discover_given_missing_or_mixed_namespaces() {
+fn test_discover_given_missing_namespaces_returns_no_namespaces() {
     // Arrange
-    let absent = MockTransport::answering(200, r#"{"name": "Race results"}"#);
-    let empty = MockTransport::answering(200, r#"{"namespaces": []}"#);
-    let mixed = MockTransport::answering(200, r#"{"namespaces": [1, "wp/v2", true]}"#);
+    let transport = MockTransport::answering(200, r#"{"name": "Race results"}"#);
 
     // Act
-    let results = [
-        discover_with(&absent, BASE, &auth()),
-        discover_with(&empty, BASE, &auth()),
-        discover_with(&mixed, BASE, &auth()),
-    ];
+    let result = discover_with(&transport, BASE, &auth());
+
+    // Assert
+    assert_eq!(result, Ok(empty_site()));
+}
+
+#[test]
+fn test_discover_given_an_empty_namespace_list_returns_no_namespaces() {
+    // Arrange
+    let transport = MockTransport::answering(200, r#"{"namespaces": []}"#);
+
+    // Act
+    let result = discover_with(&transport, BASE, &auth());
+
+    // Assert
+    assert_eq!(result, Ok(empty_site()));
+}
+
+#[test]
+fn test_discover_given_a_mixed_namespace_list_keeps_only_strings() {
+    // Arrange
+    let transport = MockTransport::answering(200, r#"{"namespaces": [1, "wp/v2", true]}"#);
+
+    // Act
+    let result = discover_with(&transport, BASE, &auth());
 
     // Assert
     assert_eq!(
-        results,
-        [
-            Ok(empty_site()),
-            Ok(empty_site()),
-            Ok(SiteInfo {
-                namespaces: vec!["wp/v2".to_owned()],
-                application_passwords: false,
-            }),
-        ]
+        result,
+        Ok(SiteInfo {
+            namespaces: vec!["wp/v2".to_owned()],
+            application_passwords: false,
+        })
     );
 }
 

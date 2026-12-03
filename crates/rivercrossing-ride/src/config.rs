@@ -16,6 +16,8 @@ use time::{Date, OffsetDateTime};
 use crate::clock::Timestamp;
 use crate::error::RideError;
 
+/// The smallest deck count that the setup dialog accepts (spec §4).
+const MIN_DECK_COUNT: i32 = 1;
 /// The smallest team size that the setup dialog accepts (R-12).
 const MIN_TEAM_SIZE: i32 = 2;
 /// The largest team size that the setup dialog accepts (R-12).
@@ -299,7 +301,7 @@ impl RideConfig {
             params.max_team_size,
             MIN_TEAM_SIZE..=MAX_TEAM_SIZE,
         )?;
-        let deck_count = minimum_count("deck_count", params.deck_count, 1)?;
+        let deck_count = minimum_count("deck_count", params.deck_count, MIN_DECK_COUNT)?;
         let jokers_per_deck = bounded_count(
             "jokers_per_deck",
             params.jokers_per_deck,
@@ -308,11 +310,12 @@ impl RideConfig {
         let jokers_mode = parse_jokers_mode(&params.jokers_mode)?;
         let planned_duration_s = positive_count("planned_duration_s", params.planned_duration_s)?;
         let min_lap_s = positive_count("min_lap_s", params.min_lap_s)?;
+        let lap_km = finite_value("lap_km", params.lap_km)?;
         Ok(Self {
             name: params.name,
             event_date: params.event_date,
             venue: params.venue,
-            lap_km: params.lap_km,
+            lap_km,
             organizer: params.organizer,
             scorer: params.scorer,
             planned_start: params.planned_start,
@@ -335,7 +338,7 @@ impl RideConfig {
 /// Return why *config* fails the minimum ride-setup rule.
 ///
 /// The rule checks that `name`, `venue`, `organizer` and `scorer` each hold
-/// text after a trim, and that `lap_km` is positive. The function does not
+/// text after a trim, that `lap_km` is finite, and that it is positive. The function does not
 /// re-check `planned_duration_s` or `min_lap_s`, because [`RideConfig::new`]
 /// already enforces their positivity.
 #[must_use]
@@ -353,7 +356,9 @@ pub fn setup_minimum_violations(config: &RideConfig) -> Vec<String> {
     if config.scorer.trim().is_empty() {
         violations.push("scorer is required".to_owned());
     }
-    if config.lap_km <= 0.0 {
+    if !config.lap_km.is_finite() {
+        violations.push("lap length must be finite".to_owned());
+    } else if config.lap_km <= 0.0 {
         violations.push("lap length must be positive".to_owned());
     }
     violations
@@ -403,6 +408,14 @@ fn positive_count(field: &str, value: i32) -> Result<u32, RideError> {
         )));
     }
     Ok(value.unsigned_abs())
+}
+
+/// Check a real value for finiteness and return it.
+fn finite_value(field: &str, value: f64) -> Result<f64, RideError> {
+    if !value.is_finite() {
+        return Err(config_error(format!("{field} must be finite, got {value}")));
+    }
+    Ok(value)
 }
 
 /// Read a stored jokers-mode spelling.

@@ -26,8 +26,6 @@ craft = { git = "https://github.com/storytold/craft-libs", rev = "243d68e12d05e8
 eframe = { version = "0.37", default-features = false }
 # Offscreen snapshot renderer for the UI harness (dev-only; patched to the storytold fork below).
 egui_kittest = { version = "0.37", default-features = false }
-# CLI + MCP (EPIC-13): the shared MCP server machinery (JSON-RPC 2.0 over stdio), craft-libs rev.
-craft-mcp-server = { git = "https://github.com/storytold/craft-libs", rev = "243d68e12d05e89122db6d154924bf1992e10d38", version = "=0.1.0" }
 
 # Domain-crate and test dependencies.
 serde = { version = "1", features = ["derive"] }
@@ -69,6 +67,7 @@ craft-pdf = { git = "https://github.com/storytold/craft-libs", rev = "243d68e12d
 # `// SPDX-License-Identifier: GPL-3.0-only`
 
 [workspace.lints.rust]
+unstable_features = "forbid"
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
 unreachable_pub = "warn"
@@ -102,13 +101,17 @@ debug = false
 opt-level = 1
 debug = "line-tables-only"
 
-# Release installers ship stripped binaries (EPIC-13).
+# Release installers ship stripped, fully optimised binaries (EPIC-13). Thin LTO and one
+# codegen unit trade build time for runtime speed. Overflow checks stay on because
+# `rivercrossing-csvio` parses file-supplied lengths. Unwinding stays on because the
+# publish and simulation workers recover from a panic in `ui/app.rs`.
 [profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
+overflow-checks = true
 strip = true
-
-# Workspace deps whose crates land in later EPICs (craft-mcp-server: EPIC-13).
-[workspace.metadata.cargo-machete]
-ignored = ["craft-mcp-server"]
 
 # storytold's egui/winit forks. `[patch.crates-io]` does not propagate from
 # craft-libs to consumers, so this workspace must repeat it. The set matches

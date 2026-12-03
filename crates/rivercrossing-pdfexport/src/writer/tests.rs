@@ -75,7 +75,7 @@ fn report_page() -> Page {
     }
 }
 
-fn image_op(w: f32, h: f32) -> Op {
+fn image_op(w: f32, h: Option<f32>) -> Op {
     Op::Image {
         x: 40.0,
         y: 40.0,
@@ -89,7 +89,7 @@ fn poster_page() -> Page {
     Page {
         width_pt: A4.width_pt,
         height_pt: A4.height_pt,
-        ops: vec![image_op(57.6, 0.0)],
+        ops: vec![image_op(57.6, None)],
     }
 }
 
@@ -222,7 +222,7 @@ fn test_write_invalid_png_returns_logo_error() {
             x: 40.0,
             y: 40.0,
             w: 57.6,
-            h: 0.0,
+            h: None,
             png: b"not a png".to_vec(),
         }],
     };
@@ -240,7 +240,7 @@ fn test_write_image_with_zero_width_returns_layout_error() {
     let page = Page {
         width_pt: LETTER.width_pt,
         height_pt: LETTER.height_pt,
-        ops: vec![image_op(0.0, 10.0)],
+        ops: vec![image_op(0.0, Some(10.0))],
     };
 
     // Act
@@ -253,7 +253,7 @@ fn test_write_image_with_zero_width_returns_layout_error() {
 // --------------------------------------------------------------------- images
 
 #[test]
-fn test_write_image_with_zero_height_keeps_png_aspect() -> Result<(), Box<dyn std::error::Error>> {
+fn test_write_image_without_height_keeps_png_aspect() -> Result<(), Box<dyn std::error::Error>> {
     // Arrange
     let pages = [poster_page()];
 
@@ -272,7 +272,7 @@ fn test_write_image_with_explicit_height_returns_one_page_pdf()
     let page = Page {
         width_pt: LETTER.width_pt,
         height_pt: LETTER.height_pt,
-        ops: vec![image_op(40.0, 20.0)],
+        ops: vec![image_op(40.0, Some(20.0))],
     };
 
     // Act
@@ -349,7 +349,7 @@ fn test_write_sets_the_document_title() -> Result<(), Box<dyn std::error::Error>
 }
 
 #[test]
-fn test_write_creation_date_before_year_one_writes_year_zero()
+fn test_write_creation_date_before_year_one_returns_metadata_error()
 -> Result<(), Box<dyn std::error::Error>> {
     // Arrange
     let date = Date::from_calendar_date(-1, Month::January, 1)?;
@@ -358,9 +358,9 @@ fn test_write_creation_date_before_year_one_writes_year_zero()
     let pages = [report_page()];
 
     // Act
-    let bytes = write(&pages, TITLE, stamp)?;
+    let result = write(&pages, TITLE, stamp);
 
     // Assert
-    assert!(contains(&bytes, b"(D:00000101000000Z)"));
+    assert!(matches!(result, Err(PdfError::Metadata(_))));
     Ok(())
 }

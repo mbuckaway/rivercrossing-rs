@@ -210,6 +210,16 @@ fn test_available_cards_drops_the_excluded_code() {
 }
 
 #[test]
+fn test_available_cards_given_an_exclude_outside_the_deck_removes_nothing() {
+    let codes = deck(&["AS", "KH", "QD"]);
+
+    assert_eq!(
+        available_cards(&codes, &claimed_cards(&[]), Some("ZZ")),
+        ["AS", "KH", "QD"]
+    );
+}
+
+#[test]
 fn test_available_cards_given_every_code_claimed_returns_none_free() {
     let codes = deck(&["AS", "KH"]);
     let entries = vec![team("1", Some("AS")), team("2", Some("KH"))];

@@ -8,6 +8,7 @@ use craft::ui::contract::{Props as _, Show as _};
 use craft::ui::display::{Progress, Text};
 
 use super::dialogs::{notice, pair, select_owned, stack_whole_field};
+use crate::ui::presenters::simulator::{INTERVAL_MAX_MINUTES, INTERVAL_MIN_MINUTES};
 use crate::ui::state::AppState;
 use crate::ui::state::exports::count_value;
 
@@ -43,13 +44,14 @@ pub(crate) fn form_body(ui: &mut Ui, state: &mut AppState) {
         stack_whole_field(right, state, "laps_spin", "Laps", 1.0, 1.0..=20.0);
     });
     pair(ui, |left, right| {
+        let interval = interval_range();
         stack_whole_field(
             left,
             state,
             "interval_spin",
             "Interval (minutes)",
-            1.0,
-            1.0..=240.0,
+            *interval.start(),
+            interval,
         );
         choices(right, state, "short_lap_choice", "Short-lap riders");
     });
@@ -60,6 +62,16 @@ pub(crate) fn form_body(ui: &mut Ui, state: &mut AppState) {
     if let Some(message) = state.sim_message.clone() {
         notice(ui, "sim_infobar", Tone::Bad, message);
     }
+}
+
+/// Return the interval spinner's bounds: the simulator's own accepted window.
+fn interval_range() -> std::ops::RangeInclusive<f64> {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "the simulator's interval bounds are whole minutes far below 2^53"
+    )]
+    let (low, high) = (INTERVAL_MIN_MINUTES as f64, INTERVAL_MAX_MINUTES as f64);
+    low..=high
 }
 
 /// Show one count choice bound to a dialog field.

@@ -97,7 +97,7 @@ fn test_rider_default_sets_sort_order_to_zero() {
 
 #[test]
 fn test_entry_new_mints_a_thirty_two_character_lowercase_hex_key() {
-    let key = fixture_entry().key;
+    let key = fixture_entry().key.0;
 
     assert_eq!(key.len(), 32);
     assert!(
@@ -118,7 +118,7 @@ fn test_entry_new_mints_a_distinct_key_for_each_entry() {
 fn test_entry_restored_keeps_the_supplied_key() {
     let entry = Entry::restored("a1b2c3", "77A", "Sam Ellis", EntryType::Solo, Vec::new());
 
-    assert_eq!(entry.key, "a1b2c3");
+    assert_eq!(entry.key.0, "a1b2c3");
 }
 
 #[test]

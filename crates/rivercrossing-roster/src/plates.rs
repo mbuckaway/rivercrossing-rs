@@ -123,16 +123,6 @@ pub(crate) fn plates_in_use(entries: &[Entry]) -> BTreeSet<&str> {
     in_use
 }
 
-/// Return every plate that the live entries claim, as owned strings.
-///
-/// A mutator takes this snapshot before it borrows an entry mutably.
-pub(crate) fn plates_in_use_owned(entries: &[Entry]) -> BTreeSet<String> {
-    plates_in_use(entries)
-        .into_iter()
-        .map(str::to_owned)
-        .collect()
-}
-
 /// Return one past the highest numeric plate in use.
 ///
 /// A non-numeric plate is ignored; a roster with no numeric plate returns
@@ -173,10 +163,7 @@ pub(crate) fn require_plates_free(entries: &[Entry], plates: &[&str]) -> Result<
 }
 
 /// Return an error when *plate* is already claimed.
-pub(crate) fn require_plate_free(
-    in_use: &BTreeSet<String>,
-    plate: &str,
-) -> Result<(), RosterError> {
+pub(crate) fn require_plate_free(in_use: &BTreeSet<&str>, plate: &str) -> Result<(), RosterError> {
     if in_use.contains(plate) {
         return Err(RosterError::DuplicatePlate {
             plate: plate.to_owned(),
@@ -190,7 +177,7 @@ pub(crate) fn require_plate_free(
 /// Setting a plate back to itself is a harmless no-op, not a collision with the
 /// plate's own prior claim.
 pub(crate) fn require_plate_change_free(
-    in_use: &BTreeSet<String>,
+    in_use: &BTreeSet<&str>,
     plate: &str,
     current: &str,
 ) -> Result<(), RosterError> {
@@ -328,17 +315,15 @@ fn holds_rider_plate(entry: &Entry, plate: &str) -> bool {
 ///
 /// An entry with no plate-bearing rider keeps the plate it carries.
 pub(crate) fn recompute_pooled_plate(entry: &mut Entry) {
-    let rider_plates: Vec<&str> = entry
+    let lowest = entry
         .riders
         .iter()
         .filter_map(|rider| rider.plate.as_deref())
-        .collect();
-    let lowest = rider_plates
-        .iter()
-        .copied()
         .min_by(|left, right| compare_numeric(left, right))
-        .map_or_else(|| entry.plate.clone(), str::to_owned);
-    entry.plate = lowest;
+        .map(str::to_owned);
+    if let Some(lowest) = lowest {
+        entry.plate = lowest;
+    }
 }
 
 #[cfg(test)]

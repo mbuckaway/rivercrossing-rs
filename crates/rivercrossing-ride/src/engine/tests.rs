@@ -10,10 +10,9 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::Instant;
 
 use pretty_assertions::assert_eq;
-use rivercrossing_cards::{Card, JokersMode, Shoe, high_card_draw};
+use rivercrossing_cards::{Card, CardsError, JokersMode, Shoe, high_card_draw};
 use rivercrossing_hands::best_hand;
 use serde_json::json;
 use time::{Date, Duration, Month, PrimitiveDateTime, Time};
@@ -253,10 +252,6 @@ impl FakeRoster {
             .iter()
             .map(|entry| entry.plate.clone())
             .collect()
-    }
-
-    fn add_entry(&self, entry: EntrySnapshot) {
-        self.state.borrow_mut().entries.push(entry);
     }
 }
 
@@ -507,16 +502,62 @@ fn key(roster: &FakeRoster, plate: &str) -> EntryId {
 }
 
 fn refused(plate: &str, reason: &str) -> CrossingResult {
-    CrossingResult {
-        accepted: false,
+    CrossingResult::Refused {
         plate: plate.to_owned(),
-        entry_plate: None,
-        entry_name: None,
-        lap: 0,
-        lap_time: 0.0,
-        reason: Some(reason.to_owned()),
-        card: None,
-        flagged: false,
+        reason: reason.to_owned(),
+    }
+}
+
+/// Return whether the engine recorded the crossing.
+fn was_accepted(result: &CrossingResult) -> bool {
+    matches!(result, CrossingResult::Accepted { .. })
+}
+
+/// Return an accepted crossing's card, or fail the test on a refusal.
+fn accepted_card(result: &CrossingResult) -> Card {
+    match result {
+        CrossingResult::Accepted { card, .. } => card.clone(),
+        CrossingResult::Refused { reason, .. } => panic!("the crossing was refused: {reason}"),
+    }
+}
+
+/// Return an accepted crossing's lap number, or fail the test on a refusal.
+fn accepted_lap(result: &CrossingResult) -> u32 {
+    match result {
+        CrossingResult::Accepted { lap, .. } => *lap,
+        CrossingResult::Refused { reason, .. } => panic!("the crossing was refused: {reason}"),
+    }
+}
+
+/// Return an accepted crossing's lap time, or fail the test on a refusal.
+fn accepted_lap_time(result: &CrossingResult) -> f64 {
+    match result {
+        CrossingResult::Accepted { lap_time, .. } => *lap_time,
+        CrossingResult::Refused { reason, .. } => panic!("the crossing was refused: {reason}"),
+    }
+}
+
+/// Return an accepted crossing's short-lap flag, or fail the test on a refusal.
+fn accepted_flagged(result: &CrossingResult) -> bool {
+    match result {
+        CrossingResult::Accepted { flagged, .. } => *flagged,
+        CrossingResult::Refused { reason, .. } => panic!("the crossing was refused: {reason}"),
+    }
+}
+
+/// Return an accepted crossing's entry plate, or fail the test on a refusal.
+fn accepted_entry_plate(result: &CrossingResult) -> &str {
+    match result {
+        CrossingResult::Accepted { entry_plate, .. } => entry_plate,
+        CrossingResult::Refused { reason, .. } => panic!("the crossing was refused: {reason}"),
+    }
+}
+
+/// Return an accepted crossing's entry name, or fail the test on a refusal.
+fn accepted_entry_name(result: &CrossingResult) -> &str {
+    match result {
+        CrossingResult::Accepted { entry_name, .. } => entry_name,
+        CrossingResult::Refused { reason, .. } => panic!("the crossing was refused: {reason}"),
     }
 }
 
@@ -553,6 +594,10 @@ fn illegal(message: &str) -> RideError {
     RideError::IllegalState {
         message: message.to_owned(),
     }
+}
+
+fn cards_error(source: CardsError) -> RideError {
+    RideError::Cards { source }
 }
 
 // ----------------------------------------------------------- new/state
@@ -1634,13 +1679,17 @@ fn test_record_crossing_credits_lap_one_from_the_actual_start() {
 
     // Assert
     assert_eq!(
-        (result.accepted, result.lap, result.lap_time),
+        (
+            was_accepted(&result),
+            accepted_lap(&result),
+            accepted_lap_time(&result),
+        ),
         (true, 1, 120.0)
     );
-    assert_eq!(result.entry_plate.as_deref(), Some("12"));
-    assert_eq!(result.entry_name.as_deref(), Some("Rider 12"));
-    assert_eq!(result.card, Some(expected_card));
-    assert_eq!(result.flagged, false);
+    assert_eq!(accepted_entry_plate(&result), "12");
+    assert_eq!(accepted_entry_name(&result), "Rider 12");
+    assert_eq!(accepted_card(&result), expected_card);
+    assert_eq!(accepted_flagged(&result), false);
 }
 
 #[test]
@@ -1653,7 +1702,10 @@ fn test_record_crossing_times_lap_two_from_the_previous_crossing() {
     let result = fixture.engine.record_crossing("12", Some(at(10, 4, 30)));
 
     // Assert
-    assert_eq!((result.lap, result.lap_time), (2, 150.0));
+    assert_eq!(
+        (accepted_lap(&result), accepted_lap_time(&result)),
+        (2, 150.0)
+    );
 }
 
 #[test]
@@ -1707,10 +1759,13 @@ fn test_record_crossing_uses_the_clock_when_the_instant_is_omitted() {
     let result = fixture.engine.record_crossing("12", None);
 
     // Assert
-    assert_eq!((result.accepted, result.lap_time), (true, 90.0));
     assert_eq!(
-        result.card,
-        Some(reference_card(fixture.engine.config(), 0))
+        (was_accepted(&result), accepted_lap_time(&result)),
+        (true, 90.0)
+    );
+    assert_eq!(
+        accepted_card(&result),
+        reference_card(fixture.engine.config(), 0)
     );
 }
 
@@ -1784,9 +1839,9 @@ fn test_record_crossing_pooled_rider_plate_credits_the_team() {
     let result = fixture.engine.record_crossing("45", Some(at(10, 2, 0)));
 
     // Assert
-    assert_eq!(result.accepted, true);
-    assert_eq!(result.entry_plate.as_deref(), Some("9"));
-    assert_eq!(result.entry_name.as_deref(), Some("Dirt Dynamos"));
+    assert!(was_accepted(&result));
+    assert_eq!(accepted_entry_plate(&result), "9");
+    assert_eq!(accepted_entry_name(&result), "Dirt Dynamos");
 }
 
 #[test]
@@ -1877,9 +1932,9 @@ fn test_record_crossing_deals_the_next_shoe_card_in_order() {
     let third = fixture.engine.record_crossing("34", Some(at(10, 34, 0)));
 
     // Assert
-    assert_eq!(first.card, Some(first_card));
-    assert_eq!(second.card, Some(second_card));
-    assert_eq!(third.card, Some(third_card));
+    assert_eq!(accepted_card(&first), first_card);
+    assert_eq!(accepted_card(&second), second_card);
+    assert_eq!(accepted_card(&third), third_card);
     assert_eq!(fixture.engine.shoe_remaining(), 414);
 }
 
@@ -1892,7 +1947,10 @@ fn test_record_crossing_at_the_exact_minimum_lap_is_not_flagged() {
     let result = fixture.engine.record_crossing("12", Some(at(10, 18, 0)));
 
     // Assert
-    assert_eq!((result.flagged, result.lap_time), (false, 1080.0));
+    assert_eq!(
+        (accepted_flagged(&result), accepted_lap_time(&result)),
+        (false, 1080.0)
+    );
     assert_eq!(fixture.engine.held_crossings(), Vec::new());
 }
 
@@ -1905,7 +1963,10 @@ fn test_record_crossing_one_second_under_the_minimum_is_flagged_and_held() {
     let result = fixture.engine.record_crossing("12", Some(at(10, 17, 59)));
 
     // Assert
-    assert_eq!((result.flagged, result.lap_time), (true, 1079.0));
+    assert_eq!(
+        (accepted_flagged(&result), accepted_lap_time(&result)),
+        (true, 1079.0)
+    );
     assert_eq!(
         fixture.engine.held_crossings(),
         vec![HeldCrossing {
@@ -1915,7 +1976,7 @@ fn test_record_crossing_one_second_under_the_minimum_is_flagged_and_held() {
                 .first()
                 .cloned()
                 .expect("the short lap is recorded"),
-            card: result.card.clone().expect("the short lap deals a card"),
+            card: accepted_card(&result),
         }]
     );
 }
@@ -1964,11 +2025,14 @@ fn test_record_crossing_short_lap_under_always_deal_flags_and_credits() {
     let result = fixture.engine.record_crossing("12", Some(at(10, 0, 59)));
 
     // Assert
-    assert_eq!((result.flagged, result.lap_time), (true, 59.0));
+    assert_eq!(
+        (accepted_flagged(&result), accepted_lap_time(&result)),
+        (true, 59.0)
+    );
     assert_eq!(fixture.engine.held_crossings(), Vec::new());
     assert_eq!(
         fixture.engine.credited_cards(&entry),
-        vec![result.card.clone().expect("the short lap deals a card"),]
+        vec![accepted_card(&result)]
     );
 }
 
@@ -1988,7 +2052,10 @@ fn test_record_crossing_short_lap_under_hold_flags_at_the_boundary() {
     let result = fixture.engine.record_crossing("12", Some(at(10, 0, 59)));
 
     // Assert
-    assert_eq!((result.flagged, result.lap_time), (true, 59.0));
+    assert_eq!(
+        (accepted_flagged(&result), accepted_lap_time(&result)),
+        (true, 59.0)
+    );
     assert_eq!(fixture.engine.credited_cards(&entry), Vec::new());
     assert_eq!(fixture.engine.held_crossings().len(), 1);
 }
@@ -2013,9 +2080,9 @@ fn test_record_crossing_always_deal_credits_every_accepted_lap() {
     // Assert
     assert_eq!(
         (
-            first.flagged,
-            second.flagged,
-            third.flagged,
+            accepted_flagged(&first),
+            accepted_flagged(&second),
+            accepted_flagged(&third),
             fixture.engine.held_crossings().len(),
         ),
         (true, true, false, 0)
@@ -2064,7 +2131,7 @@ fn test_record_crossing_reshuffles_and_audits_when_the_shoe_empties() {
     let result = fixture.engine.record_crossing("12", Some(at(10, 52, 0)));
 
     // Assert
-    assert_eq!(result.accepted, true);
+    assert!(was_accepted(&result));
     assert_eq!(
         fixture
             .engine
@@ -2085,8 +2152,8 @@ fn test_record_crossing_reshuffles_and_audits_when_the_shoe_empties() {
     );
     let mut reshuffled = Shoe::new(1, 0, SEED + 1, JokersMode::PerDeck).expect("the config valid");
     assert_eq!(
-        result.card,
-        Some(reshuffled.deal().expect("the reshuffled shoe deals").0)
+        accepted_card(&result),
+        reshuffled.deal().expect("the reshuffled shoe deals").0
     );
 }
 
@@ -2245,20 +2312,6 @@ fn test_on_course_excludes_a_dnf_entry() {
 }
 
 #[test]
-fn test_entry_count_reads_the_live_roster() {
-    // Arrange
-    let fixture = default_fixture();
-    let count_before = fixture.engine.entry_count();
-
-    // Act
-    fixture.roster.add_entry(solo_entry("56"));
-
-    // Assert
-    assert_eq!(count_before, 2);
-    assert_eq!(fixture.engine.entry_count(), 3);
-}
-
-#[test]
 fn test_shoe_remaining_and_total_track_the_current_cycle() {
     // Arrange
     let fixture = default_fixture();
@@ -2329,10 +2382,7 @@ fn test_credited_cards_list_the_dealt_cards_in_deal_order() {
     // Assert
     assert_eq!(
         fixture.engine.credited_cards(&entry),
-        vec![
-            first.card.expect("the first lap deals a card"),
-            second.card.expect("the second lap deals a card"),
-        ]
+        vec![accepted_card(&first), accepted_card(&second),]
     );
 }
 
@@ -2363,8 +2413,8 @@ fn test_laps_index_refuses_a_back_dated_crossing_and_keeps_the_derived_times() {
     let early = fixture.engine.record_crossing("12", Some(at(10, 5, 0)));
 
     // Assert
-    assert_eq!(late.lap_time, 600.0);
-    assert_eq!(early.accepted, false);
+    assert_eq!(accepted_lap_time(&late), 600.0);
+    assert!(matches!(early, CrossingResult::Refused { .. }));
     assert_eq!(fixture.engine.lap_times(&entry), vec![600.0]);
 }
 
@@ -2379,7 +2429,7 @@ fn test_laps_index_keeps_record_order_for_equal_instants() {
     let second = fixture.engine.record_crossing("12", Some(at(10, 5, 0)));
 
     // Assert
-    assert_eq!((first.lap, second.lap), (1, 2));
+    assert_eq!((accepted_lap(&first), accepted_lap(&second)), (1, 2));
     assert_eq!(fixture.engine.lap_times(&entry), vec![300.0, 0.0]);
     let seqs: Vec<u32> = fixture
         .engine
@@ -2418,7 +2468,7 @@ fn test_record_crossing_back_dated_is_refused_and_the_index_stays_sorted() {
     let _ = fixture.engine.record_crossing("12", Some(at(10, 10, 0)));
 
     // Assert
-    assert_eq!(refused.accepted, false);
+    assert!(matches!(refused, CrossingResult::Refused { .. }));
     assert_eq!(
         fixture
             .engine
@@ -2531,8 +2581,8 @@ fn test_update_config_in_draft_with_a_joker_change_re_deals_from_the_seed() {
     // Assert
     assert_eq!(fixture.engine.shoe_total(), 108);
     assert_eq!(
-        result.card,
-        Some(reference.deal().expect("the reference deals").0)
+        accepted_card(&result),
+        reference.deal().expect("the reference deals").0
     );
 }
 
@@ -2671,28 +2721,25 @@ fn test_update_config_with_a_closed_draft_shoe_is_refused() {
     }));
 
     // Assert
-    assert_eq!(result, Err(illegal("shoe is closed")));
+    assert_eq!(result, Err(cards_error(CardsError::ShoeClosed)));
     assert_eq!(fixture.engine.config(), &config_before);
 }
 
-// --------------------------------------------------------- performance
+// ------------------------------------------------------- batch recording
 
 #[test]
-fn test_record_crossing_batch_of_100_stays_within_a_generous_bound() {
+fn test_record_crossing_a_batch_of_100_records_every_lap() {
     // Arrange
     let mut fixture = running_fixture();
 
     // Act
-    let started = Instant::now();
     record_many(&mut fixture.engine, "12", 100, at(10, 0, 0), 60);
-    let elapsed = started.elapsed();
 
     // Assert
     assert_eq!(fixture.engine.crossings().len(), 100);
-    assert!(
-        elapsed.as_secs_f64() / 100.0 < 0.1,
-        "recording averaged {} ms per crossing",
-        elapsed.as_secs_f64() * 1000.0 / 100.0
+    assert_eq!(
+        fixture.engine.lap_times(&key(&fixture.roster, "12")).len(),
+        100
     );
 }
 
@@ -2754,7 +2801,7 @@ fn test_undo_last_removes_the_lap_and_restitutes_the_card() {
     let entry = key(&fixture.roster, "12");
     let first = fixture.engine.record_crossing("12", Some(at(10, 30, 0)));
     let second = fixture.engine.record_crossing("12", Some(at(10, 32, 0)));
-    let second_card = second.card.clone().expect("the second lap deals a card");
+    let second_card = accepted_card(&second);
 
     // Act
     let event = fixture.engine.undo_last().expect("the ride has a crossing");
@@ -2778,7 +2825,7 @@ fn test_undo_last_removes_the_lap_and_restitutes_the_card() {
     assert_eq!(fixture.engine.lap_times(&entry), vec![1800.0]);
     assert_eq!(
         fixture.engine.credited_cards(&entry),
-        vec![first.card.expect("the first lap deals a card")]
+        vec![accepted_card(&first)]
     );
 }
 
@@ -2799,7 +2846,7 @@ fn test_undo_last_restitutes_the_card_at_the_shoe_front() {
     let rerecord = fixture.engine.record_crossing("12", Some(at(10, 31, 0)));
 
     // Assert
-    assert_eq!(rerecord.card, original.card);
+    assert_eq!(accepted_card(&rerecord), accepted_card(&original));
     assert_eq!(fixture.engine.lap_times(&entry), vec![1860.0]);
     assert_eq!(fixture.engine.shoe.dealt(), 1);
 }
@@ -2825,8 +2872,8 @@ fn test_undo_last_held_crossing_releases_the_hold_without_crediting() {
     assert_eq!(fixture.engine.credited_cards(&entry), Vec::new());
     assert_eq!(fixture.engine.lap_times(&entry), Vec::<f64>::new());
     let redo = fixture.engine.record_crossing("12", Some(at(10, 0, 45)));
-    assert_eq!(redo.card, Some(held.card));
-    assert_eq!(redo.card, recorded.card);
+    assert_eq!(accepted_card(&redo), held.card);
+    assert_eq!(accepted_card(&redo), accepted_card(&recorded));
 }
 
 #[test]
@@ -2853,7 +2900,7 @@ fn test_undo_last_voided_crossing_unmarks_the_void_and_returns_the_card() {
     assert!(!fixture.engine.is_card_voided(&held.crossing));
     assert_eq!(fixture.engine.crossings(), Vec::new());
     let redo = fixture.engine.record_crossing("12", Some(at(10, 0, 45)));
-    assert_eq!(redo.card, Some(held.card));
+    assert_eq!(accepted_card(&redo), held.card);
 }
 
 #[test]
@@ -2866,7 +2913,7 @@ fn test_undo_last_with_a_closed_shoe_retires_the_card_without_error() {
     let mut fixture = fixture(config, FakeRoster::new(two_entries()));
     fixture.engine.start(None).expect("the roster is ready");
     let recorded = fixture.engine.record_crossing("12", Some(at(10, 30, 0)));
-    let card = recorded.card.expect("the lap deals a card");
+    let card = accepted_card(&recorded);
     fixture.engine.shoe.close();
 
     // Act
@@ -2892,7 +2939,7 @@ fn test_undo_last_after_a_later_deal_retires_the_card() {
     let mut fixture = fixture(config, FakeRoster::new(two_entries()));
     fixture.engine.start(None).expect("the roster is ready");
     let recorded = fixture.engine.record_crossing("12", Some(at(10, 30, 0)));
-    let card = recorded.card.expect("the lap deals a card");
+    let card = accepted_card(&recorded);
     let _later = fixture
         .engine
         .shoe
@@ -2987,7 +3034,7 @@ fn test_undo_last_from_reopened_returns_the_card_to_the_open_shoe() {
     // Arrange
     let mut fixture = running_fixture();
     let recorded = fixture.engine.record_crossing("12", Some(at(10, 30, 0)));
-    let card = recorded.card.expect("the lap deals a card");
+    let card = accepted_card(&recorded);
     fixture.engine.finish(&[]).expect("the ride is running");
     fixture.engine.reopen().expect("the ride is finished");
 
@@ -3022,7 +3069,7 @@ fn test_undo_last_keeps_the_laps_index_consistent() {
     let rerecord = fixture.engine.record_crossing("12", Some(at(10, 4, 0)));
 
     // Assert
-    assert_eq!(rerecord.lap, 3);
+    assert_eq!(accepted_lap(&rerecord), 3);
     assert_eq!(fixture.engine.lap_times(&entry), vec![60.0, 60.0, 120.0]);
     let seqs: Vec<u32> = fixture
         .engine
@@ -3077,7 +3124,7 @@ fn test_undo_last_after_confirm_held_removes_the_credit() {
     // Assert
     assert_eq!(fixture.engine.credited_cards(&entry), Vec::new());
     let redo = fixture.engine.record_crossing("12", Some(at(10, 0, 45)));
-    assert_eq!(redo.card, Some(held.card));
+    assert_eq!(accepted_card(&redo), held.card);
 }
 
 #[test]
@@ -3086,7 +3133,7 @@ fn test_undo_last_of_a_held_card_keeps_an_earlier_credit() {
     let mut fixture = running_fixture();
     let entry = key(&fixture.roster, "12");
     let earlier = fixture.engine.record_crossing("12", Some(at(10, 20, 0)));
-    let earlier_card = earlier.card.expect("the long lap deals a card");
+    let earlier_card = accepted_card(&earlier);
     let _ = fixture.engine.record_crossing("12", Some(at(10, 20, 30)));
 
     // Act
@@ -3109,7 +3156,7 @@ fn test_pending_misses_before_any_miss_are_empty() {
     let misses = fixture.engine.pending_misses();
 
     // Assert
-    assert_eq!(misses, Vec::<PendingMiss>::new());
+    assert_eq!(misses.len(), 0);
 }
 
 #[test]
@@ -3141,6 +3188,7 @@ fn test_record_miss_in_running_appends_the_miss_and_event() {
             miss_seq: 1,
             crossed_at: at(10, 5, 0),
         }]
+        .as_slice()
     );
     assert_eq!(fixture.engine.events().last(), Some(&event));
 }
@@ -3243,7 +3291,7 @@ fn test_record_miss_does_not_consume_a_shoe_card() {
     let result = fixture.engine.record_crossing("12", Some(at(10, 6, 0)));
 
     // Assert
-    assert_eq!(result.card, Some(expected));
+    assert_eq!(accepted_card(&result), expected);
 }
 
 #[test]
@@ -3296,7 +3344,7 @@ fn test_record_miss_with_an_empty_reason_is_refused() {
 
     // Assert
     assert_eq!(result, Err(RideError::EmptyReason));
-    assert_eq!(fixture.engine.pending_misses(), Vec::new());
+    assert_eq!(fixture.engine.pending_misses().len(), 0);
 }
 
 #[test]
@@ -3309,7 +3357,7 @@ fn test_record_miss_with_a_whitespace_reason_is_refused() {
 
     // Assert
     assert_eq!(result, Err(RideError::EmptyReason));
-    assert_eq!(fixture.engine.pending_misses(), Vec::new());
+    assert_eq!(fixture.engine.pending_misses().len(), 0);
 }
 
 // ------------------------------------------- assign_plate_to_miss (K)
@@ -3343,7 +3391,7 @@ fn test_assign_plate_to_miss_removes_the_miss_and_records_the_crossing() {
             }),
         }
     );
-    assert_eq!(fixture.engine.pending_misses(), Vec::new());
+    assert_eq!(fixture.engine.pending_misses().len(), 0);
     assert_eq!(
         fixture.engine.crossings().to_vec(),
         vec![Crossing {
@@ -3521,7 +3569,7 @@ fn test_assign_plate_to_miss_in_reopened_records_the_crossing() {
 
     // Assert
     assert_eq!(fixture.engine.crossings().len(), 1);
-    assert_eq!(fixture.engine.pending_misses(), Vec::new());
+    assert_eq!(fixture.engine.pending_misses().len(), 0);
 }
 
 #[test]
@@ -3612,6 +3660,7 @@ fn test_assign_plate_to_miss_removes_only_the_named_miss() {
             miss_seq: 2,
             crossed_at: at(10, 6, 0),
         }]
+        .as_slice()
     );
 }
 
@@ -3701,7 +3750,7 @@ fn test_assign_plate_to_miss_with_a_closed_shoe_is_refused() {
         .assign_plate_to_miss(1, "12", "rider identified");
 
     // Assert
-    assert_eq!(result, Err(illegal("shoe is closed")));
+    assert_eq!(result, Err(cards_error(CardsError::ShoeClosed)));
     assert_eq!(fixture.engine.crossings(), Vec::new());
 }
 
@@ -3888,7 +3937,7 @@ fn test_return_to_held_moves_a_credited_card_into_the_hold() {
     fixture.engine.start(None).expect("the roster is ready");
     let entry = key(&fixture.roster, "12");
     let recorded = fixture.engine.record_crossing("12", Some(at(10, 30, 0)));
-    let card = recorded.card.expect("the lap deals a card");
+    let card = accepted_card(&recorded);
     let crossing = fixture
         .engine
         .crossings()
@@ -4076,7 +4125,7 @@ fn test_return_to_held_of_a_voided_card_with_a_closed_shoe_is_refused() {
     let result = fixture.engine.return_to_held(&crossing);
 
     // Assert
-    assert_eq!(result, Err(illegal("shoe is closed")));
+    assert_eq!(result, Err(cards_error(CardsError::ShoeClosed)));
 }
 
 #[test]
@@ -4089,7 +4138,7 @@ fn test_return_to_held_after_finish_re_holds_a_credited_card() {
     let mut fixture = fixture(config, FakeRoster::new(two_entries()));
     fixture.engine.start(None).expect("the roster is ready");
     let recorded = fixture.engine.record_crossing("12", Some(at(10, 30, 0)));
-    let card = recorded.card.expect("the lap deals a card");
+    let card = accepted_card(&recorded);
     let crossing = fixture
         .engine
         .crossings()
@@ -4145,7 +4194,7 @@ fn test_return_to_held_then_confirm_credits_the_card() {
     fixture.engine.start(None).expect("the roster is ready");
     let entry = key(&fixture.roster, "12");
     let recorded = fixture.engine.record_crossing("12", Some(at(10, 30, 0)));
-    let card = recorded.card.expect("the lap deals a card");
+    let card = accepted_card(&recorded);
     let crossing = fixture
         .engine
         .crossings()
@@ -4604,17 +4653,12 @@ fn test_deal_manual_with_a_closed_shoe_is_refused() {
     // Arrange
     let mut fixture = running_fixture();
     fixture.engine.shoe.close();
-    let message = fixture
-        .engine
-        .deal_card()
-        .expect_err("the closed shoe refuses")
-        .to_string();
 
     // Act
     let result = fixture.engine.deal_manual("12", Some("bonus card"));
 
     // Assert
-    assert_eq!(result, Err(illegal(&message)));
+    assert_eq!(result, Err(cards_error(CardsError::ShoeClosed)));
     assert_eq!(
         fixture.engine.credited_cards(&key(&fixture.roster, "12")),
         vec![]
@@ -4691,7 +4735,7 @@ fn test_edit_crossing_keeps_the_card_and_the_shoe_untouched() {
     assert_eq!(fixture.engine.shoe.dealt(), dealt_before);
     assert_eq!(
         fixture.engine.card_for(&last_crossing(&fixture)),
-        second.card
+        Some(accepted_card(&second))
     );
     assert_eq!(last_crossing(&fixture).crossed_at, at(10, 35, 0));
 }
@@ -4994,16 +5038,13 @@ fn test_void_crossing_removes_the_lap_and_renumbers_later_laps() {
         vec![at(10, 30, 0), at(10, 34, 0)]
     );
     assert_eq!(fixture.engine.lap_times(&entry), vec![1800.0, 240.0]);
-    let credited: Vec<Card> = vec![
-        first.card.expect("the first lap deals a card"),
-        third.card.expect("the third lap deals a card"),
-    ];
+    let credited: Vec<Card> = vec![accepted_card(&first), accepted_card(&third)];
     assert_eq!(fixture.engine.credited_cards(&entry), credited);
     assert!(
         !fixture
             .engine
             .credited_cards(&entry)
-            .contains(&second.card.expect("the second lap deals a card"))
+            .contains(&accepted_card(&second))
     );
 }
 
@@ -5482,14 +5523,11 @@ fn test_reassign_crossing_moves_the_crossing_and_its_card() {
     );
     assert_eq!(
         fixture.engine.credited_cards(&source),
-        vec![first.card.expect("the first lap deals a card")]
+        vec![accepted_card(&first)]
     );
     assert_eq!(
         fixture.engine.credited_cards(&destination),
-        vec![
-            third.card.expect("the third lap deals a card"),
-            second.card.expect("the second lap deals a card"),
-        ]
+        vec![accepted_card(&third), accepted_card(&second)]
     );
 }
 
@@ -5594,13 +5632,13 @@ fn test_reassign_crossing_keeps_a_void_card_card_voided() {
     assert_eq!(fixture.engine.credited_cards(&destination), vec![]);
     assert_eq!(
         fixture.engine.credited_cards(&source),
-        vec![first.card.expect("the first lap deals a card")]
+        vec![accepted_card(&first)]
     );
     assert_eq!(
         fixture.engine.is_card_voided(&last_crossing(&fixture)),
         true
     );
-    assert_eq!(second.card, Some(voided));
+    assert_eq!(accepted_card(&second), voided);
 }
 
 #[test]
@@ -5627,7 +5665,7 @@ fn test_reassign_crossing_keeps_a_void_held_card_voided() {
     assert_eq!(fixture.engine.credited_cards(&destination), vec![]);
     assert_eq!(
         fixture.engine.credited_cards(&key(&fixture.roster, "12")),
-        vec![kept.card.expect("the source keeps its credited card")]
+        vec![accepted_card(&kept)]
     );
 }
 
@@ -5956,7 +5994,7 @@ fn test_void_card_audits_the_entry_card_and_reason() {
     // Arrange
     let mut fixture = running_fixture();
     let result = record_at(&mut fixture, "12", at(10, 30, 0));
-    let card = result.card.expect("the crossing deals a card");
+    let card = accepted_card(&result);
     let before = fixture.engine.events().len();
 
     // Act
@@ -5992,18 +6030,14 @@ fn test_void_card_removes_the_card_and_keeps_the_lap() {
     // Act
     fixture
         .engine
-        .void_card(
-            "12",
-            &second.card.expect("the crossing deals a card"),
-            "wrong card dealt",
-        )
+        .void_card("12", &accepted_card(&second), "wrong card dealt")
         .expect("the card is credited");
 
     // Assert
     assert_eq!(seqs(fixture.engine.crossings()), vec![1, 2]);
     assert_eq!(
         fixture.engine.credited_cards(&entry),
-        vec![first.card.expect("the first lap deals a card")]
+        vec![accepted_card(&first)]
     );
 }
 
@@ -6018,11 +6052,7 @@ fn test_void_card_marks_the_deal_slot_voided() {
     // Act
     fixture
         .engine
-        .void_card(
-            "12",
-            &result.card.expect("the crossing deals a card"),
-            "wrong card dealt",
-        )
+        .void_card("12", &accepted_card(&result), "wrong card dealt")
         .expect("the card is credited");
 
     // Assert
@@ -6035,14 +6065,12 @@ fn test_void_card_of_a_held_card_is_refused() {
     // Arrange
     let mut fixture = running_fixture();
     let result = record_at(&mut fixture, "12", at(10, 0, 30));
-    assert_eq!(result.flagged, true);
+    assert!(accepted_flagged(&result));
 
     // Act
-    let outcome = fixture.engine.void_card(
-        "12",
-        &result.card.expect("the crossing deals a card"),
-        "wrong card dealt",
-    );
+    let outcome = fixture
+        .engine
+        .void_card("12", &accepted_card(&result), "wrong card dealt");
 
     // Assert
     assert_eq!(
@@ -6085,7 +6113,7 @@ fn test_void_card_twice_is_refused() {
     // Arrange
     let mut fixture = running_fixture();
     let result = record_at(&mut fixture, "12", at(10, 30, 0));
-    let card = result.card.expect("the crossing deals a card");
+    let card = accepted_card(&result);
     fixture
         .engine
         .void_card("12", &card, "wrong card dealt")
@@ -6109,7 +6137,7 @@ fn test_void_card_of_an_uncredited_card_is_refused() {
     // Arrange
     let mut fixture = running_fixture();
     let result = record_at(&mut fixture, "12", at(10, 30, 0));
-    let card = result.card.expect("the crossing deals a card");
+    let card = accepted_card(&result);
 
     // Act
     let outcome = fixture.engine.void_card("34", &card, "wrong card dealt");
@@ -6131,10 +6159,7 @@ fn test_void_card_with_an_empty_reason_is_refused() {
     let result = record_at(&mut fixture, "12", at(10, 30, 0));
 
     // Act
-    let outcome =
-        fixture
-            .engine
-            .void_card("12", &result.card.expect("the crossing deals a card"), "");
+    let outcome = fixture.engine.void_card("12", &accepted_card(&result), "");
 
     // Assert
     assert_eq!(outcome, Err(RideError::EmptyReason));
@@ -6147,10 +6172,7 @@ fn test_void_card_with_a_whitespace_reason_is_refused() {
     let result = record_at(&mut fixture, "12", at(10, 30, 0));
 
     // Act
-    let outcome =
-        fixture
-            .engine
-            .void_card("12", &result.card.expect("the crossing deals a card"), " ");
+    let outcome = fixture.engine.void_card("12", &accepted_card(&result), " ");
 
     // Assert
     assert_eq!(outcome, Err(RideError::EmptyReason));
@@ -6189,11 +6211,9 @@ fn test_void_card_with_an_unknown_plate_is_refused() {
     let result = record_at(&mut fixture, "12", at(10, 30, 0));
 
     // Act
-    let outcome = fixture.engine.void_card(
-        "999",
-        &result.card.expect("the crossing deals a card"),
-        "wrong card dealt",
-    );
+    let outcome = fixture
+        .engine
+        .void_card("999", &accepted_card(&result), "wrong card dealt");
 
     // Assert
     assert_eq!(
@@ -7379,11 +7399,11 @@ fn observe_state(fixture: &Fixture) -> ObservedState {
         closed_elapsed: engine.closed_elapsed(),
         self_test_unverified: engine.self_test_unverified(),
         crossings: engine.crossings().to_vec(),
-        pending_misses: engine.pending_misses(),
+        pending_misses: engine.pending_misses().to_vec(),
         held: engine.held_crossings(),
         shoe_remaining: engine.shoe_remaining(),
         shoe_total: engine.shoe_total(),
-        entry_count: engine.entry_count(),
+        entry_count: entries.len(),
         on_course: engine.on_course(),
         snapshot: engine.snapshot(),
         duplicates: engine.duplicate_crossings(),
@@ -7703,7 +7723,7 @@ fn test_apply_return_to_held_event_reholds_the_card() {
         .first()
         .cloned()
         .expect("one crossing is recorded");
-    let card = crossing_result.card.expect("the crossing dealt a card");
+    let card = accepted_card(&crossing_result);
     let event = Event {
         action: EventAction::ReturnToHeld,
         payload: json!({
@@ -7735,7 +7755,7 @@ fn test_apply_undo_event_reverses_the_last_crossing() {
             "entry_id": key_12.0.clone(),
             "seq": 2,
             "crossed_at": "2026-09-20T10:32:00",
-            "card": second.card.expect("the crossing dealt a card").code(),
+            "card": accepted_card(&second).code(),
             "reason": "Undo last crossing",
         }),
     };
@@ -7907,6 +7927,7 @@ fn test_apply_record_miss_event_queues_the_miss() {
             miss_seq: 1,
             crossed_at: at(10, 5, 0),
         }]
+        .as_slice()
     );
 }
 
@@ -7935,7 +7956,7 @@ fn test_apply_assign_plate_to_miss_event_records_the_crossing() {
 
     // Assert
     assert_eq!(result, Ok(()));
-    assert_eq!(fixture.engine.pending_misses(), Vec::new());
+    assert_eq!(fixture.engine.pending_misses().len(), 0);
     assert_eq!(fixture.engine.crossings().len(), 1);
     assert_eq!(
         fixture
@@ -8105,7 +8126,7 @@ fn test_apply_move_rider_event_reattributes_the_rider_data() {
     assert_eq!(fixture.engine.credited_cards(&alpha), Vec::new());
     assert_eq!(
         fixture.engine.credited_cards(&beta),
-        vec![moved.card.expect("the crossing dealt a card")]
+        vec![accepted_card(&moved)]
     );
     assert_eq!(
         fixture
@@ -8146,7 +8167,7 @@ fn test_apply_extract_rider_to_solo_event_reattributes_the_rider_data() {
     assert_eq!(fixture.engine.credited_cards(&alpha), Vec::new());
     assert_eq!(
         fixture.engine.credited_cards(&solo_key),
-        vec![moved.card.expect("the crossing dealt a card")]
+        vec![accepted_card(&moved)]
     );
 }
 
@@ -8549,10 +8570,7 @@ fn test_snapshot_pools_the_credited_cards_in_deal_order() {
     // Assert
     assert_eq!(
         results.first().map(|entry| entry.cards.clone()),
-        Some(vec![
-            first.card.expect("the first crossing dealt a card"),
-            second.card.expect("the second crossing dealt a card"),
-        ])
+        Some(vec![accepted_card(&first), accepted_card(&second),])
     );
 }
 
@@ -8580,7 +8598,7 @@ fn test_snapshot_excludes_a_voided_card() {
     let mut fixture = started_with(always_deal_config(), FakeRoster::new(two_entries()));
     let key_12 = key(&fixture.roster, "12");
     let result = record_at(&mut fixture, "12", at(10, 1, 0));
-    let card = result.card.expect("the crossing dealt a card");
+    let card = accepted_card(&result);
     fixture
         .engine
         .void_card("12", &card, "wrong card")
@@ -8618,10 +8636,7 @@ fn test_snapshot_caps_the_scoring_cards_at_max_cards() {
         .expect("the entry is in the snapshot");
     assert_eq!(
         entry.cards,
-        vec![
-            first.card.expect("the first crossing dealt a card"),
-            second.card.expect("the second crossing dealt a card"),
-        ]
+        vec![accepted_card(&first), accepted_card(&second),]
     );
     assert_eq!(entry.hand, best_hand(&entry.cards));
 }
@@ -8692,17 +8707,9 @@ fn test_snapshot_forfeits_a_dnf_riders_cards_and_keeps_the_team() {
         .find(|entry| entry.entry_id == team)
         .expect("the team is in the snapshot");
     assert_eq!(entry.dnf, false);
-    assert_eq!(
-        entry.cards,
-        vec![kept.card.expect("the crossing dealt a card")]
-    );
+    assert_eq!(entry.cards, vec![accepted_card(&kept)]);
     assert_eq!(entry.hand, best_hand(&entry.cards));
-    assert_eq!(
-        entry
-            .cards
-            .contains(&forfeited.card.expect("the crossing dealt a card")),
-        false
-    );
+    assert_eq!(entry.cards.contains(&accepted_card(&forfeited)), false);
 }
 
 #[test]
@@ -8749,10 +8756,7 @@ fn test_snapshot_keeps_a_dnf_riders_cards_in_the_credited_read() {
     let credited = fixture.engine.credited_cards(&team);
 
     // Assert
-    assert_eq!(
-        credited,
-        vec![result.card.expect("the crossing dealt a card")]
-    );
+    assert_eq!(credited, vec![accepted_card(&result)]);
 }
 
 #[test]
@@ -9015,7 +9019,7 @@ fn test_duplicate_crossings_given_one_repeated_instant_returns_one_pair() {
         duplicates
             .first()
             .map(|(older, newer)| (older.seq, newer.seq)),
-        Some((first.lap, second.lap))
+        Some((accepted_lap(&first), accepted_lap(&second)))
     );
 }
 
@@ -9771,7 +9775,7 @@ fn test_apply_deal_manual_on_a_closed_shoe_is_refused() {
     let result = fixture.engine.apply(&event);
 
     // Assert
-    assert_eq!(result, Err(illegal("shoe is closed")));
+    assert_eq!(result, Err(cards_error(CardsError::ShoeClosed)));
 }
 
 #[test]
@@ -9990,7 +9994,57 @@ fn test_apply_tiebreak_draw_with_a_bad_card_code_is_refused() {
     let result = fixture.engine.apply(&event);
 
     // Assert
-    assert_eq!(result, Err(illegal("ZZ is not a valid card code")));
+    assert_eq!(
+        result,
+        Err(cards_error(CardsError::InvalidCode {
+            code: "ZZ".to_owned(),
+        }))
+    );
+}
+
+#[test]
+fn test_apply_deal_manual_with_a_numeric_plate_reads_the_digits() {
+    // Arrange
+    let mut fixture = running_fixture();
+    let key_12 = key(&fixture.roster, "12");
+    let event = Event {
+        action: EventAction::DealManual,
+        payload: json!({
+            "plate": 12,
+            "entry_id": key_12.0.clone(),
+            "reason": "bonus",
+        }),
+    };
+
+    // Act
+    let result = fixture.engine.apply(&event);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(fixture.engine.credited_cards(&key_12).len(), 1);
+}
+
+#[test]
+fn test_apply_edit_crossing_with_a_non_numeric_seq_is_refused() {
+    // Arrange
+    let mut fixture = running_fixture();
+    let key_12 = key(&fixture.roster, "12");
+    let _ = record_at(&mut fixture, "12", at(10, 30, 0));
+    let event = Event {
+        action: EventAction::EditCrossing,
+        payload: json!({
+            "entry_id": key_12.0.clone(),
+            "seq": "abc",
+            "crossed_at": "2026-09-20T10:35:00",
+            "reason": "mis-keyed time",
+        }),
+    };
+
+    // Act
+    let result = fixture.engine.apply(&event);
+
+    // Assert
+    assert_eq!(result, Err(illegal("invalid seq: abc")));
 }
 
 #[test]

@@ -100,7 +100,7 @@ const ENTRY_V2_INSERT_SQL: &str = "INSERT INTO entry_new (id, ride_id, plate, ke
 
 /// Rebuild `entry` in the v2 shape, minting one fresh key per row.
 ///
-/// SQLite cannot drop v1's inline `UNIQUE (ride_id, plate)`, so this is the
+/// `SQLite` cannot drop v1's inline `UNIQUE (ride_id, plate)`, so this is the
 /// table-rebuild procedure: create the v2 table under a temporary name, copy
 /// every row (keeping its `id`, which the child tables reference), drop the
 /// v1 table and rename the new one into place. Each key is a uuid4 in simple

@@ -13,7 +13,7 @@
 
 use pretty_assertions::assert_eq;
 use rivercrossing_ride::{
-    EntryId, EntryMode, Event, EventAction, PlateModel, RideConfig, RideConfigParams, RideEngine,
+    EntryMode, Event, EventAction, PlateModel, RideConfig, RideConfigParams, RideEngine,
     RideStatus, SnapshotKind, SystemClock, TieBreak, Timestamp,
 };
 use rivercrossing_roster::enums::EntryType;
@@ -152,7 +152,7 @@ fn finished_engine_with_manual_draw(
         .entries()
         .iter()
         .zip(cards)
-        .map(|(entry, card)| json!({"entry_id": entry.key.clone(), "card": card}))
+        .map(|(entry, card)| json!({"entry_id": entry.key.0.clone(), "card": card}))
         .collect();
     store
         .append(
@@ -508,7 +508,7 @@ fn test_standings_model_given_a_correction_after_the_watermark_is_stale() -> Res
         .actual_start()
         .ok_or_else(|| "the ride never started".to_owned())?;
     engine
-        .edit_crossing(&EntryId(entry.key.clone()), 1, shifted(gun, 90)?, "mis-key")
+        .edit_crossing(&entry.key, 1, shifted(gun, 90)?, "mis-key")
         .map_err(|error| error.to_string())?;
 
     // Act
@@ -594,7 +594,7 @@ fn test_export_watermark_mark_exported_clears_a_stale_model() -> Result<(), Stri
         .actual_start()
         .ok_or_else(|| "the ride never started".to_owned())?;
     engine
-        .edit_crossing(&EntryId(entry.key.clone()), 1, shifted(gun, 90)?, "mis-key")
+        .edit_crossing(&entry.key, 1, shifted(gun, 90)?, "mis-key")
         .map_err(|error| error.to_string())?;
     let mut watermark = ExportWatermark::default();
     watermark.mark_exported(2);

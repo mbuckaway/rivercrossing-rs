@@ -18,6 +18,24 @@ mkdir -p "$OUT" || fail "mkdir target/gate" "$?"
 step "fmt"
 cargo fmt --all -- --check || fail "fmt" "$?"
 
+step "shellcheck (CODINGSTANDARDS-SHELL.md: any finding fails)"
+if ! command -v shellcheck >/dev/null 2>&1; then
+  fail "shellcheck not installed (brew install shellcheck / apt-get install shellcheck)" 1
+fi
+SHELL_FILES=()
+for f in scripts/*.sh packaging/*.sh; do
+  [[ -e "$f" ]] || continue
+  SHELL_FILES+=("$f")
+done
+while IFS= read -r f; do
+  SHELL_FILES+=("$f")
+done < <(find tools -type f -name '*.sh' 2>/dev/null)
+if [[ ${#SHELL_FILES[@]} -eq 0 ]]; then
+  fail "shellcheck: no shell scripts found to check" 1
+fi
+readonly SHELL_FILES
+shellcheck -x "${SHELL_FILES[@]}" || fail "shellcheck" "$?"
+
 step "gitleaks (no committed or working-tree secrets)"
 if ! command -v gitleaks >/dev/null 2>&1; then
   fail "gitleaks not installed (brew install gitleaks)" 1
@@ -30,11 +48,22 @@ step "clippy"
 # so it silently no-ops on the 1.95 MSRV leg below.
 cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings || fail "clippy" "$?"
 
-step "doc"
-cargo doc --workspace --no-deps --locked || fail "doc" "$?"
+step "doc (rustdoc warnings are errors)"
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked || fail "doc" "$?"
+
+step "doctest audit (RS-21)"
+cargo test --doc --workspace --locked || fail "doctest" "$?"
 
 step "nextest list (category/layout)"
-cargo nextest list --workspace --locked || fail "nextest list" "$?"
+# `[profile.default]` filters to `none()`, which `list` honours, so a bare list is
+# always empty. List under `-P unit` and fail if the enumeration is empty.
+cargo nextest list --workspace --locked -P unit > "$OUT/nextest-list.txt" \
+  || fail "nextest list" "$?"
+LISTED="$(grep -c '[^[:space:]]' "$OUT/nextest-list.txt")"
+if [[ "${LISTED:-0}" -eq 0 ]]; then
+  fail "nextest list: the unit profile enumerated no tests" 1
+fi
+printf 'nextest list: %s tests\n' "${LISTED}"
 
 step "msrv + feature-powerset"
 cargo hack check --rust-version --workspace --all-targets --locked || fail "msrv" "$?"
@@ -43,8 +72,14 @@ cargo hack check --rust-version --workspace --all-targets --locked || fail "msrv
 # in this check without that flag.
 cargo hack check --feature-powerset --depth 2 --workspace --locked || fail "feature-powerset" "$?"
 
-step "deny + machete"
+step "deny + audit + machete"
 cargo deny --locked --config deny.toml check || fail "deny" "$?"
+# `cargo audit` reads the committed Cargo.lock and never rewrites it; its CLI has no
+# `--locked` flag (0.23 rejects it), so name the lockfile explicitly.
+if ! command -v cargo-audit >/dev/null 2>&1; then
+  fail "cargo-audit not installed (cargo install cargo-audit --locked)" 1
+fi
+cargo audit --file Cargo.lock || fail "audit" "$?"
 cargo machete || fail "machete" "$?"
 
 step "layers"
@@ -63,17 +98,15 @@ cargo +"$NIGHTLY" llvm-cov clean --workspace || fail "llvm-cov clean" "$?"
 cargo +"$NIGHTLY" llvm-cov nextest --workspace --branch --no-report -P unit --locked || fail "llvm-cov nextest" "$?"
 # The egui view layer and thin entry points are excluded, per CODINGSTANDARDS-RUST.md:
 # the binaries' main, the shell app (which owns the untestable eframe entry point), the
-# xtask entry point, the view/widget-id modules EPIC-12 adds, the control-channel
-# glue (Tier B only; its pure helpers are unit-tested), and the WordPress network
-# adapter (its agent policy is unit-tested; only the socket call is unreachable offline).
-# Everything else must hold 90% line AND 90% branch.
+# xtask entry point, the view/widget-id modules, and the WordPress network adapter
+# (its agent policy is unit-tested; only the socket call is unreachable offline).
+# The automation module stays measured. Everything else holds 90% line AND 90% branch.
 COVERAGE_IGNORE_PATTERNS=(
   'src/main\.rs'
   'xtask/src/main\.rs'
   'crates/rivercrossing-ui-egui/src/ui/app\.rs'
   'crates/rivercrossing-ui-egui/src/ui/views/'
   'crates/rivercrossing-ui-egui/src/ui/ids\.rs'
-  'crates/rivercrossing-ui-egui/src/ui/automation/channel\.rs'
   'crates/rivercrossing-wordpress/src/transport\.rs'
 )
 readonly COVERAGE_IGNORE_PATTERNS

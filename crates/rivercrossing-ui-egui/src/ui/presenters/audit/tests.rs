@@ -193,6 +193,8 @@ fn test_audit_rows_given_a_solo_plate_resolves_the_rider_name() -> Result<(), St
             entry: "J. Okafor".to_owned(),
             entry_plate: "45".to_owned(),
             reason: String::new(),
+            entry_search: "j. okafor".to_owned(),
+            plate_search: "45".to_owned(),
         }]
     );
     Ok(())
@@ -266,7 +268,7 @@ fn test_audit_filter_given_a_blank_search_and_all_actions_keeps_every_row() -> R
     let filtered = filter(&models, "  ", ALL_ACTIONS);
 
     // Assert
-    assert_eq!(filtered, models);
+    assert_eq!(filtered, models.iter().collect::<Vec<_>>());
     Ok(())
 }
 
@@ -337,8 +339,8 @@ fn test_audit_filter_never_matches_the_reason_or_the_action_text() -> Result<(),
     let by_action = filter(&models, "edit_crossing", ALL_ACTIONS);
 
     // Assert
-    assert_eq!(by_reason, Vec::new());
-    assert_eq!(by_action, Vec::new());
+    assert_eq!(by_reason, Vec::<&AuditRowModel>::new());
+    assert_eq!(by_action, Vec::<&AuditRowModel>::new());
     Ok(())
 }
 
@@ -370,7 +372,7 @@ fn test_audit_filter_given_an_unknown_action_keeps_nothing() -> Result<(), Strin
     let filtered = filter(&models, "", "not_an_action");
 
     // Assert
-    assert_eq!(filtered, Vec::new());
+    assert_eq!(filtered, Vec::<&AuditRowModel>::new());
     Ok(())
 }
 

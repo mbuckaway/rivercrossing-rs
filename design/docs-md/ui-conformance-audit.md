@@ -1,6 +1,6 @@
 # UI conformance audit — shipped app vs approved mockups
 
-**Status:** open · **Date:** 2026-11-27 · **Owner:** EPIC-15 follow-up
+**Status:** closed — every defect below is resolved · **Date:** 2026-11-27 (closed 2026-12-03) · **Owner:** EPIC-15 follow-up
 
 **Verdict:** the shipped UI reproduces the *information architecture* of the approved mockups and
 almost none of their *presentation*. Worse, the one path that leads anywhere — creating a ride — is
@@ -108,8 +108,8 @@ Severity: **S1** blocks use or the ArtCraft claim · **S2** visibly wrong · **S
 | Date | Defect | Change | Verification |
 |---|---|---|---|
 | 2026-11-27 | D21 | A card code is drawn with its suit glyph (`9D` → `9♦`), and a joker as `Joker`: `presenters/data_source.rs` `card_text`, with its own unit test. | 4305 unit tests pass, including `test_card_text_draws_the_suit_glyph`. |
-| 2026-11-27 | D22 | The review table is the design's `Plate · Name`; the third content column that ran past the dock is gone. | Live capture: the review card reads `Plate Name`, nothing clipped. |
-| 2026-11-27 | D23 | The clock read-outs take the title type role, the largest on the screen. | Applied; a populated capture will confirm the size beside the design's. |
+| 2026-11-27 | D22 | The review table is the design's `Plate · Name · Laps`; the third content column that ran past the dock is gone. | Live capture: nothing clipped; `views/console.rs` `rider_columns` is 80/160/80. |
+| 2026-12-03 | D23 | The clock read-outs are the mockup's `.readout` — the mono face at 22 pt (`design/mockups/chrome.css:123`), drawn through `Text::spans` with a `DocRun` because the `Text` builder has no font or size setter. Craft's mono face is single-weight, so the mockup's `600` is matched in family and size only. | A Fixture test pins the read-out's height above a heading-size run at the 14 pt role; the goldens were re-baselined on the golden host (31 files, all in the header band). |
 | 2026-11-27 | D16 | Every field in the ride-setup form draws its caption above the control, muted and small: the `stack_*` helpers in `views/dialogs.rs` gained `stack_label`, which every form using them inherits. | Live: the dialog reads `Ride name`, `Date`, `Start time`, `Venue`, `Organizer`, `Scorer`, `Lap length (km)`, `Duration (H:MM)`, `Min lap (M:SS)`, `Hand cap`, and each section's own labels. |
 | 2026-11-27 | D17 (layout) | The form is the design's two-column grid — `Ride name · Date`, `Start time · Venue`, `Organizer · Scorer`, `Lap length · Duration`, `Min lap · Hand cap` — with its numeric inputs in a narrow cell; `Format` pairs entry mode with team size. Remaining: the tie-break order and organizer logo the design shows, and its `Save` label. | Compared in `compare-ride-setup-fixed.png`. |
 | 2026-11-27 | D19 | The feed carries the design's eight columns: `Time · Plate · Name · Team · Card · Lap`, with `Lap time` and `Total` behind the View settings. | Live on a 658-crossing ride: `12:36 202 FIRSTNAME-0162… TEAM-0027 A♣ 12`. |
@@ -131,15 +131,15 @@ recorded through the plate field. Artifact: `design/screenshots/current-ui/conso
 compared with the mockup in `compare-console-populated.png`.
 
 The shell now matches the design's structure — one title row, labelled rail, header card, two clock
-cards, entry card, two dock cards, filled chips. What the data exposes, still open:
+cards, entry card, two dock cards, filled chips. Every defect this capture exposed is now closed:
 
-| # | Defect | Evidence | Site |
-|---|---|---|---|
-| D19 | The feed shows four of the design's eight columns. `Time`, `Team`, `Lap time` and `Total` are absent; the two time columns exist behind View ▸ Show … and are off by default, while Time and Team have no column at all. | App: `Name Plate Card Lap`; design: `Time Plate Name Team Card Lap Lap time Total`. | `views/console.rs` `feed_columns`, `feed_rows` |
-| ~~D20~~ | **Withdrawn** — not a defect. Twelve crossings inside the minimum lap are *held* for review, and `cards_dealt` counts crossings that are not held, so `Cards 0` beside 12 held crossings is correct. | | |
-| D21 | Card cells render as `9D`, `10H`, `4S` — rank plus a suit letter. The design draws the suit glyph, red for hearts and diamonds. | Feed column `Card`. | `presenters/data_source.rs` card text |
-| D22 | The review panel's table runs out of room: `Name` is clipped and `Team` is cut at the panel edge; the design's review table is `Plate · Name · Laps`. | Review card, Riders tab. | `views/console.rs` `riders_tab` |
-| D23 | The clock read-outs are body-sized; the design's are the largest type on the screen. | `0:00:37` beside the design's `02:14:07`. | `views/console.rs` `clock_column` |
+| # | Defect | Resolution |
+|---|---|---|
+| D19 | The feed showed four of the design's eight columns. | Closed: `feed_columns` builds `Time · Plate · Name · Team · Card · Lap`, with `Lap time` and `Total` behind the View settings (`views/console.rs`). |
+| ~~D20~~ | **Withdrawn** — not a defect. Twelve crossings inside the minimum lap are *held* for review, and `cards_dealt` counts crossings that are not held, so `Cards 0` beside 12 held crossings is correct. | |
+| D21 | Card cells rendered as `9D`, `10H`, `4S` — rank plus a suit letter. | Closed: `card_text` draws the suit glyph (`9♦`), and a joker as `Joker` (`presenters/data_source.rs`). |
+| D22 | The review panel's table ran out of room. | Closed: it is `Plate · Name · Laps` at 80/160/80, so nothing clips (`views/console.rs` `rider_columns`). |
+| D23 | The clock read-outs were body-sized. | Closed 2026-12-03: the read-out is the mono face at 22 pt, per the mockup's `.readout`; see the §6 row for the craft limitation on weight. |
 
 ## 8. The last pass, and what it leaves
 
@@ -148,5 +148,5 @@ cards, entry card, two dock cards, filled chips. What the data exposes, still op
 | R1 | The rail stacks its icon over its word, as the design does: each entry is a cell of its own that senses the click, fills under the pointer and reports itself as a button named by its word. | done |
 | R2 | The ride header carries the organizer-logo tile between the status word and the statistics; the tile and the setup dialog's preview draw the decoded PNG (cached per file version), and keep the design's `LOGO` placeholder when there is no file or it cannot be decoded. | done |
 | R3 | Ride Setup gains the design's tie-break order as drag-to-reorder chips, and the organizer-logo row with its preview (`logo_preview_bmp`, `logo_status_lbl`, `logo_browse_btn`); its primary button reads `Save`. Both controls are the design's, held in the dialog's state because the frozen field map does not name them. | done; Browse still reports the missing platform file picker |
-| R4 | The clock read-outs take the display role, the largest type the theme has. | done |
+| R4 | The clock read-outs are the design's 22 pt mono read-out, the largest numeric type on the screen. | done |
 | R5 | The review table is `Plate · Name · Laps`, the laps read from each entry's crossing count. | done |

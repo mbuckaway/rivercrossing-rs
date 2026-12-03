@@ -34,6 +34,18 @@ pub(crate) const DEFAULT_JOKERS_PER_DECK: u32 = 1;
 /// The oracle's default largest team (R-12).
 pub(crate) const DEFAULT_TEAM_SIZE: u32 = 4;
 
+/// The largest team the setup spinner offers: `RideConfig::new`'s hard limit (R-12).
+pub(crate) const TEAM_SIZE_MAX: i32 = 10;
+
+/// The smallest team the setup spinner offers: `RideConfig::new`'s minimum (R-12).
+pub(crate) const TEAM_SIZE_MIN: i32 = 2;
+
+/// The most jokers per deck the setup spinner offers: `RideConfig::new`'s hard limit.
+pub(crate) const JOKERS_MAX: i32 = 10;
+
+/// The fewest jokers per deck the setup spinner offers.
+pub(crate) const JOKERS_MIN: i32 = 0;
+
 /// The `cap_choice` item that stores no cap.
 pub(crate) const CAP_DISABLED: &str = "Disabled";
 
@@ -394,24 +406,6 @@ pub(crate) fn parse_time(text: &str) -> Result<Time, String> {
     let hours = hours.parse::<u8>().map_err(|_| malformed())?;
     let minutes = minutes.parse::<u8>().map_err(|_| malformed())?;
     Time::from_hms(hours, minutes, 0).map_err(|_| malformed())
-}
-
-/// Return the messages that refuse one setup submission.
-///
-/// An empty list accepts the submission. A bound violation from
-/// [`RideConfig::new`] is the whole refusal. Otherwise the minimum-setup
-/// reasons join into one message with `"; "`, the same join the Python
-/// presenter shows.
-#[must_use]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the refusal-list API the setup presenter tests pin; the dialog stores validated_config's error"
-    )
-)]
-pub(crate) fn submit_errors(params: &RideConfigParams) -> Vec<String> {
-    validated_config(params).err().unwrap_or_default()
 }
 
 /// Return whether the dialog field holds the radio's checked value.

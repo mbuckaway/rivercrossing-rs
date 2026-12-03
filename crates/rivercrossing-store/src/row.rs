@@ -81,7 +81,7 @@ pub(crate) fn ride_status_from_str(stored: &str) -> Result<RideStatus, StoreErro
 pub(crate) fn live_entries_from_i64(value: i64) -> Result<u32, StoreError> {
     u32::try_from(value).map_err(|_| StoreError::OutOfRange {
         field: "entry_count",
-        value,
+        value: i128::from(value),
         max: u32::MAX,
     })
 }

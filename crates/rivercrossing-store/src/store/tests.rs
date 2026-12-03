@@ -3,7 +3,7 @@
 //! Unit tests for the `Store`: open, the ride library, the config writes,
 //! duplication, the delete guard and the session bookkeeping.
 //!
-//! Every test drives a real SQLite file in a `TempDir`. The store's own
+//! Every test drives a real `SQLite` file in a `TempDir`. The store's own
 //! connection is used for the raw seeds that the oracle tests also write
 //! directly, such as a RUNNING status or a heartbeat.
 
@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use time::{Date, Duration, Month, OffsetDateTime, Time};
 
-use super::{Store, random_63_bit};
+use super::{Store, random_seed, team_size_param};
 use crate::backup::backup_dir_for;
 use crate::error::StoreError;
 use crate::session::{PreviousSession, SessionState};
@@ -569,7 +569,7 @@ fn test_store_open_refuses_a_newer_schema() {
     ));
 }
 
-/// A store error whose text names a transient SQLite open condition.
+/// A store error whose text names a transient `SQLite` open condition.
 fn transient_open_error() -> StoreError {
     StoreError::Io(std::io::Error::other("disk I/O error"))
 }
@@ -809,12 +809,31 @@ fn test_store_create_ride_draws_a_63_bit_seed_when_absent() {
 }
 
 #[test]
-fn test_store_random_63_bit_stays_below_two_to_the_63() {
+fn test_store_random_seed_stays_below_two_to_the_62() {
     // Act
-    let seed = random_63_bit();
+    let seed = random_seed();
 
     // Assert
-    assert!(seed < (1_u64 << 63));
+    assert!(seed < (1_u64 << 62));
+}
+
+#[test]
+fn test_store_team_size_param_given_a_count_above_u32_reports_the_real_count() {
+    // Arrange
+    let count = usize::MAX;
+
+    // Act
+    let result = team_size_param(count);
+
+    // Assert
+    assert!(matches!(
+        result,
+        Err(StoreError::OutOfRange {
+            field: "team_size",
+            value,
+            max: u32::MAX,
+        }) if value == i128::try_from(count).expect("a host usize fits i128")
+    ));
 }
 
 #[test]
@@ -2355,7 +2374,7 @@ fn test_store_roster_for_round_trips_a_solo_entry() {
     let entry = &rebuilt.entries()[0];
     assert_eq!(
         (
-            entry.key.as_str(),
+            entry.key.0.as_str(),
             entry.plate.as_str(),
             entry.display_name.as_str(),
             entry.kind,
@@ -4178,7 +4197,7 @@ fn test_store_load_engine_a_u8_overflow_returns_out_of_range(
     assert!(matches!(
         result,
         Err(StoreError::OutOfRange { field, value: stored, max: 255 })
-            if field == column && stored == value
+            if field == column && stored == i128::from(value)
     ));
 }
 

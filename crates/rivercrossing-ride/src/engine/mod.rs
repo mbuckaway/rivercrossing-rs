@@ -52,29 +52,35 @@ pub struct Crossing {
 
 /// The outcome of one `record_crossing` call.
 ///
-/// A refusal carries `accepted: false` and a `reason`, and never an error. A
-/// success carries the resolved entry, the derived lap time, the dealt card,
-/// and the short-lap flag.
+/// A refusal names the plate the caller supplied and the reason, and never a
+/// lap, a time, or a card. An acceptance carries the resolved entry, the
+/// derived lap time, the dealt card, and the short-lap flag.
 #[derive(Debug, Clone, PartialEq)]
-pub struct CrossingResult {
-    /// True when the engine recorded the crossing.
-    pub accepted: bool,
-    /// The plate that the caller supplied.
-    pub plate: String,
-    /// The resolved entry's plate.
-    pub entry_plate: Option<String>,
-    /// The resolved entry's display name.
-    pub entry_name: Option<String>,
-    /// The credited lap number.
-    pub lap: u32,
-    /// The derived lap time in seconds.
-    pub lap_time: f64,
-    /// The refusal reason, when the crossing was refused.
-    pub reason: Option<String>,
-    /// The card dealt for this crossing.
-    pub card: Option<Card>,
-    /// True when the lap is shorter than the ride's minimum lap.
-    pub flagged: bool,
+pub enum CrossingResult {
+    /// The engine recorded the crossing.
+    Accepted {
+        /// The plate that the caller supplied.
+        plate: String,
+        /// The resolved entry's plate.
+        entry_plate: String,
+        /// The resolved entry's display name.
+        entry_name: String,
+        /// The credited lap number.
+        lap: u32,
+        /// The derived lap time in seconds.
+        lap_time: f64,
+        /// The card dealt for this crossing.
+        card: Card,
+        /// True when the lap is shorter than the ride's minimum lap.
+        flagged: bool,
+    },
+    /// The engine refused the crossing.
+    Refused {
+        /// The plate that the caller supplied.
+        plate: String,
+        /// Why the engine refused the crossing.
+        reason: String,
+    },
 }
 
 /// One short-lap crossing whose card waits for review.
@@ -132,7 +138,7 @@ pub struct RideEngine<V: RosterView, C: Clock> {
     laps: HashMap<EntryId, Vec<Crossing>>,
     pending_misses: Vec<PendingMiss>,
     miss_counter: u32,
-    dealt: BTreeMap<u64, Card>,
+    dealt: HashMap<u64, Card>,
     held: BTreeMap<u64, Card>,
     hand: HashMap<EntryId, Vec<(u64, Option<String>)>>,
     dnf_riders: HashSet<String>,
@@ -170,7 +176,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
             laps: HashMap::new(),
             pending_misses: Vec::new(),
             miss_counter: 0,
-            dealt: BTreeMap::new(),
+            dealt: HashMap::new(),
             held: BTreeMap::new(),
             hand: HashMap::new(),
             dnf_riders: HashSet::new(),

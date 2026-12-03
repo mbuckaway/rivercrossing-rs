@@ -5,7 +5,7 @@
 use thiserror::Error;
 
 /// A failure from the card model, the shoe, or a draw helper.
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Debug, Clone, Error, PartialEq, Eq)]
 pub enum CardsError {
     /// The shoe has no card left to deal.
     #[error("shoe is empty")]

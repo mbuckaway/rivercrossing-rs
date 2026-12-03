@@ -9,7 +9,7 @@ use craft::ui::shell::app::AppSpec;
 use craft::window::Prefix;
 use craft::window::policy::{Backend, TitleBarPref, decide_for};
 use craft::window::restore::{MAIN, Store};
-use rivercrossing_store::settings::AppSettings;
+use rivercrossing_store::AppSettings;
 
 /// The title-bar prefix this app reads: an override is `RIVERCROSSING_TITLEBAR`.
 const TITLEBAR_PREFIX: Prefix = Prefix::new("RIVERCROSSING");

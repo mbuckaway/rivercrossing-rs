@@ -54,20 +54,29 @@ fn test_decode_json_given_truncated_json_returns_unavailable() {
 }
 
 #[test]
-fn test_as_object_and_as_array_accept_their_own_shape() {
+fn test_as_object_accepts_an_object() {
     // Arrange
-    let object_payload = json!({"a": 1});
-    let array_payload = json!([1, 2]);
-    let expected_object = Map::from_iter([("a".to_owned(), Value::from(1))]);
-    let expected_items = vec![Value::from(1), Value::from(2)];
+    let payload = json!({"a": 1});
+    let expected = Map::from_iter([("a".to_owned(), Value::from(1))]);
 
     // Act
-    let object = as_object(&object_payload, URL);
-    let array = as_array(&array_payload, URL);
+    let object = as_object(&payload, URL);
 
     // Assert
-    assert_eq!(object, Ok(&expected_object));
-    assert_eq!(array, Ok(expected_items.as_slice()));
+    assert_eq!(object, Ok(&expected));
+}
+
+#[test]
+fn test_as_array_accepts_an_array() {
+    // Arrange
+    let payload = json!([1, 2]);
+    let expected = vec![Value::from(1), Value::from(2)];
+
+    // Act
+    let array = as_array(&payload, URL);
+
+    // Assert
+    assert_eq!(array, Ok(expected.as_slice()));
 }
 
 #[test]

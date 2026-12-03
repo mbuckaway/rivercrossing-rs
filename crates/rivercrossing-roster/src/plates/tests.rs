@@ -8,9 +8,9 @@ use rstest::rstest;
 
 use super::{
     compare_numeric, empty_team_plate, increment_decimal, is_whole_number, next_free_plate,
-    next_free_plate_skipping, plates_in_use, plates_in_use_owned, recompute_pooled_plate,
-    require_plate_change_free, require_plate_free, require_plate_nonempty, require_plates_free,
-    require_whole_plate, resolve_plate, shape_entry_plate,
+    next_free_plate_skipping, plates_in_use, recompute_pooled_plate, require_plate_change_free,
+    require_plate_free, require_plate_nonempty, require_plates_free, require_whole_plate,
+    resolve_plate, shape_entry_plate,
 };
 use crate::enums::{EntryType, PlateModel};
 use crate::error::RosterError;
@@ -195,18 +195,6 @@ fn test_plates_in_use_skips_a_plate_less_rider() {
     );
 }
 
-#[test]
-fn test_plates_in_use_owned_returns_owned_plates() {
-    let entries = vec![solo("4")];
-
-    assert_eq!(
-        plates_in_use_owned(&entries)
-            .into_iter()
-            .collect::<Vec<_>>(),
-        ["4"]
-    );
-}
-
 // ---------------------------------------------------------- next_free_plate
 
 #[test]
@@ -293,7 +281,7 @@ fn test_resolve_plate_given_an_entry_plate_returns_the_entry() {
 
     let found = resolve_plate(&entries, PlateModel::RiderPooled, "12");
 
-    assert_eq!(found.map(|entry| entry.key.as_str()), Some("key-12"));
+    assert_eq!(found.map(|entry| entry.key.0.as_str()), Some("key-12"));
 }
 
 #[test]
@@ -302,7 +290,7 @@ fn test_resolve_plate_given_a_pooled_rider_plate_returns_the_entry() {
 
     let found = resolve_plate(&entries, PlateModel::RiderPooled, "45");
 
-    assert_eq!(found.map(|entry| entry.key.as_str()), Some("key-9"));
+    assert_eq!(found.map(|entry| entry.key.0.as_str()), Some("key-9"));
 }
 
 #[test]
@@ -328,7 +316,7 @@ fn test_resolve_plate_given_a_relay_entry_plate_returns_the_entry() {
 
     let found = resolve_plate(&entries, PlateModel::TeamRelay, "7");
 
-    assert_eq!(found.map(|entry| entry.key.as_str()), Some("key-7"));
+    assert_eq!(found.map(|entry| entry.key.0.as_str()), Some("key-7"));
 }
 
 // ------------------------------------------------------ shape_entry_plate
@@ -506,7 +494,8 @@ fn test_require_plates_free_given_a_claimed_rider_plate_refuses() {
 
 #[test]
 fn test_require_plate_free_given_a_claimed_plate_refuses() {
-    let in_use = plates_in_use_owned(&[solo("4")]);
+    let entries = vec![solo("4")];
+    let in_use = plates_in_use(&entries);
 
     assert_eq!(
         require_plate_free(&in_use, "4"),
@@ -518,21 +507,24 @@ fn test_require_plate_free_given_a_claimed_plate_refuses() {
 
 #[test]
 fn test_require_plate_free_given_a_free_plate_accepts() {
-    let in_use = plates_in_use_owned(&[solo("4")]);
+    let entries = vec![solo("4")];
+    let in_use = plates_in_use(&entries);
 
     assert_eq!(require_plate_free(&in_use, "5"), Ok(()));
 }
 
 #[test]
 fn test_require_plate_change_free_given_the_current_plate_accepts() {
-    let in_use = plates_in_use_owned(&[solo("4")]);
+    let entries = vec![solo("4")];
+    let in_use = plates_in_use(&entries);
 
     assert_eq!(require_plate_change_free(&in_use, "4", "4"), Ok(()));
 }
 
 #[test]
 fn test_require_plate_change_free_given_a_claimed_plate_refuses() {
-    let in_use = plates_in_use_owned(&[solo("4"), solo("5")]);
+    let entries = vec![solo("4"), solo("5")];
+    let in_use = plates_in_use(&entries);
 
     assert_eq!(
         require_plate_change_free(&in_use, "5", "4"),
@@ -544,7 +536,8 @@ fn test_require_plate_change_free_given_a_claimed_plate_refuses() {
 
 #[test]
 fn test_require_plate_change_free_given_a_free_plate_accepts() {
-    let in_use = plates_in_use_owned(&[solo("4")]);
+    let entries = vec![solo("4")];
+    let in_use = plates_in_use(&entries);
 
     assert_eq!(require_plate_change_free(&in_use, "8", "4"), Ok(()));
 }

@@ -13,7 +13,9 @@ use rivercrossing_store::Store;
 use rstest::rstest;
 use serde_json::json;
 
-use super::{Cue, RIDE_STARTED, finish, miss_entered, plate_entered, reopen, start, stop, undo};
+use super::{
+    Cue, FieldAction, RIDE_STARTED, finish, miss_entered, plate_entered, reopen, start, stop, undo,
+};
 
 /// The ride name every fixture uses.
 const RIDE_NAME: &str = "GORBA EPIC 2026";
@@ -176,8 +178,7 @@ fn test_plate_entered_given_a_known_plate_records_and_buzzes() -> Result<(), Str
         super::EntryOutcome {
             notice: Some("Recorded plate 101".to_owned()),
             cue: Some(Cue::Recorded),
-            keep_field: false,
-            cleared: true,
+            field: FieldAction::Clear,
         }
     );
     assert_eq!(engine.crossings().len(), 1);
@@ -198,8 +199,7 @@ fn test_plate_entered_given_an_unknown_plate_keeps_the_field_and_buzzes() -> Res
         super::EntryOutcome {
             notice: Some("Unknown plate 999".to_owned()),
             cue: Some(Cue::Error),
-            keep_field: true,
-            cleared: false,
+            field: FieldAction::Keep,
         }
     );
     assert_eq!(engine.crossings().len(), 0);
@@ -218,7 +218,7 @@ fn test_plate_entered_given_a_stopped_ride_refuses_and_keeps_the_field() -> Resu
     // Assert
     assert_eq!(outcome.notice.as_deref(), Some("The ride is stopped"));
     assert_eq!(outcome.cue, Some(Cue::Error));
-    assert_eq!(outcome.keep_field, true);
+    assert_eq!(outcome.field, FieldAction::Keep);
     Ok(())
 }
 
@@ -233,7 +233,7 @@ fn test_plate_entered_given_a_draft_ride_refuses_and_keeps_the_field() -> Result
     // Assert
     assert_eq!(outcome.notice.as_deref(), Some("The ride is not running"));
     assert_eq!(outcome.cue, Some(Cue::Error));
-    assert_eq!(outcome.keep_field, true);
+    assert_eq!(outcome.field, FieldAction::Keep);
     Ok(())
 }
 
@@ -252,8 +252,8 @@ fn test_plate_entered_given_blank_input_is_silent_and_refocuses(
     // Assert
     assert_eq!(outcome.notice, None);
     assert_eq!(outcome.cue, None);
-    assert_eq!(outcome.keep_field, false);
-    assert_eq!(outcome.cleared, false);
+    assert_eq!(outcome.field, FieldAction::Leave);
+    assert_eq!(outcome.field, FieldAction::Leave);
     assert_eq!(engine.crossings().len(), 0);
     Ok(())
 }
@@ -272,7 +272,7 @@ fn test_plate_entered_given_a_short_lap_flags_and_buzzes() -> Result<(), String>
         Some("Recorded plate 101 — short lap flagged for review")
     );
     assert_eq!(outcome.cue, Some(Cue::Flagged));
-    assert_eq!(outcome.cleared, true);
+    assert_eq!(outcome.field, FieldAction::Clear);
     Ok(())
 }
 
@@ -292,8 +292,7 @@ fn test_miss_entered_logs_the_miss() -> Result<(), String> {
         super::EntryOutcome {
             notice: Some("Plate missed — logged for later entry".to_owned()),
             cue: Some(Cue::Error),
-            keep_field: false,
-            cleared: true,
+            field: FieldAction::Clear,
         }
     );
     assert_eq!(engine.pending_misses().len(), 1);
@@ -317,7 +316,7 @@ fn test_miss_entered_given_a_draft_ride_refuses_and_keeps_the_field() -> Result<
         Some("Miss not recorded: cannot record miss from draft")
     );
     assert_eq!(outcome.cue, Some(Cue::Error));
-    assert_eq!(outcome.keep_field, true);
+    assert_eq!(outcome.field, FieldAction::Keep);
     assert_eq!(engine.pending_misses().len(), 0);
     Ok(())
 }
@@ -370,7 +369,7 @@ fn test_undo_given_nothing_to_undo_only_notices() -> Result<(), String> {
         outcome.notice.as_deref(),
         Some("Undo unavailable: nothing to undo")
     );
-    assert_eq!(outcome.keep_field, false);
+    assert_eq!(outcome.field, FieldAction::Leave);
     Ok(())
 }
 

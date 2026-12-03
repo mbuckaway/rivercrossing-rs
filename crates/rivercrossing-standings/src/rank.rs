@@ -49,7 +49,7 @@ pub fn rank(results: &[EntryResult], order: &[TieBreak]) -> Result<Vec<Placed>, 
     active.sort_by(|left, right| compare(&right.hand, &left.hand));
     let mut runs: Vec<Vec<EntryResult>> = Vec::new();
     for group in hand_groups(active) {
-        runs.extend(resolved_runs(&group, order)?);
+        runs.extend(resolved_runs(group, order)?);
     }
     Ok(place_runs(runs))
 }
@@ -128,7 +128,6 @@ fn dns_placed(result: &EntryResult) -> Placed {
         place: None,
         result: result.clone(),
         tie_note: None,
-        draw_required: false,
     }
 }
 
@@ -152,24 +151,28 @@ fn holds_same_hand(group: &[EntryResult], result: &EntryResult) -> bool {
 }
 
 /// Split one hand-tie *group* into place runs under *order*.
+///
+/// The group arrives by value, so each row is cloned once, into its keyed
+/// entry, rather than once into the group and again into the keyed entry.
 fn resolved_runs(
-    group: &[EntryResult],
+    group: Vec<EntryResult>,
     order: &[TieBreak],
 ) -> Result<Vec<Vec<EntryResult>>, StandingsError> {
     let criteria = resolvers(order);
     let drawn = order.contains(&TieBreak::HighCard)
         && group.iter().all(|result| result.tiebreak_card.is_some());
-    let mut keyed: Vec<(SortKey, EntryResult)> = group
-        .iter()
-        .map(|result| (base_key(result, &criteria), result.clone()))
-        .collect();
-    if drawn {
-        // `drawn` guarantees one card per entry, so this zip pairs every key
-        // with the card of the entry it came from.
-        let cards = group
+    let draw_cards: Option<Vec<Card>> = drawn.then(|| {
+        group
             .iter()
-            .filter_map(|result| result.tiebreak_card.as_ref());
-        for ((key, _), card) in keyed.iter_mut().zip(cards) {
+            .filter_map(|result| result.tiebreak_card.clone())
+            .collect()
+    });
+    let mut keyed: Vec<(SortKey, EntryResult)> = group
+        .into_iter()
+        .map(|result| (base_key(&result, &criteria), result))
+        .collect();
+    if let Some(cards) = draw_cards {
+        for ((key, _), card) in keyed.iter_mut().zip(&cards) {
             key.push(negated_draw_key(card)?);
         }
     }
@@ -250,7 +253,6 @@ pub(crate) fn place_runs(runs: Vec<Vec<EntryResult>>) -> Vec<Placed> {
             place: Some(place),
             result,
             tie_note: tie_note.clone(),
-            draw_required: is_draw,
         }));
         place = place.saturating_add(width);
     }

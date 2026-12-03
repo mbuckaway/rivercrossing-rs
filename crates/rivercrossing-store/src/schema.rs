@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The current SQLite schema and the version gate.
+//! The current `SQLite` schema and the version gate.
 //!
 //! [`apply_pragmas`] runs once per opened connection and must run before any
 //! transaction. [`ensure_schema`] bootstraps the ledger and then creates,
@@ -146,7 +146,7 @@ pub(crate) const SCHEMA_STATEMENTS: [&str; 8] = [
     ",
 ];
 
-/// The five SQLite failure texts that a retried open may see.
+/// The five `SQLite` failure texts that a retried open may see.
 const TRANSIENT_OPEN_ERRORS: [&str; 5] = [
     "disk I/O error",
     "database is locked",
@@ -157,13 +157,13 @@ const TRANSIENT_OPEN_ERRORS: [&str; 5] = [
 
 /// Apply the spec PRAGMAs to one connection.
 ///
-/// Call once per opened connection, before any transaction: SQLite ignores
+/// Call once per opened connection, before any transaction: `SQLite` ignores
 /// `PRAGMA foreign_keys` inside a transaction. `journal_mode` persists in the
 /// file; `synchronous` and `foreign_keys` are per-connection settings.
 ///
 /// # Errors
 ///
-/// Return a [`StoreError::Sqlite`] failure if SQLite rejects a PRAGMA.
+/// Return a [`StoreError::Sqlite`] failure if `SQLite` rejects a PRAGMA.
 pub fn apply_pragmas(conn: &Connection) -> Result<(), StoreError> {
     conn.query_row("PRAGMA journal_mode = WAL", [], |row| {
         row.get::<_, String>(0)
@@ -183,7 +183,7 @@ pub fn apply_pragmas(conn: &Connection) -> Result<(), StoreError> {
 ///
 /// Return [`StoreError::SchemaVersionMismatch`] for a file stamped newer than
 /// this build, [`StoreError::InvalidRow`] for an unreadable ledger value, and
-/// a SQLite or migration failure when a step fails.
+/// a `SQLite` or migration failure when a step fails.
 pub fn ensure_schema(conn: &mut Connection) -> Result<(), StoreError> {
     conn.execute_batch(SCHEMA_VERSION_DDL)?;
     let current = current_version(conn)?;
@@ -235,13 +235,13 @@ fn create_schema(conn: &mut Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Return whether *text* names a transient SQLite open failure.
+/// Return whether *text* names a transient `SQLite` open failure.
 ///
 /// `Store::open` retries on these five conditions only; a schema conflict or
 /// a missing file fails on the first attempt. The predicate takes the error
 /// text, so a unit test drives it without a real I/O fault.
 #[must_use]
-pub fn is_transient_open_error(text: &str) -> bool {
+pub(crate) fn is_transient_open_error(text: &str) -> bool {
     TRANSIENT_OPEN_ERRORS
         .iter()
         .any(|needle| text.contains(needle))

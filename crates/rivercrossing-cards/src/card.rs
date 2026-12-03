@@ -32,7 +32,7 @@ impl Suit {
 
     /// Return the code letter of this suit.
     #[must_use]
-    pub(crate) const fn letter(self) -> char {
+    pub const fn letter(self) -> char {
         match self {
             Self::Clubs => 'C',
             Self::Diamonds => 'D',
@@ -136,7 +136,7 @@ impl Rank {
 
     /// Return the code token of this rank.
     #[must_use]
-    pub(crate) const fn token(self) -> &'static str {
+    pub const fn token(self) -> &'static str {
         match self {
             Self::Two => "2",
             Self::Three => "3",
@@ -235,6 +235,20 @@ impl Card {
     #[must_use]
     pub const fn is_joker(&self) -> bool {
         matches!(self, Self::Joker)
+    }
+}
+
+impl std::fmt::Display for Card {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.code())
+    }
+}
+
+impl std::str::FromStr for Card {
+    type Err = CardsError;
+
+    fn from_str(code: &str) -> Result<Self, Self::Err> {
+        Self::parse(code)
     }
 }
 

@@ -10,7 +10,7 @@
 //! control for carries through unchanged.
 
 use craft::theme::Variants;
-use rivercrossing_store::settings::AppSettings;
+use rivercrossing_store::AppSettings;
 
 #[cfg(test)]
 mod tests;
@@ -64,6 +64,9 @@ const AVG_SPEED_NOT_A_NUMBER: &str = "Average rider speed must be a number";
 /// The refusal for an average rider speed below the floor.
 const AVG_SPEED_BELOW_FLOOR: &str = "Average rider speed must be at least 1 km/h";
 
+/// The refusal for an average rider speed above the ceiling.
+const AVG_SPEED_ABOVE_CEILING: &str = "Average rider speed must be at most 200 km/h";
+
 /// The settings dialog's six control values.
 #[expect(
     clippy::struct_excessive_bools,
@@ -116,8 +119,9 @@ pub(crate) fn from_settings(settings: &AppSettings) -> FormValues {
 /// is refused and leaves the stored value alone; a theme id that names no
 /// built-in theme is refused the same way. A non-finite average rider speed is
 /// refused and leaves the stored value alone; a value below 1 km/h is floored
-/// to 1 km/h and refused. Every other setting carries through unchanged. An
-/// empty list means the form was accepted.
+/// to 1 km/h and refused, and a value above 200 km/h is capped at 200 km/h and
+/// refused. Every other setting carries through unchanged. An empty list means
+/// the form was accepted.
 #[must_use]
 pub(crate) fn apply(values: &FormValues, settings: &mut AppSettings) -> Vec<String> {
     let mut messages = Vec::new();
@@ -153,8 +157,10 @@ pub(crate) fn apply(values: &FormValues, settings: &mut AppSettings) -> Vec<Stri
     if values.avg_speed_kmh.is_finite() {
         if values.avg_speed_kmh < MIN_AVG_SPEED {
             messages.push(AVG_SPEED_BELOW_FLOOR.to_owned());
+        } else if values.avg_speed_kmh > MAX_AVG_SPEED {
+            messages.push(AVG_SPEED_ABOVE_CEILING.to_owned());
         }
-        settings.avg_speed_kmh = values.avg_speed_kmh.max(MIN_AVG_SPEED);
+        settings.avg_speed_kmh = values.avg_speed_kmh.clamp(MIN_AVG_SPEED, MAX_AVG_SPEED);
     } else {
         messages.push(AVG_SPEED_NOT_A_NUMBER.to_owned());
     }

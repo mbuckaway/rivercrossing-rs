@@ -23,7 +23,7 @@ use rivercrossing_ride::{
 use rivercrossing_roster::roster::Roster;
 use rivercrossing_standings::hand_name::hand_name;
 use rivercrossing_standings::rank::rank_by_kind;
-use rivercrossing_standings::{LIVE_TIEBREAK_ORDER, Placed, ZeroLapMode};
+use rivercrossing_standings::{LIVE_TIEBREAK_ORDER, Placed, StandingsError, ZeroLapMode};
 
 use super::data_source::card_text;
 
@@ -131,7 +131,8 @@ pub(crate) fn standings_model(
     show_dns_riders: bool,
     export_watermark: Option<usize>,
 ) -> Result<StandingsModel, String> {
-    let (teams, solo) = ranked_sections(engine, tiebreak_order, show_dns_riders)?;
+    let (teams, solo) = ranked_sections(engine, tiebreak_order, show_dns_riders)
+        .map_err(|error| error.to_string())?;
     Ok(StandingsModel {
         teams: teams.iter().map(row_model).collect(),
         solo: solo.iter().map(row_model).collect(),
@@ -151,11 +152,11 @@ pub(crate) fn ranked_sections(
     engine: &RideEngine<Roster, SystemClock>,
     tiebreak_order: [TieBreak; 3],
     show_dns_riders: bool,
-) -> Result<(Vec<Placed>, Vec<Placed>), String> {
+) -> Result<(Vec<Placed>, Vec<Placed>), StandingsError> {
     let (order, zero_laps) = ranking_rule(engine.state(), tiebreak_order, show_dns_riders);
     let entries: Vec<rivercrossing_standings::EntryResult> =
         engine.snapshot().iter().map(Into::into).collect();
-    rank_by_kind(&entries, &order, zero_laps).map_err(|error| error.to_string())
+    rank_by_kind(&entries, &order, zero_laps)
 }
 
 /// Return the order and zero-lap mode that *status* ranks under.

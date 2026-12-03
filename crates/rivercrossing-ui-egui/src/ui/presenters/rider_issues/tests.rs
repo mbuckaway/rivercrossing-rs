@@ -12,7 +12,8 @@ use rivercrossing_roster::types::{Entry, Rider};
 use rstest::rstest;
 
 use super::{
-    IssueActions, IssueKind, IssueRow, actions, assign_plate, convert_to_solo, renumber, rows,
+    IssueActions, IssueEditor, IssueKind, IssueRow, actions, assign_plate, convert_to_solo,
+    renumber, rows,
 };
 
 /// The seat seed every fixture ride stores.
@@ -113,6 +114,7 @@ fn stale_row(kind: IssueKind) -> IssueRow {
         plate: "999".to_owned(),
         name: "Ghost".to_owned(),
         detail: "ghost".to_owned(),
+        has_riders: false,
     }
 }
 
@@ -135,30 +137,35 @@ fn test_rows_lists_each_supported_defect_with_its_entry_plate_and_text() -> Resu
                 plate: "101".to_owned(),
                 name: "Lone Wolf".to_owned(),
                 detail: "team size must be at least 2, got 1".to_owned(),
+                has_riders: true,
             },
             IssueRow {
                 kind: IssueKind::MissingName,
                 plate: "7".to_owned(),
                 name: String::new(),
                 detail: "missing name".to_owned(),
+                has_riders: true,
             },
             IssueRow {
                 kind: IssueKind::MissingNumber,
                 plate: "9".to_owned(),
                 name: "Grace Hopper".to_owned(),
                 detail: "missing plate".to_owned(),
+                has_riders: true,
             },
             IssueRow {
                 kind: IssueKind::DuplicateName,
                 plate: "12".to_owned(),
                 name: "Ada Lovelace".to_owned(),
                 detail: "duplicate rider name Ada Lovelace".to_owned(),
+                has_riders: true,
             },
             IssueRow {
                 kind: IssueKind::DuplicateNumber,
                 plate: "21".to_owned(),
                 name: "Bo Two".to_owned(),
                 detail: "duplicate plate 21".to_owned(),
+                has_riders: true,
             },
         ]
     );
@@ -231,26 +238,6 @@ fn test_rows_skips_the_near_duplicate_team_kind() -> Result<(), String> {
     Ok(())
 }
 
-#[rstest]
-#[case(IssueKind::TeamOfOne, "team-of-one")]
-#[case(IssueKind::MissingName, "missing-name")]
-#[case(IssueKind::MissingNumber, "missing-number")]
-#[case(IssueKind::DuplicateName, "duplicate-name")]
-#[case(IssueKind::DuplicateNumber, "duplicate-number")]
-fn test_issue_kind_as_str_returns_the_oracle_spelling(
-    #[case] kind: IssueKind,
-    #[case] expected: &str,
-) {
-    // Arrange
-    // (the case supplies the kind and its spelling)
-
-    // Act
-    let spelling = kind.as_str();
-
-    // Assert
-    assert_eq!(spelling, expected);
-}
-
 // --------------------------------------------------------------- actions
 
 #[test]
@@ -266,7 +253,7 @@ fn test_actions_open_the_team_editor_for_a_team_of_one() -> Result<(), String> {
     assert_eq!(
         gate,
         IssueActions {
-            open_editor: Some("team"),
+            open_editor: IssueEditor::Team,
             convert_solo: true,
             assign_plate: false,
             renumber: false,
@@ -291,7 +278,7 @@ fn test_actions_open_the_rider_editor_for_every_other_kind(
     let gate = actions(&roster, &row);
 
     // Assert
-    assert_eq!(gate.open_editor, Some("rider"));
+    assert_eq!(gate.open_editor, IssueEditor::Rider);
     Ok(())
 }
 
@@ -308,7 +295,7 @@ fn test_actions_enable_the_assign_plate_fix_for_a_missing_number() -> Result<(),
     assert_eq!(
         gate,
         IssueActions {
-            open_editor: Some("rider"),
+            open_editor: IssueEditor::Rider,
             convert_solo: false,
             assign_plate: true,
             renumber: false,
@@ -330,7 +317,7 @@ fn test_actions_enable_the_renumber_fix_for_a_duplicate_number() -> Result<(), S
     assert_eq!(
         gate,
         IssueActions {
-            open_editor: Some("rider"),
+            open_editor: IssueEditor::Rider,
             convert_solo: false,
             assign_plate: false,
             renumber: true,

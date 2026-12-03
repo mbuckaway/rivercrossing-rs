@@ -9,7 +9,7 @@
 
 use craft::theme::Variants;
 use pretty_assertions::assert_eq;
-use rivercrossing_store::settings::{AppSettings, default_settings};
+use rivercrossing_store::{AppSettings, default_settings};
 use rstest::rstest;
 
 use super::{
@@ -54,7 +54,7 @@ fn decorated_settings() -> AppSettings {
         publish_all_cards: false,
         wp_url: "https://blog.example.com".to_owned(),
         wp_username: "race-ops".to_owned(),
-        wp_password: "example-value".to_owned(),
+        wp_password: "example-value".to_owned().into(),
         wp_parent: "2026 Results".to_owned(),
         wp_status: "publish".to_owned(),
         wp_kind: "podium".to_owned(),
@@ -361,6 +361,43 @@ fn test_settings_form_apply_given_the_speed_floor_accepts_it() {
     // Assert
     assert_eq!(messages, Vec::<String>::new());
     assert_eq!(settings.avg_speed_kmh, 1.0);
+}
+
+#[test]
+fn test_settings_form_apply_given_the_speed_ceiling_accepts_it() {
+    // Arrange
+    let mut settings = default_settings();
+    let form = FormValues {
+        avg_speed_kmh: 200.0,
+        ..valid_form()
+    };
+
+    // Act
+    let messages = apply(&form, &mut settings);
+
+    // Assert
+    assert_eq!(messages, Vec::<String>::new());
+    assert_eq!(settings.avg_speed_kmh, 200.0);
+}
+
+#[test]
+fn test_settings_form_apply_given_a_speed_above_the_ceiling_caps_it_and_refuses() {
+    // Arrange
+    let mut settings = default_settings();
+    let form = FormValues {
+        avg_speed_kmh: 200.5,
+        ..valid_form()
+    };
+
+    // Act
+    let messages = apply(&form, &mut settings);
+
+    // Assert
+    assert_eq!(
+        messages,
+        vec!["Average rider speed must be at most 200 km/h".to_owned()]
+    );
+    assert_eq!(settings.avg_speed_kmh, 200.0);
 }
 
 #[test]

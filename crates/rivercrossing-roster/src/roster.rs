@@ -30,6 +30,8 @@ pub const MIN_TEAM_SIZE: u32 = 2;
 pub const MIN_TEAM_SIZE_USIZE: usize = MIN_TEAM_SIZE as usize;
 /// The largest team that the ride setup accepts (R-12).
 const MAX_TEAM_SIZE_LIMIT: u32 = 10;
+/// The number of natural decks in the seeded team-logo sequence.
+const LOGO_DECK_COUNT: u8 = 1;
 
 /// The fields that a create-team form collects.
 ///
@@ -106,8 +108,8 @@ pub struct Roster {
     status: RideStatus,
     /// The ride's team policy (R-11).
     entry_mode: EntryMode,
-    /// The ride's largest team (R-12).
-    max_team_size: u32,
+    /// The ride's largest team (R-12), validated to 2..=10.
+    max_team_size: u8,
     /// The ride's plate policy (R-16).
     plate_model: PlateModel,
     /// The team-logo shuffle seed, when the ride has one.
@@ -132,7 +134,7 @@ impl Roster {
         plate_model: PlateModel,
         team_logo_seed: Option<u64>,
     ) -> Result<Self, RosterError> {
-        require_max_team_size(max_team_size)?;
+        let max_team_size = validated_max_team_size(max_team_size)?;
         Ok(Self {
             entries: Vec::new(),
             retired: Vec::new(),
@@ -195,15 +197,14 @@ impl Roster {
     /// Return this ride's largest team (R-12).
     #[must_use]
     pub fn max_team_size(&self) -> u32 {
-        self.max_team_size
+        u32::from(self.max_team_size)
     }
 
     /// Return this ride's largest team as the `usize` that a rider count uses.
     ///
-    /// The ride-setup validation keeps `max_team_size` inside 2..=10, so the
-    /// conversion can never saturate on any supported target.
+    /// The stored ceiling is a byte, so the widening conversion is total.
     pub(crate) fn max_team_size_usize(&self) -> usize {
-        usize::try_from(self.max_team_size).unwrap_or(usize::MAX)
+        usize::from(self.max_team_size)
     }
 
     /// Return this ride's plate policy (R-16).
@@ -238,7 +239,7 @@ impl Roster {
         max_team_size: u32,
         plate_model: PlateModel,
     ) -> Result<(), RosterError> {
-        require_max_team_size(max_team_size)?;
+        let max_team_size = validated_max_team_size(max_team_size)?;
         self.entry_mode = entry_mode;
         self.max_team_size = max_team_size;
         self.plate_model = plate_model;
@@ -259,7 +260,7 @@ impl Roster {
         self.entries
             .iter()
             .chain(self.retired.iter())
-            .find(|entry| entry.key == key)
+            .find(|entry| entry.key.0 == key)
     }
 
     /// Return one past the highest numeric plate in use.
@@ -587,7 +588,7 @@ impl Roster {
     /// has left draft.
     pub fn delete_entry(&mut self, id: &EntryId) -> Result<(), RosterError> {
         let status = self.status;
-        let Some(entry) = self.entries.iter().find(|entry| entry.key == id.0) else {
+        let Some(entry) = self.entries.iter().find(|entry| entry.key.0 == id.0) else {
             return Err(entry_not_found(id));
         };
         if !lock::can_delete_entry(status, entry.has_data) {
@@ -597,7 +598,7 @@ impl Roster {
         }
         let plate = entry.plate.clone();
         let display_name = entry.display_name.clone();
-        self.entries.retain(|entry| entry.key != id.0);
+        self.entries.retain(|entry| entry.key.0 != id.0);
         self.log(
             "delete_entry",
             json!({"plate": plate, "display_name": display_name}),
@@ -643,28 +644,28 @@ impl Roster {
     pub fn change_solo_plate(&mut self, id: &EntryId, plate: &str) -> Result<(), RosterError> {
         let status = self.status;
         let model = self.plate_model;
-        let in_use = plates::plates_in_use_owned(&self.entries);
-        let Some(index) = self.entries.iter().position(|entry| entry.key == id.0) else {
+        let Some((index, kind, old_plate, display_name)) = self.entry_facts(id) else {
             return Err(entry_not_found(id));
         };
         if !lock::can_edit_structure(status) {
             return Err(plates_locked(status));
         }
-        #[expect(
-            clippy::indexing_slicing,
-            reason = "the index came from the same, unmodified entry vector"
-        )]
-        let entry = &mut self.entries[index];
-        if entry.kind != EntryType::Solo {
+        if kind != EntryType::Solo {
             return Err(RosterError::InvalidMove {
                 message: "change_solo_plate requires a solo entry".to_owned(),
             });
         }
         plates::require_plate_nonempty(plate)?;
         plates::require_whole_plate(plate)?;
-        let old_plate = entry.plate.clone();
-        plates::require_plate_change_free(&in_use, plate, &old_plate)?;
-        let display_name = entry.display_name.clone();
+        {
+            let in_use = plates::plates_in_use(&self.entries);
+            plates::require_plate_change_free(&in_use, plate, &old_plate)?;
+        }
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "the index came from the same, unmodified entry vector"
+        )]
+        let entry = &mut self.entries[index];
         plate.clone_into(&mut entry.plate);
         if model == PlateModel::RiderPooled {
             for rider in &mut entry.riders {
@@ -702,10 +703,10 @@ impl Roster {
     ) -> Result<(), RosterError> {
         let status = self.status;
         let model = self.plate_model;
-        let in_use = plates::plates_in_use_owned(&self.entries);
-        let Some((index, old_plate)) =
+        let Some((index, kind, old_plate)) =
             self.entries.iter().enumerate().find_map(|(index, entry)| {
-                member_rider_plate(entry, rider_plate).map(|plate| (index, plate.to_owned()))
+                member_rider_plate(entry, rider_plate)
+                    .map(|plate| (index, entry.kind, plate.to_owned()))
             })
         else {
             return Err(rider_not_found());
@@ -713,19 +714,22 @@ impl Roster {
         if !lock::can_edit_structure(status) {
             return Err(plates_locked(status));
         }
-        #[expect(
-            clippy::indexing_slicing,
-            reason = "the index came from the same, unmodified entry vector"
-        )]
-        let entry = &mut self.entries[index];
-        if model != PlateModel::RiderPooled || entry.kind != EntryType::Team {
+        if model != PlateModel::RiderPooled || kind != EntryType::Team {
             return Err(RosterError::InvalidMove {
                 message: "change_pooled_rider_plate requires a rider_pooled team member".to_owned(),
             });
         }
         plates::require_plate_nonempty(plate)?;
         plates::require_whole_plate(plate)?;
-        plates::require_plate_change_free(&in_use, plate, &old_plate)?;
+        {
+            let in_use = plates::plates_in_use(&self.entries);
+            plates::require_plate_change_free(&in_use, plate, &old_plate)?;
+        }
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "the index came from the same, unmodified entry vector"
+        )]
+        let entry = &mut self.entries[index];
         let rider_name = rename_member(entry, rider_plate, plate);
         plates::recompute_pooled_plate(entry);
         self.log(
@@ -753,19 +757,13 @@ impl Roster {
     pub fn change_team_plate(&mut self, id: &EntryId, plate: &str) -> Result<(), RosterError> {
         let status = self.status;
         let model = self.plate_model;
-        let in_use = plates::plates_in_use_owned(&self.entries);
-        let Some(index) = self.entries.iter().position(|entry| entry.key == id.0) else {
+        let Some((index, kind, old_plate, display_name)) = self.entry_facts(id) else {
             return Err(entry_not_found(id));
         };
         if !lock::can_edit_structure(status) {
             return Err(plates_locked(status));
         }
-        #[expect(
-            clippy::indexing_slicing,
-            reason = "the index came from the same, unmodified entry vector"
-        )]
-        let entry = &mut self.entries[index];
-        if entry.kind != EntryType::Team {
+        if kind != EntryType::Team {
             return Err(RosterError::InvalidMove {
                 message: "change_team_plate requires a team entry; use change_solo_plate"
                     .to_owned(),
@@ -779,9 +777,15 @@ impl Roster {
         }
         plates::require_plate_nonempty(plate)?;
         plates::require_whole_plate(plate)?;
-        let old_plate = entry.plate.clone();
-        plates::require_plate_change_free(&in_use, plate, &old_plate)?;
-        let display_name = entry.display_name.clone();
+        {
+            let in_use = plates::plates_in_use(&self.entries);
+            plates::require_plate_change_free(&in_use, plate, &old_plate)?;
+        }
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "the index came from the same, unmodified entry vector"
+        )]
+        let entry = &mut self.entries[index];
         plate.clone_into(&mut entry.plate);
         self.log(
             "change_team_plate",
@@ -871,12 +875,28 @@ impl Roster {
 
     // ------------------------------------------------------------ helpers
 
+    /// Return the live entry's index, kind, plate and display name.
+    fn entry_facts(&self, id: &EntryId) -> Option<(usize, EntryType, String, String)> {
+        self.entries
+            .iter()
+            .enumerate()
+            .find(|(_, entry)| entry.key.0 == id.0)
+            .map(|(index, entry)| {
+                (
+                    index,
+                    entry.kind,
+                    entry.plate.clone(),
+                    entry.display_name.clone(),
+                )
+            })
+    }
+
     /// Borrow the live or retired entry that *id* names.
     pub(crate) fn entry_mut(&mut self, id: &EntryId) -> Option<&mut Entry> {
-        if let Some(index) = self.entries.iter().position(|entry| entry.key == id.0) {
+        if let Some(index) = self.entries.iter().position(|entry| entry.key.0 == id.0) {
             return self.entries.get_mut(index);
         }
-        self.retired.iter_mut().find(|entry| entry.key == id.0)
+        self.retired.iter_mut().find(|entry| entry.key.0 == id.0)
     }
 
     /// Return the live entries as a mutable list, for the moves' member edits.
@@ -908,7 +928,7 @@ impl Roster {
     /// A key that names no live entry does nothing, because a caller dissolves
     /// only an entry it has just emptied.
     pub(crate) fn dissolve_emptied(&mut self, id: &EntryId) {
-        let Some(index) = self.entries.iter().position(|entry| entry.key == id.0) else {
+        let Some(index) = self.entries.iter().position(|entry| entry.key.0 == id.0) else {
             return;
         };
         let entry = self.entries.remove(index);
@@ -967,16 +987,21 @@ impl Roster {
     }
 }
 
-/// Check the ride-wide team ceiling (R-12).
-fn require_max_team_size(max_team_size: u32) -> Result<(), RosterError> {
-    if (MIN_TEAM_SIZE..=MAX_TEAM_SIZE_LIMIT).contains(&max_team_size) {
-        return Ok(());
+/// Check the ride-wide team ceiling (R-12) and return it as the stored byte.
+///
+/// A ceiling that does not fit a byte is out of range too, so one refusal
+/// covers both the bound and the stored representation.
+fn validated_max_team_size(max_team_size: u32) -> Result<u8, RosterError> {
+    match u8::try_from(max_team_size) {
+        Ok(ceiling) if (MIN_TEAM_SIZE..=MAX_TEAM_SIZE_LIMIT).contains(&u32::from(ceiling)) => {
+            Ok(ceiling)
+        }
+        _ => Err(RosterError::TeamSize {
+            message: format!(
+                "max_team_size must be between {MIN_TEAM_SIZE} and {MAX_TEAM_SIZE_LIMIT}, got {max_team_size}"
+            ),
+        }),
     }
-    Err(RosterError::TeamSize {
-        message: format!(
-            "max_team_size must be between {MIN_TEAM_SIZE} and {MAX_TEAM_SIZE_LIMIT}, got {max_team_size}"
-        ),
-    })
 }
 
 /// Return the seeded logo deck for `team_logo_seed`, or an empty deck.
@@ -984,7 +1009,7 @@ fn build_logo_codes(team_logo_seed: Option<u64>) -> Vec<String> {
     let Some(seed) = team_logo_seed else {
         return Vec::new();
     };
-    seeded_card_codes(seed, 1)
+    seeded_card_codes(seed, LOGO_DECK_COUNT)
         .iter()
         .map(rivercrossing_cards::Card::code)
         .collect()

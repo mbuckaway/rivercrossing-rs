@@ -10,6 +10,7 @@ use rivercrossing_standings::StandingsError;
 /// plate from an unnameable hand, a template failure and an unreadable
 /// record.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum ExportError {
     /// A roster plate is not numeric, so the record cannot hold it as an
     /// integer.

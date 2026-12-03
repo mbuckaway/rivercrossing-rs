@@ -21,7 +21,7 @@ use super::{
     AppState, ExportPresence, LoadedRide, NativeTask, PendingNative, RiderSelection, SetupRadios,
     new_ride_seed, open_failure,
 };
-use crate::ui::action::effect::{DispatchError, Effect};
+use crate::ui::action::effect::DispatchError;
 use crate::ui::action::enable::{GateState, RidePhase};
 use crate::ui::action::id::{
     ActionId, MI_ALL_CARDS, MI_BACKUP_NOW, MI_CHECK_RIDER_ISSUES, MI_DENSITY_COMFORTABLE,
@@ -31,10 +31,11 @@ use crate::ui::action::id::{
     MI_TEXT_SIZE_LARGE, MI_TEXT_SIZE_MEDIUM, MI_TEXT_SIZE_SMALL, MI_TEXT_SIZE_TINY, MI_TIME_BOARD,
     MI_UNDO_CROSSING, WX_ID_ABOUT, WX_ID_EXIT,
 };
-use crate::ui::action::spec::{CheckKind, CommandId, NativeDialog};
+use crate::ui::action::spec::{CheckKind, CommandId, NativeDialog, Target};
 use crate::ui::dialogs::stack::DialogError;
 use crate::ui::dialogs::stack::Focus;
 use crate::ui::presenters::console::RIDE_STARTED;
+use crate::ui::presenters::publish_wordpress::{PublishForm, PublishKind};
 use crate::ui::presenters::rider_issues;
 use crate::ui::presenters::riders::CsvConflict;
 use crate::ui::presenters::simulator;
@@ -343,7 +344,7 @@ fn test_act_opens_the_setup_dialog_at_its_first_field() {
     let result = state.act(MI_NEW_RIDE);
 
     // Assert
-    assert_eq!(result, Ok(Effect::OpenWindow("ride_setup_dlg")));
+    assert_eq!(result, Ok(Target::Window("ride_setup_dlg")));
     assert_eq!(
         state.dialogs.top().map(|dialog| dialog.id),
         Some("ride_setup_dlg")
@@ -393,7 +394,7 @@ fn test_the_import_riders_csv_row_asks_for_the_picker() -> Result<(), String> {
     let result = state.act(MI_IMPORT_CSV);
 
     // Assert
-    assert_eq!(result, Ok(Effect::OpenWindow("csv_preview_dlg")));
+    assert_eq!(result, Ok(Target::Window("csv_preview_dlg")));
     assert!(state.choose_csv);
     assert_eq!(state.notice, None);
     assert_eq!(state.dialogs.top(), None);
@@ -439,7 +440,7 @@ fn test_act_toggles_each_check_and_saves(
     let result = state.act(id);
 
     // Assert
-    assert_eq!(result, Ok(Effect::ToggleCheck(check)));
+    assert_eq!(result, Ok(Target::Check(check)));
     assert_eq!(setting_value(&state, check), !before);
     let (stored, warnings) = rivercrossing_store::load_settings(&state.settings_path);
     assert_eq!(stored, state.settings);
@@ -461,7 +462,7 @@ fn test_act_sets_each_density(
     let result = state.act(id);
 
     // Assert
-    assert_eq!(result, Ok(Effect::SetDensity(spelling)));
+    assert_eq!(result, Ok(Target::Density(spelling)));
     assert_eq!(state.settings.density, spelling);
     let (stored, warnings) = rivercrossing_store::load_settings(&state.settings_path);
     assert_eq!(stored.density, spelling);
@@ -485,7 +486,7 @@ fn test_act_sets_each_text_size(
     let result = state.act(id);
 
     // Assert
-    assert_eq!(result, Ok(Effect::SetTextSize(spelling)));
+    assert_eq!(result, Ok(Target::TextSize(spelling)));
     assert_eq!(state.settings.text_size, spelling);
     let (stored, warnings) = rivercrossing_store::load_settings(&state.settings_path);
     assert_eq!(stored.text_size, spelling);
@@ -508,7 +509,7 @@ fn test_act_queues_the_undo_native_confirm() -> Result<(), String> {
     // Assert
     assert_eq!(
         result,
-        Ok(Effect::OpenNative {
+        Ok(Target::Native {
             dialog: NativeDialog::Danger,
             then: CommandId::UndoCrossing,
         })
@@ -532,7 +533,7 @@ fn test_act_queues_a_plain_command() {
     let result = state.act(MI_BACKUP_NOW);
 
     // Assert
-    assert_eq!(result, Ok(Effect::RunCommand(CommandId::BackupNow)));
+    assert_eq!(result, Ok(Target::Command(CommandId::BackupNow)));
     assert_eq!(state.pending_command, Some(CommandId::BackupNow));
 }
 
@@ -546,7 +547,7 @@ fn test_act_opens_the_results_window_in_any_state() -> Result<(), String> {
     let result = state.act(MI_STANDINGS);
 
     // Assert
-    assert_eq!(result, Ok(Effect::OpenWindow("results_dlg")));
+    assert_eq!(result, Ok(Target::Window("results_dlg")));
     assert_eq!(
         state.dialogs.top().map(|dialog| dialog.id),
         Some("results_dlg")
@@ -600,7 +601,7 @@ fn test_a_failed_settings_save_keeps_the_toggle_and_posts_the_notice() -> Result
     let result = state.act(MI_SHOW_TIMES);
 
     // Assert
-    assert_eq!(result, Ok(Effect::ToggleCheck(CheckKind::PublishShowTimes)));
+    assert_eq!(result, Ok(Target::Check(CheckKind::PublishShowTimes)));
     assert_eq!(state.settings.publish_show_times, !before);
     assert_eq!(state.notice, Some(expected));
     Ok(())
@@ -679,7 +680,7 @@ fn test_act_opens_the_edit_setup_for_the_live_ride() -> Result<(), String> {
     let result = state.act(MI_EDIT_RIDE);
 
     // Assert
-    assert_eq!(result, Ok(Effect::OpenEditRide));
+    assert_eq!(result, Ok(Target::EditRide));
     assert_eq!(state.setup_edit, Some(1));
     assert_eq!(
         state.dialogs.top().map(|dialog| dialog.id),
@@ -694,7 +695,7 @@ fn test_the_edit_setup_is_preloaded_with_the_live_config() -> Result<(), String>
     let mut state = edit_setup_state()?;
 
     // Act
-    assert_eq!(state.act(MI_EDIT_RIDE), Ok(Effect::OpenEditRide));
+    assert_eq!(state.act(MI_EDIT_RIDE), Ok(Target::EditRide));
 
     // Assert
     let seeded = [
@@ -1224,7 +1225,7 @@ fn test_undo_crossing_given_no_ride_posts_the_refusal() {
 }
 
 #[test]
-fn test_finish_and_reopen_post_the_notice() -> Result<(), String> {
+fn test_finish_ride_posts_the_notice() -> Result<(), String> {
     // Arrange
     let mut state = empty_state();
     state.ride = loaded_ride(RidePhase::Running)?;
@@ -1238,6 +1239,14 @@ fn test_finish_and_reopen_post_the_notice() -> Result<(), String> {
         Some("Ride is finished. Results are available".to_owned())
     );
     assert_eq!(state.phase(), RidePhase::Finished);
+    Ok(())
+}
+
+#[test]
+fn test_reopen_ride_posts_the_notice() -> Result<(), String> {
+    // Arrange
+    let mut state = empty_state();
+    state.ride = loaded_ride(RidePhase::Finished)?;
 
     // Act
     state.reopen_ride();
@@ -2063,8 +2072,12 @@ fn test_preview_csv_given_a_missing_file_refuses() -> Result<(), String> {
     let result = state.preview_csv(&path);
 
     // Assert
-    assert!(result.is_err());
-    assert!(state.csv_preview.errors.is_some());
+    let expected = format!(
+        "Could not read entries.csv: io: {}",
+        std::io::Error::from_raw_os_error(2)
+    );
+    assert_eq!(result, Err(expected.clone()));
+    assert_eq!(state.csv_preview.errors, Some(expected));
     assert_eq!(state.dialogs.top(), None);
     Ok(())
 }
@@ -2692,8 +2705,7 @@ fn test_a_roster_mutation_drains_its_audit_rows_and_saves() -> Result<(), String
 // ------------------------------------------------- lifecycle & system
 
 use rivercrossing_ride::RideStatus;
-use rivercrossing_store::session::SessionState;
-use rivercrossing_store::{AuditRow, PreviousSession, RideRow};
+use rivercrossing_store::{AuditRow, PreviousSession, RideRow, SessionState};
 
 /// Return a stored ride row.
 fn ride_row(id: i64, name: &str, status: RideStatus) -> RideRow {
@@ -3105,7 +3117,10 @@ fn test_submit_delete_ride_requires_the_typed_name() -> Result<(), String> {
     let accepted = state.submit_delete_ride();
 
     // Assert
-    assert!(refused.is_err());
+    assert_eq!(
+        refused,
+        Err("Type \"Club poker night\" to confirm.".to_owned())
+    );
     assert!(armed);
     assert_eq!(accepted, Ok(()));
     assert!(matches!(
@@ -3366,22 +3381,24 @@ fn test_set_audit_rows_renders_and_filters() -> Result<(), String> {
 
     // Act
     state.set_audit_rows(rows);
-    let all = state.filtered_audit();
+    let all = state.filtered_audit().len();
     state.audit.search = "ada".to_owned();
-    let searched = state.filtered_audit();
+    let searched = state.filtered_audit().len();
     state.audit.search.clear();
     state.audit.action = "start".to_owned();
-    let action = state.filtered_audit();
+    let action: Vec<String> = state
+        .filtered_audit()
+        .iter()
+        .map(|row| row.action.clone())
+        .collect();
 
     // Assert
-    assert_eq!(all.len(), 2);
+    assert_eq!(all, 2);
     assert_eq!(
-        searched.len(),
-        1,
+        searched, 1,
         "the search reads the entry and the display name"
     );
-    assert_eq!(action.len(), 1);
-    assert_eq!(action[0].action, "start");
+    assert_eq!(action, vec!["start".to_owned()]);
     Ok(())
 }
 
@@ -3519,6 +3536,29 @@ fn test_open_selftest_runs_the_suite() {
         "the report holds a PASS line: {:?}",
         state.selftest_lines
     );
+}
+
+#[test]
+fn test_open_selftest_renders_a_deterministic_timing_line() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    state.open_selftest();
+    let timing = state
+        .selftest_lines
+        .iter()
+        .find(|line| line.contains("Whole-field 180×12 timing"));
+
+    // Assert: the advisory verdict follows the host's speed, but the detail names the budget and
+    // never the measured seconds, so the rendered line is machine-independent.
+    assert!(matches!(
+        timing.map(String::as_str),
+        Some(
+            "Whole-field 180×12 timing ... within the 1.0 s budget PASS"
+                | "Whole-field 180×12 timing ... over the 1.0 s budget FAIL"
+        )
+    ));
 }
 
 #[test]
@@ -3762,6 +3802,53 @@ fn test_submit_void_card_voids_the_credited_card() -> Result<(), String> {
 }
 
 #[test]
+fn test_submit_void_card_given_no_open_crossing_refuses() -> Result<(), String> {
+    // Arrange
+    let mut state = running_with_crossing()?;
+    state.crossing_detail = None;
+
+    // Act
+    let result = state.submit_void_card();
+
+    // Assert
+    assert_eq!(result, Err("Open a crossing first".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn test_submit_void_card_given_no_credited_card_refuses() -> Result<(), String> {
+    // Arrange
+    let mut state = running_with_crossing()?;
+    state.open_crossing_detail(&EntryId("k-ada".to_owned()), 1);
+    let detail = state
+        .crossing_detail
+        .as_mut()
+        .ok_or_else(|| "the crossing detail".to_owned())?;
+    detail.card = None;
+
+    // Act
+    let result = state.submit_void_card();
+
+    // Assert
+    assert_eq!(result, Err("This crossing has no credited card".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn test_submit_crossing_number_given_no_open_crossing_refuses() -> Result<(), String> {
+    // Arrange
+    let mut state = running_with_crossing()?;
+    state.crossing_detail = None;
+
+    // Act
+    let result = state.submit_crossing_number();
+
+    // Assert
+    assert_eq!(result, Err("Open a crossing first".to_owned()));
+    Ok(())
+}
+
+#[test]
 fn test_submit_set_start_back_dates_the_gun() -> Result<(), String> {
     // Arrange
     let mut state = running_with_crossing()?;
@@ -3845,7 +3932,7 @@ fn test_request_quit_without_a_running_ride_raises_the_confirm() {
 }
 
 #[test]
-fn test_confirm_quit_and_finish_and_quit_close_the_app() -> Result<(), String> {
+fn test_confirm_quit_requests_the_close() -> Result<(), String> {
     // Arrange
     let mut state = running_with_crossing()?;
 
@@ -3854,7 +3941,11 @@ fn test_confirm_quit_and_finish_and_quit_close_the_app() -> Result<(), String> {
 
     // Assert
     assert!(state.close_requested);
+    Ok(())
+}
 
+#[test]
+fn test_finish_and_quit_closes_the_app() -> Result<(), String> {
     // Arrange
     let mut state = running_with_crossing()?;
     state.quit_message = Some("message".to_owned());
@@ -3951,7 +4042,7 @@ fn test_launch_choice_shows_nothing_on_a_first_launch() {
 // ------------------------------------------------------------ backups
 
 #[test]
-fn test_startup_backup_queues_once_and_marks_the_hour() {
+fn test_startup_backup_queues_once_and_marks_the_hour() -> Result<(), String> {
     // Arrange
     let mut state = empty_state();
 
@@ -3963,10 +4054,20 @@ fn test_startup_backup_queues_once_and_marks_the_hour() {
         state.pending_store.first(),
         Some(StoreCommand::BackupNow)
     ));
-    let hour = state.last_backup_hour;
-    assert!(hour.is_some());
-    let no_second = state.due_hourly_backup(time::OffsetDateTime::now_utc());
-    assert!(!no_second);
+    let hour = state.last_backup_hour.ok_or("the backup hour is set")?;
+    let same_hour = time::OffsetDateTime::from_unix_timestamp(hour.saturating_mul(3_600))
+        .map_err(|error| error.to_string())?;
+    let no_second = state.due_hourly_backup(same_hour);
+    assert_eq!(no_second, false);
+    assert_eq!(
+        state
+            .pending_store
+            .iter()
+            .filter(|command| matches!(command, StoreCommand::BackupNow))
+            .count(),
+        1
+    );
+    Ok(())
 }
 
 #[test]
@@ -4196,10 +4297,27 @@ fn test_open_publish_prefills_the_form_from_the_settings_and_ride() -> Result<()
     let form = state.publish_form();
     assert_eq!(form.base_url, "https://example.test");
     assert_eq!(form.username, "organizer");
-    assert_eq!(form.kind, "full");
+    assert_eq!(form.kind, PublishKind::Full);
     assert!(form.title.contains("Full Results"));
     assert!(form.slug.contains("full-results"));
     Ok(())
+}
+
+#[test]
+fn test_app_state_debug_redacts_the_publish_password() {
+    // Arrange
+    let mut state = empty_state();
+    state.publish_form = Some(PublishForm {
+        password: "super-secret".to_owned(),
+        ..PublishForm::default()
+    });
+
+    // Act
+    let printed = format!("{state:?}");
+
+    // Assert
+    assert!(!printed.contains("super-secret"), "{printed}");
+    assert!(printed.contains("<redacted>"), "{printed}");
 }
 
 #[test]
@@ -4213,8 +4331,13 @@ fn test_submit_publish_given_an_empty_form_keeps_the_dialog() -> Result<(), Stri
     let result = state.submit_publish();
 
     // Assert
-    assert!(result.is_err());
-    assert!(state.publish_errors.is_some());
+    let expected = vec![
+        "site URL is required".to_owned(),
+        "username is required".to_owned(),
+        "application password is required".to_owned(),
+    ];
+    assert_eq!(result, Err(expected.join("; ")));
+    assert_eq!(state.publish_errors, Some(expected));
     assert_eq!(
         state.dialogs.top().map(|dialog| dialog.id),
         Some("publish_wordpress_dlg")
@@ -4558,7 +4681,7 @@ fn test_set_publish_kind_reseeds_the_title_and_slug() -> Result<(), String> {
 
     // Assert
     let form = state.publish_form();
-    assert_eq!(form.kind, "podium");
+    assert_eq!(form.kind, PublishKind::Podium);
     assert!(form.title.contains("Podium Results"), "{}", form.title);
     assert!(form.slug.contains("podium-results"), "{}", form.slug);
     Ok(())

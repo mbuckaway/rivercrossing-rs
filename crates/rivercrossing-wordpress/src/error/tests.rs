@@ -7,12 +7,39 @@ use pretty_assertions::assert_eq;
 use super::WordPressError;
 
 #[test]
-fn test_error_display_names_each_variant() {
+fn test_error_insecure_display_names_the_refused_url() {
     // Arrange
-    let insecure = WordPressError::insecure("http://example.test/wp-json/");
-    let refused_without_detail =
-        WordPressError::refused("https://example.test/wp-json/", 403, None);
-    let refused_with_detail = WordPressError::refused(
+    let error = WordPressError::insecure("http://example.test/wp-json/");
+
+    // Act
+    let rendered = error.to_string();
+
+    // Assert
+    assert_eq!(
+        rendered,
+        "refusing to send WordPress credentials to a non-https URL: http://example.test/wp-json/"
+    );
+}
+
+#[test]
+fn test_error_auth_without_detail_display_names_the_status() {
+    // Arrange
+    let error = WordPressError::refused("https://example.test/wp-json/", 403, None);
+
+    // Act
+    let rendered = error.to_string();
+
+    // Assert
+    assert_eq!(
+        rendered,
+        "WordPress rejected the credentials for https://example.test/wp-json/ (HTTP 403)"
+    );
+}
+
+#[test]
+fn test_error_auth_with_detail_display_appends_the_code_and_message() {
+    // Arrange
+    let error = WordPressError::refused(
         "https://example.test/wp-json/",
         401,
         Some((
@@ -20,38 +47,50 @@ fn test_error_display_names_each_variant() {
             "Unknown username.".to_owned(),
         )),
     );
-    let response = WordPressError::response(
-        "rest_cannot_create".to_owned(),
-        "Sorry, you are not allowed to create posts as this user.".to_owned(),
-        401,
-    );
-    let unavailable = WordPressError::unavailable(
-        "WordPress site https://example.test is unavailable: connection refused",
-    );
 
     // Act
-    let rendered = [
-        insecure.to_string(),
-        refused_without_detail.to_string(),
-        refused_with_detail.to_string(),
-        response.to_string(),
-        unavailable.to_string(),
-    ];
+    let rendered = error.to_string();
 
     // Assert
     assert_eq!(
         rendered,
-        [
-            "refusing to send WordPress credentials to a non-https URL: http://example.test/wp-json/"
-                .to_owned(),
-            "WordPress rejected the credentials for https://example.test/wp-json/ (HTTP 403)"
-                .to_owned(),
-            "WordPress rejected the credentials for https://example.test/wp-json/ (HTTP 401): invalid_username: Unknown username."
-                .to_owned(),
-            "WordPress error rest_cannot_create (HTTP 401): Sorry, you are not allowed to create posts as this user."
-                .to_owned(),
-            "WordPress site https://example.test is unavailable: connection refused".to_owned(),
-        ]
+        "WordPress rejected the credentials for https://example.test/wp-json/ (HTTP 401): invalid_username: Unknown username."
+    );
+}
+
+#[test]
+fn test_error_response_display_names_the_error_document() {
+    // Arrange
+    let error = WordPressError::response(
+        "rest_cannot_create".to_owned(),
+        "Sorry, you are not allowed to create posts as this user.".to_owned(),
+        401,
+    );
+
+    // Act
+    let rendered = error.to_string();
+
+    // Assert
+    assert_eq!(
+        rendered,
+        "WordPress error rest_cannot_create (HTTP 401): Sorry, you are not allowed to create posts as this user."
+    );
+}
+
+#[test]
+fn test_error_unavailable_display_names_the_reason() {
+    // Arrange
+    let error = WordPressError::unavailable(
+        "WordPress site https://example.test is unavailable: connection refused",
+    );
+
+    // Act
+    let rendered = error.to_string();
+
+    // Assert
+    assert_eq!(
+        rendered,
+        "WordPress site https://example.test is unavailable: connection refused"
     );
 }
 

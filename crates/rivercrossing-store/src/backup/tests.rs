@@ -3,7 +3,7 @@
 //! Unit tests for the backup primitives: one copy with rotation, restore and
 //! the hourly state machine.
 //!
-//! Every test drives a real SQLite file in a `TempDir`; the only injected
+//! Every test drives a real `SQLite` file in a `TempDir`; the only injected
 //! piece is a clock, so the file names and the hour buckets are deterministic.
 
 use std::cell::Cell;

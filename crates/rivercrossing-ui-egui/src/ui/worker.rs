@@ -10,8 +10,7 @@ use std::thread::{self, JoinHandle};
 use rivercrossing_ride::{Event, RideConfig, RideEngine, SystemClock};
 use rivercrossing_roster::roster::Roster;
 use rivercrossing_roster::types::AuditEvent;
-use rivercrossing_store::session::PreviousSession;
-use rivercrossing_store::{AuditRow, RideRow, Store, StoreError};
+use rivercrossing_store::{AuditRow, PreviousSession, RideRow, Store, StoreError};
 
 use crate::ui::presenters::export_input::{self, PdfOptions};
 use crate::ui::state::exports::{ExportJob, ExportKind};
@@ -162,7 +161,7 @@ pub(crate) enum StoreReply {
 /// # Errors
 ///
 /// Return the store's own failure: a missing ride, an unreadable row, or a
-/// SQLite, I/O or JSON failure of the write.
+/// `SQLite`, I/O or JSON failure of the write.
 pub(crate) fn apply(
     store: &mut Store,
     command: StoreCommand,
@@ -264,8 +263,8 @@ fn load_reply(store: &Store, id: i64) -> Result<StoreReply, StoreError> {
     })
 }
 
-/// One reply from the store thread: the reply, or the failure's display text.
-type Reply = Result<StoreReply, String>;
+/// One reply from the store thread: the reply, or the store's own typed failure.
+type Reply = Result<StoreReply, StoreError>;
 
 /// The store thread's handle: the command sender and the reply channel.
 #[derive(Debug)]
@@ -336,18 +335,15 @@ impl StoreWorker {
 /// Own the store on its one thread until the command channel closes.
 ///
 /// A command that answers sends its reply on *outgoing*; an acknowledgement-only write sends
-/// nothing. A failure crosses the channel as its display text, so the UI can post the status
-/// notice.
+/// nothing. A failure crosses the channel as the store's own error, so the UI keeps its kind.
 fn run(
     mut store: Store,
     incoming: &Receiver<StoreCommand>,
     outgoing: &Sender<Reply>,
 ) -> Result<(), StoreError> {
     while let Ok(command) = incoming.recv() {
-        let answer = match apply(&mut store, command) {
-            Ok(Some(reply)) => Ok(reply),
-            Ok(None) => continue,
-            Err(error) => Err(error.to_string()),
+        let Some(answer) = apply(&mut store, command).transpose() else {
+            continue;
         };
         let _ = outgoing.send(answer);
     }

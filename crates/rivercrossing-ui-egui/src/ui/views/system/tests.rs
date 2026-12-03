@@ -9,7 +9,9 @@ use craft::egui::{Rect, Vec2};
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::testing::Fixture;
 
-use super::{AUTHOR, COPYRIGHT, GORBA_URL, LICENSE, VERSION, about, shortcut_table, shortcuts};
+use super::{
+    AUTHOR, COPYRIGHT, GORBA_TARGET, GORBA_URL, LICENSE, VERSION, about, shortcut_table, shortcuts,
+};
 use crate::ui::action::spec::ACTIONS;
 use crate::ui::state::AppState;
 use crate::ui::views::dialogs::{SHORTCUT, TableData};
@@ -217,4 +219,22 @@ fn test_about_given_r_82_shows_the_five_attribution_rows_and_no_description() {
 
     // Assert: exactly the five rows, so no description line rides between them.
     assert_eq!(texts, expected);
+}
+
+#[test]
+fn test_gorba_target_given_r_82_opens_the_organizer_site() {
+    // Act
+    let target = GORBA_TARGET;
+
+    // Assert
+    assert_eq!(target, "https://gorba.ca");
+}
+
+#[test]
+fn test_gorba_url_given_r_82_spells_the_organizer_site() {
+    // Act
+    let label = GORBA_URL;
+
+    // Assert: the visible label matches the target it opens.
+    assert_eq!(label, GORBA_TARGET);
 }

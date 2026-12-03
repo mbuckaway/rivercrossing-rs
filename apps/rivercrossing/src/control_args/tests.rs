@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use super::{ControlOutcome, help_text, notice_text, parse_control_flags, smoke_quit_delay};
+use super::{ControlOutcome, help_text, parse_control_flags, smoke_quit_delay};
 use craft::automation::args::{ControlOptions, Source};
 
 /// Wrap the flag spellings as the binary receives them after the program name.
@@ -205,20 +205,26 @@ fn test_parse_control_with_a_non_port_value_names_the_flag() {
 // ----------------------------------------------------------- help text
 
 #[test]
-fn test_help_text_lists_every_flag() {
+fn test_help_text_lists_the_file_token_form_and_hides_the_inline_form() {
     // Arrange
     let text = help_text();
 
     // Act
     let has_usage = text.starts_with("usage: rivercrossing");
     let has_port = text.contains("--control <PORT>");
-    let has_token = text.contains("--control-token <HEX>");
     let has_token_file = text.contains("--control-token-file <PATH>");
     let has_help = text.contains("--help, -h");
+    let hides_inline_token = !text.contains("--control-token <HEX>");
 
     // Assert
     assert_eq!(
-        (has_usage, has_port, has_token, has_token_file, has_help),
+        (
+            has_usage,
+            has_port,
+            has_token_file,
+            has_help,
+            hides_inline_token
+        ),
         (true, true, true, true, true)
     );
 }
@@ -226,19 +232,19 @@ fn test_help_text_lists_every_flag() {
 // -------------------------------------------------------- notice text
 
 #[test]
-fn test_notice_text_for_a_generated_token_shows_the_token() {
+fn test_token_notice_for_a_generated_token_shows_the_token() {
     // Arrange
     let options = ControlOptions::default();
 
     // Act
-    let text = notice_text(&options, "feedface");
+    let text = options.token_notice("feedface");
 
     // Assert
     assert_eq!(text, "control token: feedface");
 }
 
 #[test]
-fn test_notice_text_for_a_supplied_token_hides_it() {
+fn test_token_notice_for_a_supplied_token_hides_it() {
     // Arrange
     let options = ControlOptions {
         token: Some("abcd".to_owned()),
@@ -246,7 +252,7 @@ fn test_notice_text_for_a_supplied_token_hides_it() {
     };
 
     // Act
-    let text = notice_text(&options, "abcd");
+    let text = options.token_notice("abcd");
 
     // Assert
     assert_eq!(text, "using supplied control token");
@@ -369,7 +375,7 @@ fn test_smoke_quit_delay_given_a_value_past_u64_max_returns_its_report() {
 }
 
 #[test]
-fn test_notice_text_for_a_token_file_names_the_file() {
+fn test_token_notice_for_a_token_file_names_the_file() {
     // Arrange
     let options = ControlOptions {
         token_file: Some(PathBuf::from("/tmp/secret")),
@@ -377,7 +383,7 @@ fn test_notice_text_for_a_token_file_names_the_file() {
     };
 
     // Act
-    let text = notice_text(&options, "abcd");
+    let text = options.token_notice("abcd");
 
     // Assert
     assert_eq!(text, "control token file: /tmp/secret");

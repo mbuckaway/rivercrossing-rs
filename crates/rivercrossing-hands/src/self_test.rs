@@ -17,7 +17,7 @@ use rivercrossing_cards::{Card, Rank, Suit};
 use crate::best::best_hand;
 use crate::class::HandClass;
 use crate::compare::compare;
-use crate::eval::{EvaluatedHand, HAND_SIZE, eval5};
+use crate::eval::{EvaluatedHand, HAND_SIZE, HIGHEST_RANK_VALUE, LOWEST_RANK_VALUE, eval5};
 use crate::vectors::{
     JokerVectorRow, RankSweepRow, VectorParseError, joker_vector_rows, rank_sweep_rows,
 };
@@ -334,12 +334,26 @@ fn check_field_timing(best_hand_fn: BestHandFn, now: ClockFn) -> TimedVerdict {
         best_hand_fn(entry);
     }
     let elapsed = now().duration_since(start).as_secs_f64();
+    let passed = elapsed < FIELD_TIMING_BUDGET_SECONDS;
     TimedVerdict {
         verdict: Verdict {
-            passed: elapsed < FIELD_TIMING_BUDGET_SECONDS,
-            detail: format!("{elapsed:.2} s"),
+            passed,
+            detail: timing_detail(passed),
         },
         duration_seconds: elapsed,
+    }
+}
+
+/// Return the timing check's deterministic detail.
+///
+/// The rendered report carries no measured seconds, or the UI golden would
+/// differ from machine to machine. The measurement stays in
+/// `SelfTestCheck::duration_seconds`; only the budget appears in the text.
+fn timing_detail(within_budget: bool) -> String {
+    if within_budget {
+        format!("within the {FIELD_TIMING_BUDGET_SECONDS:.1} s budget")
+    } else {
+        format!("over the {FIELD_TIMING_BUDGET_SECONDS:.1} s budget")
     }
 }
 
@@ -461,7 +475,7 @@ pub(crate) fn seeded_compare_sample() -> Vec<EvaluatedHand> {
 
 /// Return the 52 natural cards, rank-major then suit order.
 fn natural_deck() -> Vec<Card> {
-    (2..=14)
+    (LOWEST_RANK_VALUE..=HIGHEST_RANK_VALUE)
         .filter_map(|value| Rank::from_u8(value).ok())
         .flat_map(|rank| {
             [Suit::Clubs, Suit::Diamonds, Suit::Hearts, Suit::Spades]

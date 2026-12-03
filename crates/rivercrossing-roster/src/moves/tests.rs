@@ -539,7 +539,7 @@ fn test_move_rider_dissolving_a_data_bearing_solo_retires_it() {
         .expect("a data-bearing source still moves");
 
     assert_eq!(roster.retired_entries().len(), 1);
-    assert_eq!(roster.retired_entries()[0].key, solo_id.0);
+    assert_eq!(roster.retired_entries()[0].key.0, solo_id.0);
     assert_eq!(
         roster
             .entry_by_key(&solo_id.0)
@@ -707,7 +707,7 @@ fn test_extract_rider_to_solo_of_the_last_member_keeps_the_solo_entry() {
     assert_eq!(
         (
             roster.entries().len(),
-            roster.entries()[0].key.as_str(),
+            roster.entries()[0].key.0.as_str(),
             roster.entries()[0].kind
         ),
         (1, solo_id.0.as_str(), EntryType::Solo)
@@ -850,7 +850,7 @@ fn test_extract_rider_to_solo_dissolving_a_data_bearing_team_retires_it() {
     assert_eq!(
         (
             roster.retired_entries().len(),
-            roster.retired_entries()[0].key.as_str(),
+            roster.retired_entries()[0].key.0.as_str(),
             roster.entry_by_key(&team_a.0).is_some()
         ),
         (1, team_a.0.as_str(), true)

@@ -19,6 +19,8 @@ const HAND_SIZE_U8: u8 = 5;
 pub(crate) const LOWEST_RANK_VALUE: u8 = 2;
 /// The highest rank value, ace.
 pub(crate) const HIGHEST_RANK_VALUE: u8 = 14;
+/// The number of value-indexed rank slots: zero through ace.
+pub(crate) const RANK_SLOT_COUNT: usize = HIGHEST_RANK_VALUE as usize + 1;
 /// The values that the wheel straight holds; it plays five high.
 pub const WHEEL: [u8; 5] = [2, 3, 4, 5, 14];
 /// The high card of the wheel straight.
@@ -29,10 +31,6 @@ const STRAIGHT_SPAN: u8 = 4;
 const ROYAL: [u8; 5] = [10, 11, 12, 13, 14];
 /// The ten straights by high card, highest first; five names the wheel.
 pub(crate) const STRAIGHT_WINDOWS: [u8; 10] = [14, 13, 12, 11, 10, 9, 8, 7, 6, 5];
-/// The suits in declaration order, borrowed from the card crate.
-pub(crate) const SUITS: [Suit; 4] = Suit::ALL;
-/// The thirteen ranks, lowest first, borrowed from the card crate.
-pub(crate) const RANKS: [Rank; 13] = Rank::ALL;
 
 /// One evaluated hand; `(cls, tiebreak)` totally orders hands.
 ///
@@ -78,7 +76,10 @@ impl EvaluatedHand {
         &self.tiebreak
     }
 
-    /// Return the five cards that the hand plays.
+    /// Return the cards that the hand plays.
+    ///
+    /// A full hand plays five cards; a partial hand plays only the cards that
+    /// it was given, so the slice is shorter.
     #[must_use]
     pub fn best5(&self) -> &[Card] {
         &self.best5
@@ -110,11 +111,6 @@ pub(crate) fn natural_suit(card: &Card) -> Option<Suit> {
 /// Return the rank value of a natural card.
 pub(crate) fn rank_value(card: &Card) -> Option<u8> {
     natural_rank(card).map(Rank::value)
-}
-
-/// Return the rank that a value names.
-pub(crate) fn rank_from_value(value: u8) -> Option<Rank> {
-    RANKS.iter().copied().find(|rank| rank.value() == value)
 }
 
 /// Return whether a straight window holds a rank value.
@@ -213,8 +209,8 @@ fn counts_descending(values: &[u8]) -> Vec<u8> {
 }
 
 /// Return the count of each rank value.
-fn rank_frequency(values: &[u8]) -> [u8; 15] {
-    let mut frequency: [u8; 15] = [0; 15];
+fn rank_frequency(values: &[u8]) -> [u8; RANK_SLOT_COUNT] {
+    let mut frequency: [u8; RANK_SLOT_COUNT] = [0; RANK_SLOT_COUNT];
     for &value in values {
         if let Some(slot) = frequency.get_mut(usize::from(value)) {
             *slot = slot.saturating_add(1);
@@ -224,7 +220,7 @@ fn rank_frequency(values: &[u8]) -> [u8; 15] {
 }
 
 /// Return the count of one rank value.
-fn frequency_of(frequency: &[u8; 15], value: u8) -> u8 {
+fn frequency_of(frequency: &[u8; RANK_SLOT_COUNT], value: u8) -> u8 {
     frequency.get(usize::from(value)).copied().unwrap_or(0)
 }
 
@@ -371,7 +367,7 @@ pub(crate) fn uniform_natural_rank(naturals: &[Card]) -> Option<Rank> {
 /// Pick *count* suits, cycling the declaration order.
 pub(crate) fn cycle_suits(count: usize) -> Vec<Suit> {
     (0..count)
-        .filter_map(|index| SUITS.get(index % SUITS.len()).copied())
+        .filter_map(|index| Suit::ALL.get(index % Suit::ALL.len()).copied())
         .collect()
 }
 
@@ -417,7 +413,7 @@ fn straight_completion_ranks(values: &[u8]) -> Vec<u8> {
 
 /// Return the suits that could still reach a flush.
 fn plausible_flush_suits(naturals: &[Card], joker_count: usize) -> Vec<Suit> {
-    SUITS
+    Suit::ALL
         .into_iter()
         .filter(|suit| {
             let count = naturals
@@ -447,11 +443,11 @@ fn pruned_wild_candidates(naturals: &[Card], joker_count: usize) -> Vec<Card> {
 
 /// Return every natural card, rank-descending then suit order.
 fn all_natural_cards() -> Vec<Card> {
-    RANKS
+    Rank::ALL
         .iter()
         .rev()
         .flat_map(|rank| {
-            SUITS
+            Suit::ALL
                 .into_iter()
                 .map(move |suit| Card::Natural { rank: *rank, suit })
         })

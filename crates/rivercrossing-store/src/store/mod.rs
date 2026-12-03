@@ -14,7 +14,7 @@ use rivercrossing_cards::JokersMode;
 use rivercrossing_ride::{Clock, Event, RideConfig, RideEngine, RideStatus, SystemClock};
 use rivercrossing_roster::roster::Roster;
 use rivercrossing_roster::types::{AuditEvent, Entry, Rider};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Statement, params};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -30,7 +30,7 @@ use crate::session::{PreviousSession, SessionRow, SessionState, previous_session
 #[cfg(test)]
 mod tests;
 
-/// The number of times an open attempt is retried.
+/// The number of open attempts, including the first, before a transient error is fatal.
 const OPEN_RETRY_ATTEMPTS: u64 = 5;
 
 /// The base retry delay in milliseconds.
@@ -97,6 +97,13 @@ const INSERT_RIDERS_SQL: &str = "
     FROM rider WHERE entry_id = ?2 ORDER BY sort_order, id
 ";
 
+/// The insert that writes one rider row for a roster snapshot.
+const INSERT_ROSTER_RIDER_SQL: &str = "
+    INSERT INTO rider (entry_id, first_name, last_name, plate, sex, sort_order,
+        emergency_contact, waiver_signed, ccn_reg_id) VALUES
+        (?, ?, ?, ?, ?, ?, NULL, NULL, NULL)
+";
+
 /// The query that reads every ride summary.
 const RIDES_SQL: &str = "
     SELECT r.id, r.name, r.event_date, r.status,
@@ -113,7 +120,7 @@ const PREVIOUS_SESSION_SQL: &str = "
 /// The predicate that names the newest session row.
 const NEWEST_SESSION: &str = "id = (SELECT id FROM app_session ORDER BY id DESC LIMIT 1)";
 
-/// One ride over one SQLite database file.
+/// One ride over one `SQLite` database file.
 ///
 /// Create it with [`Store::open`], which creates the parent directories,
 /// opens the file, applies the PRAGMAs, ensures the schema and records the
@@ -127,9 +134,10 @@ pub struct Store {
 impl Store {
     /// Open (or create) the database at *path* and record the launch session.
     ///
-    /// A transient open failure is retried up to five times, with a delay of
-    /// 50 ms times the attempt number. A persistent failure, such as a schema
-    /// stamped newer than this build, surfaces on the first attempt.
+    /// A transient open failure is attempted up to five times in total (the
+    /// first open plus four retries), with a delay of 50 ms times the attempt
+    /// number. A persistent failure, such as a schema stamped newer than this
+    /// build, surfaces on the first attempt.
     ///
     /// # Errors
     ///
@@ -216,7 +224,7 @@ impl Store {
     /// Persist one ride from *config* and return its id.
     ///
     /// The logo bytes are read before the insert, so a missing logo file
-    /// writes no row. An absent *seed* draws a 63-bit random seed, which the
+    /// writes no row. An absent *seed* draws a random seed, which the
     /// store owns.
     ///
     /// # Errors
@@ -232,9 +240,11 @@ impl Store {
         let logo = read_logo(config.logo_path.as_deref())?;
         let event_date = config.event_date.to_string();
         let tiebreak = serde_json::to_string(&config.tiebreak_order)?;
-        let seed = seed_to_sql(seed.unwrap_or_else(random_63_bit))?;
+        let seed = seed_to_sql(seed.unwrap_or_else(random_seed))?;
         let now = SystemClock.now().unix_timestamp();
         let transaction = self.conn.transaction()?;
+        // The Python ride row keeps `venue` and `course_name` as two NOT NULL
+        // columns. `RideConfig` carries one venue, so both columns hold it.
         transaction.execute(
             INSERT_RIDE_SQL,
             params![
@@ -278,7 +288,7 @@ impl Store {
     /// # Errors
     ///
     /// Return [`StoreError::RideNotFound`] when no ride holds `ride_id`,
-    /// [`StoreError::Io`] when the logo file cannot be read, and a SQLite or
+    /// [`StoreError::Io`] when the logo file cannot be read, and a `SQLite` or
     /// JSON failure when a write fails.
     pub fn update_ride_config(
         &mut self,
@@ -292,6 +302,8 @@ impl Store {
         let tiebreak = serde_json::to_string(&config.tiebreak_order)?;
         let now = SystemClock.now().unix_timestamp();
         let transaction = self.conn.transaction()?;
+        // `venue` and `course_name` are the same value here too; see
+        // `create_ride`.
         transaction.execute(
             UPDATE_RIDE_SQL,
             params![
@@ -338,14 +350,14 @@ impl Store {
     /// # Errors
     ///
     /// Return [`StoreError::RideNotFound`] when no ride holds `ride_id`, and a
-    /// SQLite failure when a copy fails.
+    /// `SQLite` failure when a copy fails.
     pub fn duplicate_ride(&mut self, ride_id: i64, name: Option<&str>) -> Result<i64, StoreError> {
         let source_name = self.ride_name(ride_id)?;
         let copy_name = name.map_or_else(|| format!("{source_name} (copy)"), ToOwned::to_owned);
         let plan = CopyPlan {
             source_id: ride_id,
             copy_name,
-            seed: seed_to_sql(random_63_bit())?,
+            seed: seed_to_sql(random_seed())?,
             now: SystemClock.now().unix_timestamp(),
         };
         let transaction = self.conn.transaction()?;
@@ -450,12 +462,14 @@ impl Store {
             [ride_id],
         )?;
         transaction.execute("DELETE FROM entry WHERE ride_id = ?1", [ride_id])?;
+        let mut rider_insert = transaction.prepare(INSERT_ROSTER_RIDER_SQL)?;
         for entry in roster.entries() {
-            insert_roster_entry(&transaction, ride_id, entry, false)?;
+            insert_roster_entry(&transaction, &mut rider_insert, ride_id, entry, false)?;
         }
         for entry in roster.retired_entries() {
-            insert_roster_entry(&transaction, ride_id, entry, true)?;
+            insert_roster_entry(&transaction, &mut rider_insert, ride_id, entry, true)?;
         }
+        drop(rider_insert);
         transaction.commit()?;
         Ok(())
     }
@@ -558,10 +572,20 @@ impl Store {
             return Err(StoreError::RideNotFound { id: ride_id });
         }
         let plates = live_plate_map(&self.conn, ride_id)?;
-        let stored = read_audit_rows(&self.conn, ride_id)?;
+        let mut statement = self.conn.prepare(
+            "SELECT id, at, action, payload_json FROM audit WHERE ride_id = ?1 ORDER BY id DESC",
+        )?;
+        let rows = statement.query_map([ride_id], |row| {
+            Ok(StoredAudit {
+                row_id: row.get(0)?,
+                at: row.get(1)?,
+                action: row.get(2)?,
+                payload_json: row.get(3)?,
+            })
+        })?;
         let mut audit = Vec::new();
-        for row in stored {
-            audit.push(project_audit_row(row, &plates)?);
+        for row in rows {
+            audit.push(project_audit_row(row?, &plates)?);
         }
         Ok(audit)
     }
@@ -701,7 +725,7 @@ struct CopyPlan {
     source_id: i64,
     /// The copy's name.
     copy_name: String,
-    /// The fresh seed already converted for SQLite.
+    /// The fresh seed already converted for `SQLite`.
     seed: i64,
     /// The creation instant.
     now: i64,
@@ -808,7 +832,7 @@ fn jokers_mode_str(mode: JokersMode) -> &'static str {
     }
 }
 
-/// Convert a seed to the signed integer that SQLite stores.
+/// Convert a seed to the signed integer that `SQLite` stores.
 ///
 /// A supplied seed above `i64::MAX` does not fit the column, so it is refused
 /// rather than wrapped.
@@ -820,16 +844,17 @@ fn seed_to_sql(seed: u64) -> Result<i64, StoreError> {
     })
 }
 
-/// Return a random 63-bit seed.
+/// Return a random 62-bit seed.
 ///
-/// The draw is the low 63 bits of a version-4 UUID, so it needs no random
-/// crate.
+/// The draw is the low word of a version-4 UUID with the top bit masked off, so
+/// it needs no random crate. The UUID variant fixes bit 62 at zero, so the draw
+/// holds 62 random bits and never reaches the top half of a 63-bit range.
 #[must_use]
 #[expect(
     clippy::cast_possible_truncation,
     reason = "the low 64 bits of the 128-bit UUID are masked to 63 bits"
 )]
-pub(crate) fn random_63_bit() -> u64 {
+pub(crate) fn random_seed() -> u64 {
     Uuid::new_v4().as_u128() as u64 & ((1_u64 << 63) - 1)
 }
 
@@ -857,10 +882,12 @@ struct StoredAudit {
 /// does not fit the column.
 #[expect(
     clippy::too_many_arguments,
-    reason = "the write needs the connection, the ride, the entry and its retired flag"
+    reason = "the write needs the connection, the prepared rider insert, the ride, the entry and \
+              its retired flag"
 )]
 fn insert_roster_entry(
     conn: &Connection,
+    rider_insert: &mut Statement<'_>,
     ride_id: i64,
     entry: &Entry,
     retired: bool,
@@ -876,7 +903,7 @@ fn insert_roster_entry(
         params![
             ride_id,
             entry.plate,
-            entry.key,
+            entry.key.0,
             entry.display_name,
             entry.kind.as_str(),
             team_size,
@@ -891,12 +918,12 @@ fn insert_roster_entry(
     }
     let entry_id = conn.last_insert_rowid();
     for rider in &entry.riders {
-        insert_roster_rider(conn, entry_id, rider)?;
+        insert_roster_rider(rider_insert, entry_id, rider)?;
     }
     Ok(())
 }
 
-/// Write one rider row for a roster snapshot.
+/// Write one rider row with the statement that `save_roster` prepared once.
 ///
 /// The optional contact, waiver and registration columns stay NULL: the
 /// in-memory model carries no such fields.
@@ -904,20 +931,19 @@ fn insert_roster_entry(
 /// # Errors
 ///
 /// Return [`StoreError::Sqlite`] when the insert fails.
-fn insert_roster_rider(conn: &Connection, entry_id: i64, rider: &Rider) -> Result<(), StoreError> {
-    conn.execute(
-        "INSERT INTO rider (entry_id, first_name, last_name, plate, sex, sort_order, \
-         emergency_contact, waiver_signed, ccn_reg_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, \
-         NULL, NULL)",
-        params![
-            entry_id,
-            rider.first_name,
-            rider.last_name,
-            rider.plate,
-            rider.sex,
-            rider.sort_order
-        ],
-    )?;
+fn insert_roster_rider(
+    rider_insert: &mut Statement<'_>,
+    entry_id: i64,
+    rider: &Rider,
+) -> Result<(), StoreError> {
+    rider_insert.execute(params![
+        entry_id,
+        rider.first_name,
+        rider.last_name,
+        rider.plate,
+        rider.sex,
+        rider.sort_order
+    ])?;
     Ok(())
 }
 
@@ -928,29 +954,9 @@ fn insert_roster_rider(conn: &Connection, entry_id: i64, rider: &Rider) -> Resul
 fn team_size_param(count: usize) -> Result<u32, StoreError> {
     u32::try_from(count).map_err(|_| StoreError::OutOfRange {
         field: "team_size",
-        value: i64::MAX,
+        value: i128::try_from(count).unwrap_or(i128::MAX),
         max: u32::MAX,
     })
-}
-
-/// Read one ride's audit rows, newest first.
-fn read_audit_rows(conn: &Connection, ride_id: i64) -> Result<Vec<StoredAudit>, StoreError> {
-    let mut statement = conn.prepare(
-        "SELECT id, at, action, payload_json FROM audit WHERE ride_id = ?1 ORDER BY id DESC",
-    )?;
-    let rows = statement.query_map([ride_id], |row| {
-        Ok(StoredAudit {
-            row_id: row.get(0)?,
-            at: row.get(1)?,
-            action: row.get(2)?,
-            payload_json: row.get(3)?,
-        })
-    })?;
-    let mut stored = Vec::new();
-    for row in rows {
-        stored.push(row?);
-    }
-    Ok(stored)
 }
 
 /// Project one stored audit row onto the viewer's columns.

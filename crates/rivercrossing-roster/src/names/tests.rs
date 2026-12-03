@@ -15,6 +15,8 @@ use super::{
 #[case("BNBA 1", "bnba 1")]
 #[case("", "")]
 #[case("   ", "")]
+#[case("ÉCLAIR", "éclair")]
+#[case("Straße", "straße")]
 fn test_collapse_fold_given_a_name_returns_the_trimmed_folded_spelling(
     #[case] raw: &str,
     #[case] expected: &str,
@@ -58,6 +60,7 @@ fn test_near_duplicate_groups_keeps_the_first_names_payload_with_it() {
 #[case("  mary   anne ", " KNIBBE ", "mary anne knibbe")]
 #[case("John", "", "john")]
 #[case("", "", "")]
+#[case("Élodie", "MÜLLER", "élodie müller")]
 fn test_rider_name_key_given_a_name_returns_the_folded_collapsed_key(
     #[case] first_name: &str,
     #[case] last_name: &str,
@@ -82,6 +85,8 @@ fn test_rider_name_key_given_two_casings_is_the_same_key() {
 #[case("", "")]
 #[case("   ", "")]
 #[case("J.", "J.")]
+#[case("ÉCLAIR", "Éclair")]
+#[case("MÜLLER", "Müller")]
 fn test_canonical_person_name_given_a_uniform_case_field_returns_the_capitalised_form(
     #[case] raw: &str,
     #[case] expected: &str,

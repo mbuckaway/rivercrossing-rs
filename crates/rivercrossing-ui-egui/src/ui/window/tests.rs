@@ -7,9 +7,21 @@ use craft::behavior::placement::Placement;
 use craft::egui;
 use craft::ui::shell::app::native_options;
 use craft::window::restore::{MAIN, Store};
-use rivercrossing_store::settings::AppSettings;
+use rivercrossing_store::AppSettings;
 
 use super::{first_run_placement, seeded_store, spec_with_store};
+
+/// The tolerance for a window size, position or scale, in points.
+const POINT_EPSILON: f32 = f32::EPSILON;
+
+/// Assert that each component of *actual* is within `POINT_EPSILON` of *expected*.
+fn assert_points_close(actual: [f32; 2], expected: [f32; 2]) {
+    assert!(
+        (actual[0] - expected[0]).abs() < POINT_EPSILON
+            && (actual[1] - expected[1]).abs() < POINT_EPSILON,
+        "{actual:?} is not within {POINT_EPSILON} of {expected:?}"
+    );
+}
 
 /// Return the spec over an in-memory placement store, so the tests touch no user file.
 fn memory_spec() -> craft::ui::shell::app::AppSpec {
@@ -17,7 +29,7 @@ fn memory_spec() -> craft::ui::shell::app::AppSpec {
 }
 
 #[test]
-fn spec_title_is_the_product_name() {
+fn test_spec_title_given_the_product_name_reads_rivercrossing() {
     // Act
     let title = memory_spec().title;
 
@@ -26,7 +38,7 @@ fn spec_title_is_the_product_name() {
 }
 
 #[test]
-fn spec_app_id_is_the_binary_name() {
+fn test_spec_app_id_given_the_binary_name_reads_rivercrossing() {
     // Act
     let app_id = memory_spec().app_id;
 
@@ -35,25 +47,25 @@ fn spec_app_id_is_the_binary_name() {
 }
 
 #[test]
-fn spec_default_size_is_the_documented_console_minimum() {
+fn test_spec_default_size_given_the_design_reads_the_console_minimum() {
     // Act
     let size = memory_spec().defaults.size;
 
     // Assert
-    assert_eq!(size, [1100.0, 780.0]);
+    assert_points_close(size, [1100.0, 780.0]);
 }
 
 #[test]
-fn spec_min_size_is_the_documented_console_minimum() {
+fn test_spec_min_size_given_the_design_reads_the_console_minimum() {
     // Act
     let min = memory_spec().defaults.min;
 
     // Assert
-    assert_eq!(min, [1100.0, 780.0]);
+    assert_points_close(min, [1100.0, 780.0]);
 }
 
 #[test]
-fn spec_carries_the_placement_store() {
+fn test_spec_placement_given_a_store_keeps_that_store() {
     // Arrange
     let store = Arc::new(Mutex::new(Store::in_memory()));
 
@@ -65,7 +77,7 @@ fn spec_carries_the_placement_store() {
 }
 
 #[test]
-fn spec_without_a_store_argument_opens_the_app_placement_file() {
+fn test_spec_given_no_store_opens_the_app_placement_file() {
     // Act
     let spec = super::spec();
 
@@ -74,7 +86,7 @@ fn spec_without_a_store_argument_opens_the_app_placement_file() {
 }
 
 #[test]
-fn native_options_carry_title_inner_and_min_size() {
+fn test_native_options_given_the_spec_carry_the_sizes() {
     // Act
     let viewport = native_options(&memory_spec()).viewport;
 
@@ -98,9 +110,9 @@ fn test_first_run_placement_uses_the_settings_geometry() {
     // Assert
     let placement = placement.expect("a sized rectangle yields a placement");
     assert_eq!(placement.position_px, Some([100, 200]));
-    assert_eq!(placement.normal.pos, [100.0, 200.0]);
-    assert_eq!(placement.normal.size, [1100.0, 780.0]);
-    assert_eq!(placement.scale, 1.0);
+    assert_points_close(placement.normal.pos, [100.0, 200.0]);
+    assert_points_close(placement.normal.size, [1100.0, 780.0]);
+    assert!((placement.scale - 1.0).abs() < POINT_EPSILON);
 }
 
 #[test]

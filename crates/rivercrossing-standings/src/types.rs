@@ -63,8 +63,9 @@ impl From<&SnapshotEntry> for EntryResult {
 /// One ranked result: its 1-based place plus its tie markings.
 ///
 /// `place` is `None` for a DNS row, which no ranker emits; only the team/solo
-/// split appends one. `draw_required` marks a residual tie that no configured
-/// tie-break resolved, and `tie_note` carries the note that the row shows.
+/// split appends one. `tie_note` carries the note that marks a residual tie,
+/// and its presence is the one source of truth for whether the row needs the
+/// venue's high-card draw.
 #[derive(Debug, Clone)]
 pub struct Placed {
     /// The entry's 1-based place, or `None` for a DNS row.
@@ -73,8 +74,6 @@ pub struct Placed {
     pub result: EntryResult,
     /// The note that marks a residual tie, when one is unresolved.
     pub tie_note: Option<String>,
-    /// True when the entry needs the venue's high-card draw.
-    pub draw_required: bool,
 }
 
 impl Placed {
@@ -82,6 +81,12 @@ impl Placed {
     #[must_use]
     pub const fn is_dns(&self) -> bool {
         self.place.is_none()
+    }
+
+    /// Return true when the entry needs the venue's high-card draw.
+    #[must_use]
+    pub const fn draw_required(&self) -> bool {
+        self.tie_note.is_some()
     }
 }
 

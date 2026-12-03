@@ -30,12 +30,6 @@ pub const CARD_GAP_IN: f32 = 0.04;
 /// The card face's hairline border width, in points.
 pub const CARD_BOX_LINE_PT: f32 = 0.4;
 
-/// The inline team logo's edge, in inches.
-pub const INLINE_LOGO_IN: f32 = 0.14;
-
-/// The trailing gap after an inline team logo, in inches.
-pub const INLINE_LOGO_GAP_IN: f32 = 0.03;
-
 /// The cover logo's width, in inches.
 pub const COVER_LOGO_WIDTH_IN: f32 = 0.8;
 
@@ -205,10 +199,29 @@ pub const A4: PageSize = PageSize {
     height_pt: A4_HEIGHT_PT,
 };
 
-/// Return the paper size for *letter* (Letter) or A4.
+/// The paper format choice for a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageFormat {
+    /// US Letter.
+    Letter,
+    /// A4.
+    A4,
+}
+
+impl From<bool> for PageFormat {
+    /// Return Letter when *letter* is true, A4 otherwise.
+    fn from(letter: bool) -> Self {
+        if letter { Self::Letter } else { Self::A4 }
+    }
+}
+
+/// Return the paper size for *format*.
 #[must_use]
-pub fn page_size(letter: bool) -> PageSize {
-    if letter { LETTER } else { A4 }
+pub fn page_size(format: PageFormat) -> PageSize {
+    match format {
+        PageFormat::Letter => LETTER,
+        PageFormat::A4 => A4,
+    }
 }
 
 /// Return the printable width between the margins, in inches.
@@ -226,7 +239,7 @@ fn with_cards_col(leading: &[f32], content_in: f32) -> Vec<f32> {
     widths
 }
 
-/// Return the solo top-list widths: Place|Plate|Entry|Laps|[Total]|Cards|Hand.
+/// Return the solo top-list widths: Place|Plate|Entry|Laps|`[Total]`|Cards|Hand.
 #[must_use]
 pub fn top_solo_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     let mut leading = vec![
@@ -241,7 +254,7 @@ pub fn top_solo_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     with_cards_col(&leading, content_in)
 }
 
-/// Return the team top-list widths: Place|Entry|Laps|[Total]|Cards|Hand.
+/// Return the team top-list widths: Place|Entry|Laps|`[Total]`|Cards|Hand.
 #[must_use]
 pub fn team_top_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     let mut leading = vec![PLACE_COL_WIDE_IN, TEAM_ENTRY_COL_WIDE_IN, LAPS_COL_WIDE_IN];
@@ -251,7 +264,7 @@ pub fn team_top_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     with_cards_col(&leading, content_in)
 }
 
-/// Return the solo field widths: Place|Plate|Entry|Type|Laps|[times]|Hand.
+/// Return the solo field widths: Place|Plate|Entry|Type|Laps|`[times]`|Hand.
 #[must_use]
 pub fn field_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     let mut widths = vec![
@@ -270,7 +283,7 @@ pub fn field_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     widths
 }
 
-/// Return the team field widths: Place|Entry|Laps|[times]|Cards|Hand.
+/// Return the team field widths: Place|Entry|Laps|`[times]`|Cards|Hand.
 #[must_use]
 pub fn team_field_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     let mut leading = vec![PLACE_COL_IN, TEAM_ENTRY_COL_IN, LAPS_COL_IN];
@@ -281,7 +294,7 @@ pub fn team_field_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     with_cards_col(&leading, content_in)
 }
 
-/// Return the solo laps-board widths: #|Plate|Entry|Laps|[Total].
+/// Return the solo laps-board widths: #|Plate|Entry|Laps|`[Total]`.
 #[must_use]
 pub fn laps_solo_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     let mut widths = vec![PLACE_COL_IN, PLATE_COL_IN, LAPS_BOARD_LAPS_IN];
@@ -293,7 +306,7 @@ pub fn laps_solo_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     widths
 }
 
-/// Return the team laps-board widths: #|Entry|Laps|[Total].
+/// Return the team laps-board widths: #|Entry|Laps|`[Total]`.
 #[must_use]
 pub fn laps_team_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     let mut widths = vec![PLACE_COL_IN, LAPS_BOARD_LAPS_IN];

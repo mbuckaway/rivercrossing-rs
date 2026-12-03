@@ -24,10 +24,11 @@ use crate::geometry::{
     CARD_BOX_BORDER, CARD_BOX_FILL, CARD_BOX_LINE_PT, CARD_COMPACT_GUARD_IN, CARD_COMPACT_SCALE,
     CARD_FULL_GUARD_IN, CARD_FULL_SCALE, CARD_GAP_IN, CARD_PAD_IN, COVER_LOGO_HEADER_RESERVE_IN,
     COVER_LOGO_WIDTH_IN, Color, DEEP_STEEL, FOOTER_GAP_IN, FOOTER_RULE_LINE_PT, HEADING_GUARD_IN,
-    INK, MARGIN_IN, PODIUM_GUARD_IN, POINTS_PER_INCH, POSTER_HEADING_GUARD_IN, PageSize,
-    REGISTRATION_LINE_PT, REGISTRATION_TICK_IN, ROW_GUARD_IN, ROW_HEIGHT_IN, ROW_RULE_LINE_PT,
-    RULE_LINE_PT, STEEL, SUIT_RED, content_width_in, field_widths, laps_solo_widths,
-    laps_team_widths, page_size, team_field_widths, team_top_widths, time_widths, top_solo_widths,
+    INK, MARGIN_IN, PODIUM_GUARD_IN, POINTS_PER_INCH, POSTER_HEADING_GUARD_IN, PageFormat,
+    PageSize, REGISTRATION_LINE_PT, REGISTRATION_TICK_IN, ROW_GUARD_IN, ROW_HEIGHT_IN,
+    ROW_RULE_LINE_PT, RULE_LINE_PT, STEEL, SUIT_RED, content_width_in, field_widths,
+    laps_solo_widths, laps_team_widths, page_size, team_field_widths, team_top_widths, time_widths,
+    top_solo_widths,
 };
 
 /// The separator between the ride name and "Official results" in the running title.
@@ -93,8 +94,8 @@ pub enum Op {
         y: f32,
         /// The drawn width, in points.
         w: f32,
-        /// The drawn height, in points; `0.0` keeps the PNG's own aspect.
-        h: f32,
+        /// The drawn height, in points; `None` keeps the PNG's own aspect.
+        h: Option<f32>,
         /// The PNG bytes.
         png: Vec<u8>,
     },
@@ -424,7 +425,7 @@ const COMPACT_CARD: CardGeom = CardGeom {
 pub fn report_pages(
     payload: &RacePayload,
     sections: &Sections,
-    letter: bool,
+    format: PageFormat,
     logo: Option<&[u8]>,
 ) -> Result<Vec<Page>, PdfError> {
     let logo = validate_logo(logo)?;
@@ -434,7 +435,7 @@ pub fn report_pages(
         generated: payload.event.generated.clone(),
         numbered: true,
     };
-    let canvas = Canvas::new(page_size(letter), Some(running_title), footer);
+    let canvas = Canvas::new(page_size(format), Some(running_title), footer);
     let mut report = Report {
         canvas,
         payload,
@@ -452,7 +453,7 @@ pub fn report_pages(
 /// Return [`PdfError::Logo`] when *logo* is set but is not a PNG.
 pub fn poster_pages(
     payload: &RacePayload,
-    letter: bool,
+    format: PageFormat,
     logo: Option<&[u8]>,
 ) -> Result<Vec<Page>, PdfError> {
     let logo = validate_logo(logo)?;
@@ -461,7 +462,7 @@ pub fn poster_pages(
         generated: payload.event.generated.clone(),
         numbered: false,
     };
-    let canvas = Canvas::new(page_size(letter), None, footer);
+    let canvas = Canvas::new(page_size(format), None, footer);
     let mut poster = Poster { canvas, payload };
     poster.build(logo.as_deref());
     Ok(poster.canvas.into_pages())
@@ -525,11 +526,6 @@ fn bragging_clause(options: &ExportOptions) -> String {
         " {} below are unofficial and shown for bragging rights only.",
         capitalize_first(&joined)
     )
-}
-
-/// Format *`lap_km`* as the caption's whole or fractional spelling.
-fn format_km(lap_km: f64) -> String {
-    format!("{lap_km}")
 }
 
 /// Return one card pair's face text.
@@ -634,20 +630,23 @@ fn drawn_text(cards: &[CardPair]) -> String {
 fn wrap(face: FontFace, size_pt: f32, text: &str, max_width_pt: f32) -> Vec<String> {
     let mut lines = Vec::new();
     let mut current = String::new();
+    let mut current_width = 0.0;
+    let space_width = text_width(face, " ", size_pt);
     for word in text.split(' ') {
+        let word_width = text_width(face, word, size_pt);
         if current.is_empty() {
             current.push_str(word);
+            current_width = word_width;
             continue;
         }
-        let candidate = text_width(face, &current, size_pt)
-            + text_width(face, " ", size_pt)
-            + text_width(face, word, size_pt);
-        if candidate > max_width_pt {
+        if current_width + space_width + word_width > max_width_pt {
             lines.push(std::mem::take(&mut current));
             current.push_str(word);
+            current_width = word_width;
         } else {
             current.push(' ');
             current.push_str(word);
+            current_width += space_width + word_width;
         }
     }
     if !current.is_empty() {
@@ -869,16 +868,12 @@ impl Canvas {
 
     /// Begin a new page and reset the cursor to the top margin.
     fn new_page(&mut self) {
-        let done = std::mem::replace(
-            &mut self.current,
-            Page::empty(self.width_pt, self.height_pt),
-        );
-        self.finished.push(done);
-        let index = self.finished.len();
+        let index = self.finished.len() + 1;
         let mut page = Page::empty(self.width_pt, self.height_pt);
         let header = header_ops(&page, index, self.running_title.as_deref());
         page.ops.extend(header);
-        self.current = page;
+        let done = std::mem::replace(&mut self.current, page);
+        self.finished.push(done);
         self.x_in = MARGIN_IN;
         self.y_in = MARGIN_IN;
     }
@@ -1214,28 +1209,30 @@ impl Canvas {
             x: x * POINTS_PER_INCH,
             y: MARGIN_IN * POINTS_PER_INCH,
             w: width_in * POINTS_PER_INCH,
-            h: 0.0,
+            h: None,
             png: png.to_vec(),
         });
     }
 
     /// Finish the canvas: add every page's footer and return the pages.
-    fn into_pages(mut self) -> Vec<Page> {
-        let done = std::mem::replace(
-            &mut self.current,
-            Page::empty(self.width_pt, self.height_pt),
-        );
-        self.finished.push(done);
-        let total = self.finished.len();
-        for (index, page) in self.finished.iter_mut().enumerate() {
+    fn into_pages(self) -> Vec<Page> {
+        let Self {
+            current,
+            mut finished,
+            footer,
+            ..
+        } = self;
+        finished.push(current);
+        let total = finished.len();
+        for (index, page) in finished.iter_mut().enumerate() {
             let paging = Paging {
                 number: index + 1,
                 total,
             };
-            let ops = footer_ops(page, paging, &self.footer);
+            let ops = footer_ops(page, paging, &footer);
             page.ops.extend(ops);
         }
-        self.finished
+        finished
     }
 }
 
@@ -1528,7 +1525,7 @@ impl Report<'_> {
     /// Draw one most-laps board.
     fn laps_board(&mut self, title: &str, rows: &[LapsBoardRow], show_plate: bool) {
         self.canvas.section_heading(title);
-        let caption = format!("Unofficial — {} km per lap.", format_km(self.opts.lap_km));
+        let caption = format!("Unofficial — {} km per lap.", self.opts.lap_km);
         let caption_rect = self.canvas.full_cell_rect(0.13);
         self.canvas.cell(caption_rect, CAPTION, &caption);
         self.canvas.advance(0.16);

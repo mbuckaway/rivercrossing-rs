@@ -6,7 +6,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use craft::egui::{Color32, Event, Id, Rect, Shape, Ui, Vec2};
-use craft::theme::Srgba;
+use craft::theme::{Srgba, TypeRole};
+use craft::ui::contract::Show as _;
+use craft::ui::display::Text;
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::runtime::access::Role;
 use craft::ui::runtime::env::Env;
@@ -20,8 +22,8 @@ use rivercrossing_roster::types::Rider;
 use rstest::rstest;
 
 use super::{
-    FEED_TABLE, MIXED_RIDES_ONLY, NEEDS_RIDE, NO_AUDIT_ROWS, NOT_AVAILABLE_NOW, docks, entry_row,
-    feed_columns, header, rail, rail_activate, rail_entry, rail_hint, review_panel,
+    FEED_TABLE, MIXED_RIDES_ONLY, NEEDS_RIDE, NO_AUDIT_ROWS, NOT_AVAILABLE_NOW, clocks_row, docks,
+    entry_row, feed_columns, header, rail, rail_activate, rail_entry, rail_hint, review_panel,
 };
 use crate::ui::action::enable::{GateState, RidePhase};
 use crate::ui::action::id::{
@@ -490,6 +492,82 @@ fn test_header_with_a_ride_shows_each_value_under_its_frozen_id() {
     assert_eq!(name_of("ride_scorer_value"), Some("M. Buckaway".to_owned()));
     assert_eq!(name_of("ride_lap_km_value"), Some("7.5".to_owned()));
     assert_eq!(name_of("current_lap_lbl"), Some("0".to_owned()));
+}
+
+// ------------------------------------------------------------------ the clocks
+
+/// The size reference painted beside the clock row: the largest inline role below the readout.
+///
+/// A caption is smaller than the readout even at body size, so the caption alone cannot catch
+/// a reading left at the body size. A readout taller than a heading run is drawn above every
+/// ordinary text role, which is what the mockup's 22 px readout is. Comparing two painted runs
+/// keeps the assertion off a hard-coded point size.
+const CLOCK_SIZE_REFERENCE: &str = "Reference";
+
+/// Return a fixture showing the console's clock row and one heading-size reference run.
+fn clocks_fixture(state: &Rc<RefCell<AppState>>) -> Fixture {
+    let shown = Rc::clone(state);
+    let mut fixture = Fixture::new(move |ui| {
+        clocks_row(ui, &mut shown.borrow_mut(), 1000.0);
+        let _ = Text::new(CLOCK_SIZE_REFERENCE)
+            .role(TypeRole::Heading)
+            .show(ui);
+    });
+    fixture.room(Vec2::new(1100.0, 260.0));
+    UiFonts::new(&I18nScripts).install(fixture.ctx());
+    fixture.idle(2);
+    fixture
+}
+
+/// Return the rects of every painted run whose text is exactly *text*.
+fn text_rects(fixture: &Fixture, text: &str) -> Vec<Rect> {
+    fixture
+        .texts()
+        .iter()
+        .filter(|run| run.text == text)
+        .map(|run| run.rect)
+        .collect()
+}
+
+/// Return the rect of the first painted run whose text is exactly *text*.
+fn text_rect(fixture: &Fixture, text: &str) -> Rect {
+    text_rects(fixture, text)
+        .into_iter()
+        .next()
+        .expect("the run shows")
+}
+
+#[test]
+fn test_clocks_row_draft_readings_exceed_heading_size() {
+    // Arrange: a Draft ride reads a deterministic 0:00:00 in both clocks: the engine reports
+    // zero elapsed and zero remaining until it starts, whatever the wall clock reads.
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    state.borrow_mut().ride = Some(fixture_ride());
+
+    // Act
+    let fixture = clocks_fixture(&state);
+    let readings = text_rects(&fixture, "0:00:00");
+    let elapsed_caption = text_rect(&fixture, "Elapsed");
+    let remaining_caption = text_rect(&fixture, "Remaining");
+    let reference = text_rect(&fixture, CLOCK_SIZE_REFERENCE);
+
+    // Assert: both readings keep their text, clear their captions and clear heading size.
+    assert_eq!(readings.len(), 2);
+    assert!(
+        readings
+            .iter()
+            .all(|rect| rect.height() > elapsed_caption.height())
+    );
+    assert!(
+        readings
+            .iter()
+            .all(|rect| rect.height() > remaining_caption.height())
+    );
+    assert!(
+        readings
+            .iter()
+            .all(|rect| rect.height() > reference.height())
+    );
 }
 
 // ------------------------------------------------------------------ the entry row

@@ -62,7 +62,7 @@ fn join_name_parts(first: &str, last: &str) -> String {
 #[derive(Debug, Clone)]
 pub struct Entry {
     /// The stable identity that the ride engine files crossings under.
-    pub key: String,
+    pub key: EntryId,
     /// The plate that the entry currently carries.
     pub plate: String,
     /// The name that the entry list shows.
@@ -105,7 +105,7 @@ impl Entry {
         reason = "the five fields mirror the oracle's positional constructor; a parameter struct would add a type with one caller"
     )]
     pub fn restored(
-        key: impl Into<String>,
+        key: impl Into<EntryId>,
         plate: impl Into<String>,
         display_name: impl Into<String>,
         kind: EntryType,
@@ -136,7 +136,7 @@ impl Entry {
     /// re-plating.
     #[must_use]
     pub fn id(&self) -> EntryId {
-        EntryId(self.key.clone())
+        self.key.clone()
     }
 }
 

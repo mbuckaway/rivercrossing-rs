@@ -6,10 +6,7 @@ use pretty_assertions::assert_eq;
 use rivercrossing_roster::enums::EntryType;
 use rstest::rstest;
 
-use super::{
-    KindError, SexCell, canonical_person_name, classify_sex, collapse_whitespace, derive_kind,
-    display_team_name, join_notes,
-};
+use super::{KindError, SexCell, classify_sex, collapse_whitespace, derive_kind, join_notes};
 
 #[test]
 fn test_normalize_collapse_whitespace_trims_and_collapses_runs() {
@@ -19,25 +16,6 @@ fn test_normalize_collapse_whitespace_trims_and_collapses_runs() {
 #[test]
 fn test_normalize_collapse_whitespace_blank_cell_returns_empty() {
     assert_eq!(collapse_whitespace(" \t\n "), "");
-}
-
-#[test]
-fn test_normalize_display_team_name_collapses_and_keeps_case() {
-    assert_eq!(display_team_name("  Full   Send "), "Full Send");
-}
-
-#[rstest]
-#[case::upper("JOHN", "John")]
-#[case::lower("john", "John")]
-#[case::padded("  john  ", "John")]
-#[case::mixed_case("McDonald", "McDonald")]
-#[case::lower_words(" van der berg ", "Van der berg")]
-#[case::mixed_words("van der Berg", "van der Berg")]
-fn test_normalize_canonical_person_name_applies_the_roster_casing(
-    #[case] raw: &str,
-    #[case] expected: &str,
-) {
-    assert_eq!(canonical_person_name(raw), expected);
 }
 
 #[rstest]

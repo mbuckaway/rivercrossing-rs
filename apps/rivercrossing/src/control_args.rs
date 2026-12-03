@@ -19,10 +19,13 @@ use craft::automation::args::{
 mod tests;
 
 /// The usage lines that `--help` prints.
+///
+/// `--control-token <HEX>` stays accepted for the Tier B smoke and the craft flag set but is
+/// absent here on purpose: an inline token is readable in a process listing and in the shell
+/// history, so `--control-token-file` is the only documented form.
 const USAGE: &str = "\
-usage: rivercrossing [--control <PORT>] [--control-token <HEX> | --control-token-file <PATH>]
+usage: rivercrossing [--control <PORT>] [--control-token-file <PATH>]
   --control <PORT>             listen on 127.0.0.1:<PORT> (0 picks a free port)
-  --control-token <HEX>        authenticate with a 64-hex token
   --control-token-file <PATH>  read the 64-hex token from a file
   --help, -h                   print these flags and exit
 ";
@@ -39,7 +42,9 @@ pub enum ControlOutcome {
 /// Parse `--control`, `--control-token`, `--control-token-file`, `--help` and `-h`.
 ///
 /// Hand-rolled rather than `clap`: the parser only crafts a craft `ControlOptions` out of four
-/// debug-only flags, so a full CLI parser would outweigh the four arms.
+/// debug-only flags, so a full CLI parser would outweigh the four arms. `--control-token` is
+/// parsed but not documented in [`help_text`]: the smoke harness uses it, while an operator can
+/// keep a token out of the process listing and the shell history with `--control-token-file`.
 ///
 /// # Errors
 ///
@@ -124,12 +129,6 @@ fn not_a_port(value: String) -> String {
     .to_string()
 }
 
-/// Return the server-token notice line.
-#[must_use]
-pub fn notice_text(options: &ControlOptions, token: &str) -> String {
-    options.token_notice(token)
-}
-
 /// Print the usage error with the `error: ` prefix and exit with the usage status.
 pub fn usage_exit(error: impl std::fmt::Display) -> ! {
     writeln!(std::io::stderr(), "error: {error}").ok();
@@ -144,5 +143,5 @@ pub fn help_exit() -> ! {
 
 /// Print the server-token notice to stderr, so a generated token is discoverable.
 pub fn notice(options: &ControlOptions, token: &str) {
-    writeln!(std::io::stderr(), "{}", notice_text(options, token)).ok();
+    writeln!(std::io::stderr(), "{}", options.token_notice(token)).ok();
 }

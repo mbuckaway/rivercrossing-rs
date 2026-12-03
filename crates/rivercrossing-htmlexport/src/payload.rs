@@ -8,6 +8,8 @@
 //! request. The row and board rules are the Python oracle's (`build_payload`,
 //! `_result_row_from_placed`, `_boards_from_placed`, `_laps_record_board`).
 
+use std::collections::BTreeMap;
+
 use rivercrossing_standings::boards::{laps_leaderboard, time_leaderboard};
 use rivercrossing_standings::hand_name::hand_name;
 use rivercrossing_standings::{DEFAULT_TOP, EntryResult, Placed, SnapshotKind};
@@ -38,10 +40,25 @@ pub(crate) const NO_AVERAGE: &str = "—";
 /// Return [`ExportError::PlateNotNumeric`] when a plate cannot be an integer,
 /// and [`ExportError::HandName`] when a non-blank hand cannot be named.
 pub fn build_payload(input: &ExportInput) -> Result<RacePayload, ExportError> {
+    build_payload_with_logos(input, Some(&input.team_logos))
+}
+
+/// Build the shared results payload from *input* with *`team_logos`*.
+///
+/// The poster passes `None` and never copies the caller's logo map.
+pub(crate) fn build_payload_with_logos(
+    input: &ExportInput,
+    team_logos: Option<&BTreeMap<String, String>>,
+) -> Result<RacePayload, ExportError> {
     let results = input
         .placed
         .iter()
-        .map(|placed| result_row(placed, input.team_logos.get(&placed.result.plate).cloned()))
+        .map(|placed| {
+            let logo = team_logos
+                .and_then(|logos| logos.get(&placed.result.plate))
+                .cloned();
+            result_row(placed, logo)
+        })
         .collect::<Result<Vec<ResultRow>, ExportError>>()?;
     let (laps_board, time_board) = boards_from_placed(&input.placed, &input.options)?;
     Ok(RacePayload {
@@ -93,7 +110,7 @@ fn result_row(placed: &Placed, logo: Option<String>) -> Result<ResultRow, Export
         total: (!dns).then(|| format_duration(result.total_time)),
         best_lap: (!dns).then(|| format_duration(result.best_lap)),
         sex: result.sex.clone(),
-        tie: placed.draw_required,
+        tie: placed.draw_required(),
         dnf: result.dnf,
         dns,
         cards: result

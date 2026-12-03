@@ -7,12 +7,13 @@
 //! labels are unit-testable without a window. The rules follow the Python
 //! oracle's `ui/presenters/data_source.py` and `ui/presenters/console.py`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rivercrossing_ride::{
     Crossing, EntryId, EntrySnapshot, Event, EventAction, RideEngine, RideError, RideStatus,
     RosterView, SystemClock, Timestamp,
 };
+use rivercrossing_roster::enums::EntryType;
 use rivercrossing_roster::roster::Roster;
 
 #[cfg(test)]
@@ -262,17 +263,23 @@ pub(crate) fn current_lap(crossings: &[Crossing]) -> u32 {
 /// Return the console's counter chips.
 #[must_use]
 pub(crate) fn counters(engine: &RideEngine<Roster, SystemClock>, roster: &Roster) -> Counters {
-    let entries = RosterView::entries(roster);
-    let crossings = engine.crossings().len();
-    let held = engine.held_crossings().len();
+    let entries = roster.entries();
+    let crossings = engine.crossings();
+    let held = crossings
+        .iter()
+        .filter(|crossing| engine.held_card_for(crossing).is_some())
+        .count();
     Counters {
-        crossings,
-        cards_dealt: crossings.saturating_sub(held),
+        crossings: crossings.len(),
+        cards_dealt: crossings.len().saturating_sub(held),
         on_course: engine.on_course(),
         shoe_remaining: engine.shoe_remaining(),
         shoe_total: engine.shoe_total(),
         riders: entries.iter().map(|entry| entry.riders.len()).sum(),
-        teams: entries.iter().filter(|entry| entry.is_team).count(),
+        teams: entries
+            .iter()
+            .filter(|entry| entry.kind == EntryType::Team)
+            .count(),
     }
 }
 
@@ -297,12 +304,13 @@ pub(crate) fn feed_rows(engine: &RideEngine<Roster, SystemClock>, roster: &Roste
 /// The match is a case-insensitive substring search, and a blank search keeps
 /// every row. The survivors keep the feed's newest-first order.
 #[must_use]
-pub(crate) fn filter_rows(rows: &[FeedRow], search: &str) -> Vec<FeedRow> {
+pub(crate) fn filter_rows(rows: Vec<FeedRow>, search: &str) -> Vec<FeedRow> {
     let needle = search.trim().to_lowercase();
     if needle.is_empty() {
-        return rows.to_vec();
+        // A blank search keeps every row, so the built feed moves through without a copy.
+        return rows;
     }
-    rows.iter()
+    rows.into_iter()
         .filter(|row| {
             row.plate.to_lowercase().contains(&needle)
                 || row.name.to_lowercase().contains(&needle)
@@ -313,7 +321,6 @@ pub(crate) fn filter_rows(rows: &[FeedRow], search: &str) -> Vec<FeedRow> {
                     .to_lowercase()
                     .contains(&needle)
         })
-        .cloned()
         .collect()
 }
 
@@ -374,8 +381,10 @@ struct FeedContext<'a> {
     engine: &'a RideEngine<Roster, SystemClock>,
     /// The ride's UTC offset, so a crossing shows the clock the scorer reads.
     offset: time::UtcOffset,
-    /// The roster that carries the crossings' entries.
-    roster: &'a Roster,
+    /// Each crossing entry's snapshot, keyed by the entry's stable identity.
+    ///
+    /// One snapshot per entry, cloned once per render, rather than one per crossing.
+    entries: HashMap<&'a str, EntrySnapshot>,
     /// Each entry's derived lap times, keyed by the entry's stable identity.
     times: HashMap<EntryId, Vec<f64>>,
     /// The deal numbers of the held crossings.
@@ -390,27 +399,39 @@ impl<'a> FeedContext<'a> {
     /// Build the per-render lookups over *engine* and *roster*.
     fn new(engine: &'a RideEngine<Roster, SystemClock>, roster: &'a Roster) -> Self {
         let offset = engine.config().planned_start.offset();
+        let crossings = engine.crossings();
+        let mut entries: HashMap<&'a str, EntrySnapshot> = HashMap::new();
         let mut times: HashMap<EntryId, Vec<f64>> = HashMap::new();
-        for crossing in engine.crossings() {
+        let mut held = HashSet::new();
+        let mut duplicate_groups: BTreeMap<(Timestamp, &'a str), Vec<u64>> = BTreeMap::new();
+        for crossing in crossings {
+            let key = crossing.entry_id.0.as_str();
+            if let std::collections::hash_map::Entry::Vacant(slot) = entries.entry(key)
+                && let Some(snapshot) = roster.entry(&crossing.entry_id)
+            {
+                slot.insert(snapshot);
+            }
             times
                 .entry(crossing.entry_id.clone())
                 .or_insert_with(|| engine.lap_times(&crossing.entry_id));
+            if engine.held_card_for(crossing).is_some() {
+                held.insert(crossing.deal_seq);
+            }
+            duplicate_groups
+                .entry((crossing.crossed_at, key))
+                .or_default()
+                .push(crossing.deal_seq);
         }
-        let held = engine
-            .held_crossings()
-            .into_iter()
-            .map(|item| item.crossing.deal_seq)
-            .collect();
-        let edited = corrected_crossing_keys(engine.events(), engine.crossings());
-        let duplicates = engine
-            .duplicate_crossings()
-            .into_iter()
-            .flat_map(|(older, newer)| [older.deal_seq, newer.deal_seq])
+        let edited = corrected_crossing_keys(engine.events(), crossings);
+        let duplicates = duplicate_groups
+            .into_values()
+            .filter(|group| group.len() > 1)
+            .flatten()
             .collect();
         Self {
             engine,
             offset,
-            roster,
+            entries,
             times,
             held,
             edited,
@@ -419,8 +440,8 @@ impl<'a> FeedContext<'a> {
     }
 
     /// Return the entry that a crossing was filed under, live or retired.
-    fn entry(&self, id: &EntryId) -> Option<EntrySnapshot> {
-        self.roster.entry(id)
+    fn entry(&self, id: &EntryId) -> Option<&EntrySnapshot> {
+        self.entries.get(id.0.as_str())
     }
 
     /// Return the crossing's derived lap time, or zero when it is unknown.
@@ -455,18 +476,16 @@ fn crossing_row(context: &FeedContext<'_>, crossing: &Crossing) -> FeedRow {
     FeedRow {
         entry: crossing.entry_id.clone(),
         time: time_text(context.offset, crossing.crossed_at),
-        plate: plate_text(entry.as_ref(), crossing),
-        name: name_text(entry.as_ref(), crossing),
-        team: team_text(entry.as_ref()),
+        plate: plate_text(entry, crossing),
+        name: name_text(entry, crossing),
+        team: team_text(entry),
         lap: crossing.seq,
         lap_time,
         total_time: context.total_time(crossing),
         card: card_code(context.engine, crossing),
         flagged: context.is_short_lap(crossing, lap_time),
         edited: context.edited.contains(&crossing_key(crossing)),
-        dnf: entry
-            .as_ref()
-            .is_some_and(|entry| context.engine.entry_is_dnf(entry)),
+        dnf: entry.is_some_and(|entry| context.engine.entry_is_dnf(entry)),
         held: context.held.contains(&crossing.deal_seq),
     }
 }
@@ -498,7 +517,7 @@ fn review_row(
     };
     Some(ReviewRow {
         issue: issue.to_owned(),
-        card: card_status_text(card_status(context.engine, crossing)).to_owned(),
+        card: card_status(context.engine, crossing).text().to_owned(),
         plate: row.plate,
         lap: row.lap,
         lap_time: row.lap_time,
@@ -579,27 +598,43 @@ pub(crate) fn card_text(code: &str) -> String {
     format!("{rank}{glyph}")
 }
 
-/// Return the crossing's card disposition token.
-fn card_status(engine: &RideEngine<Roster, SystemClock>, crossing: &Crossing) -> &'static str {
+/// The crossing's card disposition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CardDisposition {
+    /// The card waits in the hold queue.
+    Held,
+    /// The card is credited to the entry.
+    Credited,
+    /// The card is out of the ride.
+    Voided,
+}
+
+impl CardDisposition {
+    /// Return the Card column's title-cased word.
+    const fn text(self) -> &'static str {
+        match self {
+            Self::Held => "Held",
+            Self::Credited => "Credited",
+            Self::Voided => "Void",
+        }
+    }
+}
+
+/// Return the crossing's card disposition.
+fn card_status(engine: &RideEngine<Roster, SystemClock>, crossing: &Crossing) -> CardDisposition {
     if engine.held_card_for(crossing).is_some() {
-        return "held";
+        return CardDisposition::Held;
     }
     if engine.is_card_voided(crossing) {
-        return "voided";
+        return CardDisposition::Voided;
     }
     let credited = engine
         .card_for(crossing)
         .is_some_and(|card| engine.credited_cards(&crossing.entry_id).contains(&card));
-    if credited { "credited" } else { "voided" }
-}
-
-/// Return the Card column's title-cased word for a disposition token.
-fn card_status_text(status: &str) -> &'static str {
-    match status {
-        "held" => "Held",
-        "credited" => "Credited",
-        "voided" => "Void",
-        _ => "",
+    if credited {
+        CardDisposition::Credited
+    } else {
+        CardDisposition::Voided
     }
 }
 

@@ -18,6 +18,9 @@ use super::{
 };
 use crate::ui::state::AppState;
 
+/// The tolerance for a column width, in points.
+const POINT_EPSILON: f32 = f32::EPSILON;
+
 /// Return a plain column with *key* as its header.
 fn column(key: &'static str, default: f32, weight: f32) -> FitColumn {
     FitColumn::new(ColumnKey::new(key), key, default).weight(weight)
@@ -48,7 +51,7 @@ fn test_label_min_adds_both_insets() {
     let min = label_min(text_width, inset);
 
     // Assert
-    assert_eq!(min, 52.0);
+    assert!((min - 52.0).abs() < POINT_EPSILON);
 }
 
 #[test]
@@ -57,7 +60,7 @@ fn test_clamped_raises_a_width_below_its_min() {
     let width = clamped(50.0, 80.0);
 
     // Assert
-    assert_eq!(width, 80.0);
+    assert!((width - 80.0).abs() < POINT_EPSILON);
 }
 
 #[test]
@@ -66,7 +69,7 @@ fn test_clamped_keeps_a_width_above_its_min() {
     let width = clamped(120.0, 80.0);
 
     // Assert
-    assert_eq!(width, 120.0);
+    assert!((width - 120.0).abs() < POINT_EPSILON);
 }
 
 #[test]
@@ -348,7 +351,7 @@ fn test_min_of_given_an_absent_key_returns_zero() {
     let min = min_of(&mins, &ColumnKey::new("b"));
 
     // Assert: a column with no listed minimum floors at zero.
-    assert_eq!(min, 0.0);
+    assert!((min - 0.0).abs() < POINT_EPSILON);
 }
 
 #[test]
@@ -360,7 +363,7 @@ fn test_min_of_given_a_listed_key_returns_its_min() {
     let min = min_of(&mins, &ColumnKey::new("a"));
 
     // Assert
-    assert_eq!(min, 50.0);
+    assert!((min - 50.0).abs() < POINT_EPSILON);
 }
 
 #[test]

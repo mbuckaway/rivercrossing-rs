@@ -16,16 +16,6 @@ default-filter = "binary_id(=rivercrossing-ui-egui::ui)"
 # Functional tests: tests/functional/main.rs, run by hand (never in the sweep).
 default-filter = "binary_id(=rivercrossing::functional)"
 
-[profile.integration]
-# Integration tests: tests/integration/main.rs, run by hand (never in the sweep).
-
-[profile.scaling]
-# Scaling tests: tests/scaling/main.rs, run by hand (never in the sweep).
-
 [profile.default]
 # A bare `cargo nextest run` must never launch the real-window smokes.
 default-filter = "none()"
-
-[profile.ci]
-retries = 0
-fail-fast = true

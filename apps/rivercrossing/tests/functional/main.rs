@@ -19,11 +19,11 @@ use serde_json::{Value, json};
 /// The `RIVERCROSSING_SMOKE_QUIT_AFTER_MS` value that makes the window quit by itself.
 const QUIT_AFTER_MS: &str = "750";
 
-/// The window must still be open this long after launch.
-const SURVIVAL_WINDOW: Duration = Duration::from_millis(250);
+/// The longest the empty-window smoke waits for the app's startup record.
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The longest the test waits for the window to close and the process to exit.
-const EXIT_TIMEOUT: Duration = Duration::from_secs(60);
+const EXIT_TIMEOUT: Duration = Duration::from_mins(1);
 
 /// The exit-wait poll interval.
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -40,23 +40,71 @@ const LISTEN_TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest the control smoke waits for the child to exit after `app_quit`.
 const CONTROL_EXIT_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// How long the control smoke lets the first frame finish before its first request.
+/// The longest the control smoke waits for the app to answer an access-tree request.
 ///
-/// craft-libs' control server takes the context's pass state to read the frame clock when it wakes
-/// the window (`craft_automation::server::serve_connection`), which panics if the app is inside a
-/// pass. The first pass builds the window and the GPU device; once it ends the app idles between
-/// passes, so a request is safe.
-const SETTLE_DELAY: Duration = Duration::from_secs(2);
+/// The listening line prints before the first pass, so a request sent too early can lose its
+/// connection to the debug lock deadline or return an unsettled tree. The smoke polls for the
+/// first settled tree instead of guessing how long the first frame takes.
+const READY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A smoke step's result.
 type SmokeResult = Result<(), Box<dyn std::error::Error>>;
 
-/// Spawn the built binary with the debug quit seam armed and its stderr captured.
-fn spawn_smoke_process() -> io::Result<Child> {
+/// Clear *dir* and recreate it, so no earlier run's record answers a readiness poll.
+fn fresh_dir(dir: &Path) -> io::Result<()> {
+    if let Err(error) = std::fs::remove_dir_all(dir)
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        return Err(error);
+    }
+    std::fs::create_dir_all(dir)
+}
+
+/// Spawn the built binary with the debug quit seam armed, a per-run config root and piped stderr.
+fn spawn_smoke_process(root: &Path) -> io::Result<Child> {
     Command::new(env!("CARGO_BIN_EXE_RiverCrossing"))
         .env("RIVERCROSSING_SMOKE_QUIT_AFTER_MS", QUIT_AFTER_MS)
+        .env("XDG_CONFIG_HOME", root.join("config"))
+        .env("XDG_DATA_HOME", root.join("data"))
         .stderr(Stdio::piped())
         .spawn()
+}
+
+/// Return whether any launch log under *dir* records the app's startup.
+fn startup_recorded(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let path = entry.path();
+        path.extension().and_then(std::ffi::OsStr::to_str) == Some("ndjson")
+            && std::fs::read_to_string(&path)
+                .is_ok_and(|text| text.contains(r#""event":"startup""#))
+    })
+}
+
+/// Wait until the app records its startup, failing when it exits or the deadline passes first.
+fn wait_for_startup(dir: &Path, child: &mut Child) -> SmokeResult {
+    let deadline = Instant::now() + STARTUP_TIMEOUT;
+    loop {
+        if startup_recorded(dir) {
+            return Ok(());
+        }
+        if let Some(status) = child.try_wait()? {
+            return Err(format!(
+                "the smoke process exited ({status}) before it wrote a startup record"
+            )
+            .into());
+        }
+        if Instant::now() >= deadline {
+            return Err(format!(
+                "the smoke process wrote no startup record within {} s",
+                STARTUP_TIMEOUT.as_secs()
+            )
+            .into());
+        }
+        thread::sleep(POLL_INTERVAL);
+    }
 }
 
 /// Wait for the child to exit, polling `try_wait` until the timeout, and return its output.
@@ -77,16 +125,17 @@ fn wait_for_exit(mut child: Child) -> io::Result<std::process::Output> {
 
 #[test]
 fn open_and_quit_smoke() -> Result<(), Box<dyn std::error::Error>> {
-    // Arrange
-    let mut child = spawn_smoke_process()?;
+    // Arrange: a per-run config root, so the startup record lands under the workspace.
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = workspace.join("target/control/open-quit");
+    fresh_dir(&root)?;
+    let mut child = spawn_smoke_process(&root)?;
 
-    // Act: a process that exits inside the survival window never opened a window.
-    thread::sleep(SURVIVAL_WINDOW);
-    let early_status = child.try_wait()?;
+    // Act: the startup record proves the window opened; the quit seam then ends the run.
+    wait_for_startup(&root.join("config").join("RiverCrossing"), &mut child)?;
     let output = wait_for_exit(child)?;
 
     // Assert
-    assert_eq!(early_status, None, "the process must survive launch");
     assert!(
         output.status.success(),
         "the smoke run must exit successfully, got {:?}",
@@ -232,6 +281,32 @@ fn tree_nodes(tree: &Value) -> &[Value] {
         .unwrap_or_default()
 }
 
+/// Connect and wait until the app answers an access-tree request with a settled tree.
+///
+/// Each attempt uses a fresh connection, because a request that lands while the app is inside a
+/// pass loses its connection. A non-empty tree proves that a pass has run, so this polls for
+/// readiness instead of sleeping for a guessed settle time.
+fn wait_for_ready_client(address: SocketAddr) -> Result<ControlClient, String> {
+    let deadline = Instant::now() + READY_TIMEOUT;
+    loop {
+        let last = match ControlClient::connect(address, CONTROL_TOKEN) {
+            Ok(mut client) => match client.call("ui.accessTree", json!({})) {
+                Ok(tree) if !tree_nodes(&tree).is_empty() => return Ok(client),
+                Ok(tree) => format!("the first access tree has no nodes: {tree}"),
+                Err(error) => error,
+            },
+            Err(error) => error.to_string(),
+        };
+        if Instant::now() >= deadline {
+            return Err(format!(
+                "the app did not answer an access-tree request within {} s: {last}",
+                READY_TIMEOUT.as_secs()
+            ));
+        }
+        thread::sleep(POLL_INTERVAL);
+    }
+}
+
 /// Assert the settled root tree has a root and nodes.
 fn assert_access_tree(client: &mut ControlClient) -> SmokeResult {
     let tree = client.call("ui.accessTree", json!({}))?;
@@ -316,8 +391,7 @@ fn control_channel_smoke() -> SmokeResult {
         &workspace.join("target/control/control-smoke.log"),
     );
     let address = wait_for_address(&lines)?;
-    thread::sleep(SETTLE_DELAY);
-    let mut client = ControlClient::connect(address, CONTROL_TOKEN)?;
+    let mut client = wait_for_ready_client(address)?;
 
     // Act and assert: the authorized sequence only. Every other window (console, exit confirm,
     // setup, rider editor, settings, results) and the resize seam have a Tier A semantic or golden

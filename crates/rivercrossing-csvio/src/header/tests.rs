@@ -5,11 +5,11 @@
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
-use super::{HeaderMap, NO_NAME_COLUMN, NoNameColumn, resolve};
+use super::{HeaderMap, NO_NAME_COLUMN, resolve};
 
 /// Build header cells from string slices.
-fn cells(headers: &[&str]) -> Vec<String> {
-    headers.iter().copied().map(str::to_owned).collect()
+fn cells(headers: &[&str]) -> csv::StringRecord {
+    headers.iter().copied().collect()
 }
 
 #[test]
@@ -230,14 +230,12 @@ fn test_header_resolve_no_name_column_returns_the_row_one_error() {
 
     let error = resolve(&header).expect_err("a header with no name column is refused");
 
-    assert_eq!(error, NoNameColumn);
-    assert_eq!(error.to_string(), NO_NAME_COLUMN);
+    assert_eq!(error, NO_NAME_COLUMN);
 }
 
 #[test]
 fn test_header_resolve_empty_header_returns_the_row_one_error() {
-    let error = resolve(&[]).expect_err("an empty header is refused");
+    let error = resolve(&cells(&[])).expect_err("an empty header is refused");
 
-    assert_eq!(error, NoNameColumn);
-    assert_eq!(error.to_string(), NO_NAME_COLUMN);
+    assert_eq!(error, NO_NAME_COLUMN);
 }

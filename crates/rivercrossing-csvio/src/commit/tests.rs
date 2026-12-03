@@ -158,7 +158,7 @@ fn views(roster: &Roster) -> Vec<EntryView> {
         .entries()
         .iter()
         .map(|entry| EntryView {
-            key: entry.key.clone(),
+            key: entry.key.0.clone(),
             plate: entry.plate.clone(),
             display_name: entry.display_name.clone(),
             kind: entry.kind,
@@ -378,7 +378,7 @@ fn test_commit_relay_given_a_changed_team_recreates_it() {
         roster
             .entries()
             .iter()
-            .map(|entry| (entry.key.as_str() == "t", entry.plate.as_str()))
+            .map(|entry| (entry.key.0.as_str() == "t", entry.plate.as_str()))
             .collect::<Vec<_>>(),
         vec![(false, "5")]
     );
@@ -620,14 +620,14 @@ fn test_commit_pooled_given_a_member_on_another_team_moves_it_to_the_target() {
         roster
             .entries()
             .iter()
-            .map(|entry| entry.key.as_str())
+            .map(|entry| entry.key.0.as_str())
             .collect::<Vec<_>>(),
         vec!["a", "b"]
     );
     assert_eq!(
         roster
             .resolve_plate("1")
-            .map(|entry| (entry.key.as_str(), entry.riders.len())),
+            .map(|entry| (entry.key.0.as_str(), entry.riders.len())),
         Some(("b", 3))
     );
     assert_eq!(
@@ -1052,6 +1052,94 @@ fn test_commit_given_a_parsed_riderless_solo_over_an_existing_solo_refuses_it() 
 
     // Assert
     assert_eq!(error.to_string(), "solo entry '9' has no rider");
+}
+
+#[test]
+fn test_commit_pooled_given_a_member_without_a_plate_adds_them_to_the_target() {
+    // Arrange
+    let mut roster = roster_of(
+        PlateModel::RiderPooled,
+        vec![entry_team(
+            "a",
+            "1",
+            "Wolves",
+            vec![("Ada", "One", Some("1")), ("Bo", "Two", Some("2"))],
+        )],
+    );
+    let parsed = ParsedEntry {
+        plate: "1".to_owned(),
+        display_name: "Wolves".to_owned(),
+        kind: EntryType::Team,
+        riders: vec![
+            ParsedRider {
+                first_name: "Fi".to_owned(),
+                last_name: "Six".to_owned(),
+                plate: None,
+                sex: None,
+            },
+            ParsedRider {
+                first_name: "Ada".to_owned(),
+                last_name: "One".to_owned(),
+                plate: Some("1".to_owned()),
+                sex: None,
+            },
+        ],
+        notes: String::new(),
+    };
+    let preview = preview_with_entries(&roster, vec![parsed]);
+
+    let before = snapshot(&roster);
+
+    // Act
+    let error =
+        commit(&mut roster, &preview).expect_err("a pooled rider without a plate is refused");
+
+    // Assert
+    assert!(matches!(
+        error,
+        CsvIoError::Roster(RosterError::InvalidMove { .. })
+    ));
+    assert_eq!(snapshot(&roster), before);
+}
+
+#[test]
+fn test_commit_pooled_given_a_new_team_with_a_plateless_member_forms_it() {
+    // Arrange
+    let mut roster = roster_of(PlateModel::RiderPooled, Vec::new());
+    let parsed = ParsedEntry {
+        plate: "5".to_owned(),
+        display_name: "Wolves".to_owned(),
+        kind: EntryType::Team,
+        riders: vec![
+            ParsedRider {
+                first_name: "Ada".to_owned(),
+                last_name: "One".to_owned(),
+                plate: None,
+                sex: None,
+            },
+            ParsedRider {
+                first_name: "Bo".to_owned(),
+                last_name: "Two".to_owned(),
+                plate: Some("5".to_owned()),
+                sex: None,
+            },
+        ],
+        notes: String::new(),
+    };
+    let preview = preview_with_entries(&roster, vec![parsed]);
+
+    let before = snapshot(&roster);
+
+    // Act
+    let error =
+        commit(&mut roster, &preview).expect_err("a plateless pooled team member is refused");
+
+    // Assert
+    assert!(matches!(
+        error,
+        CsvIoError::Roster(RosterError::InvalidMove { .. })
+    ));
+    assert_eq!(snapshot(&roster), before);
 }
 
 #[test]

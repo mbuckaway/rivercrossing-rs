@@ -167,7 +167,7 @@ fn places(placed: &[Placed]) -> Vec<Option<u32>> {
 
 /// Return the draw flags of *placed*, in order.
 fn flags(placed: &[Placed]) -> Vec<bool> {
-    placed.iter().map(|row| row.draw_required).collect()
+    placed.iter().map(Placed::draw_required).collect()
 }
 
 /// Return the tie notes of *placed*, in order.

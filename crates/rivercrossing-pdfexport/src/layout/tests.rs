@@ -24,14 +24,14 @@ use rstest::rstest;
 use time::{Date, Month};
 
 use super::{
-    Canvas, CardBox, Footer, Op, Page, Span, bragging_clause, card_color, draw_marker, format_km,
+    Canvas, CardBox, Footer, Op, Page, Span, bragging_clause, card_color, draw_marker,
     group_digits, is_team_row, laps_cell, pair_text, poster_pages, report_pages, suit_glyph,
     time_cell, wrap,
 };
 use crate::error::PdfError;
 use crate::fonts::FontFace;
 use crate::geometry::{
-    FOOTER_GAP_IN, INK, LETTER_HEIGHT_PT, POINTS_PER_INCH, STEEL, SUIT_RED, page_size,
+    FOOTER_GAP_IN, INK, LETTER_HEIGHT_PT, POINTS_PER_INCH, PageFormat, STEEL, SUIT_RED, page_size,
 };
 
 const GENERATED: &str = "Generated 16:07, Sept 20 2026";
@@ -134,7 +134,6 @@ fn place_row(place: Option<u32>, result: EntryResult) -> Placed {
         place,
         result,
         tie_note: None,
-        draw_required: false,
     }
 }
 
@@ -360,7 +359,7 @@ fn assert_page_furniture(pages: &[Page], generated: &str, credits: &str) {
 
 fn blank_canvas() -> Canvas {
     Canvas::new(
-        page_size(true),
+        page_size(PageFormat::Letter),
         None,
         Footer {
             credits: String::new(),
@@ -380,7 +379,7 @@ fn test_layout_report_draws_the_sections_in_the_oracle_order() {
     let (payload, plan) = team_event(options, false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert_in_order(
@@ -406,7 +405,7 @@ fn test_layout_report_team_event_draws_three_podium_cards_per_kind() {
     let (payload, plan) = team_event(all_options(), false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
     let team_region = region(
         &pages,
         "Best hands — teams",
@@ -439,7 +438,7 @@ fn test_layout_report_team_event_draws_five_top_list_rows_per_kind() {
     let (payload, plan) = team_event(all_options(), false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
     let team_region = region(&pages, "Top teams", Some("Top solo riders"));
     let solo_region = region(&pages, "Top solo riders", Some("Most laps — teams"));
 
@@ -467,7 +466,7 @@ fn test_layout_report_team_event_draws_five_laps_rows_per_kind() {
     let (payload, plan) = team_event(all_options(), false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert_eq!(
@@ -498,7 +497,7 @@ fn test_layout_report_solo_event_draws_a_top_ten() {
     let (payload, plan) = solo_event(&SOLO_12, options, false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
     let top = region(&pages, "Top ten", Some("Most laps"));
 
     // Assert
@@ -514,7 +513,7 @@ fn test_layout_report_solo_event_draws_a_ten_row_laps_board() {
     let (payload, plan) = solo_event(&SOLO_12, options, false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert_eq!(
@@ -529,7 +528,7 @@ fn test_layout_report_time_board_draws_ten_flat_rows() {
     let (payload, plan) = solo_event(&SOLO_12, all_options(), false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert_eq!(
@@ -546,7 +545,7 @@ fn test_layout_report_team_rows_never_show_a_plate() {
     let (payload, plan) = team_event(all_options(), false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
     let all = joined(&pages);
 
     // Assert
@@ -560,7 +559,7 @@ fn test_layout_report_time_board_blanks_a_team_plate() {
     let (payload, plan) = team_event(all_options(), false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
     let board = region(&pages, "Fastest — laps then time", Some("Full field"));
 
     // Assert
@@ -575,7 +574,7 @@ fn test_layout_report_full_field_draws_teams_before_solo_riders() {
     let (payload, plan) = team_event(all_options(), false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
     let all = texts(&pages);
     let full = all
         .iter()
@@ -613,7 +612,7 @@ fn test_layout_report_dns_row_prints_blank_place_dns_laps_and_blank_times() {
     let (payload, plan) = build(vec![ranked, dns], options, false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert!(has_text(&pages, "DNS"));
@@ -631,7 +630,7 @@ fn test_layout_report_dnf_solo_row_suffixes_the_sex_then_dnf() {
     let (payload, plan) = build(vec![place_row(Some(1), entry)], options, false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert!(has_text(&pages, "Luca Ferrari (F) DNF"));
@@ -647,7 +646,7 @@ fn test_layout_report_solo_row_without_sex_omits_the_parentheses() {
     let (payload, plan) = build(vec![place_row(Some(1), entry)], options, false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert!(has_text(&pages, "Luca Ferrari"));
@@ -667,7 +666,7 @@ fn test_layout_report_dnf_team_row_suffixes_the_name_with_dnf() {
     let (payload, plan) = build(vec![place_row(Some(1), entry)], options, false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert!(has_text(&pages, "Team Alpha DNF"));
@@ -687,7 +686,7 @@ fn test_layout_report_drawn_marker_follows_a_hand_prose() {
     let (payload, plan) = build(vec![place_row(Some(1), entry)], options, false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert!(has_text(&pages, "THREE OF A KIND — NINES"));
@@ -706,7 +705,7 @@ fn test_layout_report_drawn_marker_has_no_separator_without_hand_prose() {
     let (payload, plan) = build(vec![place_row(Some(1), entry)], options, false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert!(has_text(&pages, "DRAW A♥"));
@@ -720,7 +719,7 @@ fn test_layout_report_drawn_row_names_every_card_in_draw_order() {
     let (payload, plan) = build(vec![place_row(Some(1), entry)], all_options(), false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
     let all = joined(&pages);
 
     // Assert
@@ -736,7 +735,7 @@ fn test_layout_report_full_field_note_names_the_organizer_option() {
     let (payload, plan) = team_event(all_options(), false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
     let all = joined(&pages);
 
     // Assert
@@ -752,7 +751,7 @@ fn test_layout_report_full_field_note_omits_the_option_when_off() {
     let (payload, plan) = solo_event(&SOLO_12, options, false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
     let all = joined(&pages);
 
     // Assert
@@ -768,7 +767,7 @@ fn test_layout_report_can_omit_the_full_field() {
     let (payload, plan) = solo_event(&SOLO_12, options, false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert!(!has_text(&pages, "Full field"));
@@ -784,7 +783,7 @@ fn test_layout_report_without_times_omits_the_time_columns() {
     let (payload, plan) = team_event(options, false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert!(!has_text(&pages, "Total time"));
@@ -799,7 +798,7 @@ fn test_layout_report_team_only_field_skips_the_solo_sections() {
     let (payload, plan) = team_only_event(3, all_options());
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert!(has_text(&pages, "Best hands — teams"));
@@ -821,7 +820,7 @@ fn test_layout_poster_team_only_field_skips_the_solo_section() {
     let (payload, _plan) = team_only_event(3, all_options());
 
     // Act
-    let pages = poster_pages(&payload, true, None).expect("the poster builds");
+    let pages = poster_pages(&payload, PageFormat::Letter, None).expect("the poster builds");
 
     // Assert
     assert!(has_text(&pages, "Teams"));
@@ -834,7 +833,7 @@ fn test_layout_poster_draws_the_self_test_note() {
     let (payload, _plan) = solo_event(&SOLO_12, all_options(), true);
 
     // Act
-    let pages = poster_pages(&payload, true, None).expect("the poster builds");
+    let pages = poster_pages(&payload, PageFormat::Letter, None).expect("the poster builds");
 
     // Assert
     assert!(joined(&pages).contains(SELF_TEST_NOTE));
@@ -846,7 +845,7 @@ fn test_layout_poster_draws_the_organizer_logo() {
     let (payload, _plan) = solo_event(&SOLO_12, all_options(), false);
 
     // Act
-    let pages = poster_pages(&payload, true, Some(PNG)).expect("the poster builds");
+    let pages = poster_pages(&payload, PageFormat::Letter, Some(PNG)).expect("the poster builds");
 
     // Assert
     assert!(
@@ -871,7 +870,7 @@ fn test_layout_report_cover_draws_the_kicker_meta_and_counters() {
     payload.event.riders = 1234;
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert!(has_text(&pages, "Official results · poker run"));
@@ -889,7 +888,7 @@ fn test_layout_report_cover_draws_the_disclaimer_and_bragging_clause() {
     let (payload, plan) = solo_event(&SOLO_12, all_options(), false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
     let all = joined(&pages);
 
     // Assert
@@ -904,7 +903,7 @@ fn test_layout_report_cover_draws_the_self_test_note() {
     let (payload, plan) = solo_event(&SOLO_12, all_options(), true);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert!(joined(&pages).contains(SELF_TEST_NOTE));
@@ -916,7 +915,8 @@ fn test_layout_report_cover_draws_the_organizer_logo() {
     let (payload, plan) = solo_event(&SOLO_12, all_options(), false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, Some(PNG)).expect("the report builds");
+    let pages =
+        report_pages(&payload, &plan, PageFormat::Letter, Some(PNG)).expect("the report builds");
     let image = pages
         .iter()
         .flat_map(|page| page.ops.iter())
@@ -929,7 +929,7 @@ fn test_layout_report_cover_draws_the_organizer_logo() {
     // Assert
     assert_eq!(image.4, PNG);
     assert!((image.2 - 0.8 * POINTS_PER_INCH).abs() < 1e-3);
-    assert!((image.3 - 0.0).abs() < f32::EPSILON);
+    assert_eq!(image.3, None);
     assert!(image.0 > 0.0);
     assert!(image.1 > 0.0);
 }
@@ -940,7 +940,7 @@ fn test_layout_report_draws_no_image_without_a_logo() {
     let (payload, plan) = solo_event(&SOLO_12, all_options(), false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert!(
@@ -957,7 +957,7 @@ fn test_layout_report_rejects_a_non_png_logo() {
     let (payload, plan) = solo_event(&SOLO_12, all_options(), false);
 
     // Act
-    let result = report_pages(&payload, &plan, true, Some(b"not a png"));
+    let result = report_pages(&payload, &plan, PageFormat::Letter, Some(b"not a png"));
 
     // Assert
     assert!(matches!(result, Err(PdfError::Logo(_))));
@@ -969,7 +969,7 @@ fn test_layout_poster_rejects_a_non_png_logo() {
     let (payload, _plan) = solo_event(&SOLO_12, all_options(), false);
 
     // Act
-    let result = poster_pages(&payload, true, Some(b"not a png"));
+    let result = poster_pages(&payload, PageFormat::Letter, Some(b"not a png"));
 
     // Assert
     assert!(matches!(result, Err(PdfError::Logo(_))));
@@ -983,7 +983,7 @@ fn test_layout_report_laps_caption_names_a_whole_kilometre() {
     let (payload, plan) = solo_event(&SOLO_12, all_options(), false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert!(has_text(&pages, "Unofficial — 8 km per lap."));
@@ -997,7 +997,7 @@ fn test_layout_report_laps_caption_names_a_fractional_kilometre() {
     let (payload, plan) = solo_event(&SOLO_12, options, false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert!(has_text(&pages, "Unofficial — 8.5 km per lap."));
@@ -1009,7 +1009,7 @@ fn test_layout_report_time_board_draws_its_caption() {
     let (payload, plan) = solo_event(&SOLO_12, all_options(), false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert!(has_text(
@@ -1026,7 +1026,7 @@ fn test_layout_poster_team_event_draws_three_teams_then_three_solo_riders() {
     let (payload, _plan) = team_event(all_options(), false);
 
     // Act
-    let pages = poster_pages(&payload, true, None).expect("the poster builds");
+    let pages = poster_pages(&payload, PageFormat::Letter, None).expect("the poster builds");
 
     // Assert
     assert!(has_text(&pages, "Teams"));
@@ -1043,7 +1043,7 @@ fn test_layout_poster_solo_event_draws_the_top_five() {
     let (payload, _plan) = solo_event(&SOLO_12, all_options(), false);
 
     // Act
-    let pages = poster_pages(&payload, true, None).expect("the poster builds");
+    let pages = poster_pages(&payload, PageFormat::Letter, None).expect("the poster builds");
 
     // Assert
     assert!(!has_text(&pages, "Teams"));
@@ -1067,7 +1067,7 @@ fn test_layout_poster_team_with_only_dns_teams_skips_the_teams_section() {
     let (payload, _plan) = build(vec![dns_team, dns_other, solo], all_options(), false);
 
     // Act
-    let pages = poster_pages(&payload, true, None).expect("the poster builds");
+    let pages = poster_pages(&payload, PageFormat::Letter, None).expect("the poster builds");
 
     // Assert
     assert!(!has_text(&pages, "Teams"));
@@ -1081,7 +1081,7 @@ fn test_layout_poster_subtitles_name_the_kind_sex_and_laps() {
     let (payload, _plan) = team_event(all_options(), false);
 
     // Act
-    let pages = poster_pages(&payload, true, None).expect("the poster builds");
+    let pages = poster_pages(&payload, PageFormat::Letter, None).expect("the poster builds");
 
     // Assert
     assert!(has_text(&pages, "Team — Team Alpha · 20 laps"));
@@ -1094,7 +1094,7 @@ fn test_layout_poster_hand_prose_stays_title_case() {
     let (payload, _plan) = solo_event(&SOLO_12, all_options(), false);
 
     // Act
-    let pages = poster_pages(&payload, true, None).expect("the poster builds");
+    let pages = poster_pages(&payload, PageFormat::Letter, None).expect("the poster builds");
 
     // Assert
     assert!(has_text(&pages, "Three of a Kind — Nines"));
@@ -1107,7 +1107,7 @@ fn test_layout_report_hand_prose_is_uppercased() {
     let (payload, plan) = solo_event(&SOLO_12, all_options(), false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert!(has_text(&pages, "THREE OF A KIND — NINES"));
@@ -1120,7 +1120,7 @@ fn test_layout_report_zero_card_entry_draws_a_blank_hand() {
     let (payload, plan) = build(vec![place_row(Some(1), entry)], all_options(), false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert!(!texts(&pages).iter().any(|text| text.contains("KIND")));
@@ -1133,7 +1133,7 @@ fn test_layout_poster_zero_card_entry_draws_a_blank_hand() {
     let (payload, _plan) = build(vec![place_row(Some(1), entry)], all_options(), false);
 
     // Act
-    let pages = poster_pages(&payload, true, None).expect("the poster builds");
+    let pages = poster_pages(&payload, PageFormat::Letter, None).expect("the poster builds");
 
     // Assert
     assert!(!texts(&pages).iter().any(|text| text.contains("KIND")));
@@ -1145,7 +1145,7 @@ fn test_layout_poster_draws_the_whole_hand_when_all_cards_is_on() {
     let (payload, _plan) = solo_event(&SOLO_12, all_options(), false);
 
     // Act
-    let pages = poster_pages(&payload, true, None).expect("the poster builds");
+    let pages = poster_pages(&payload, PageFormat::Letter, None).expect("the poster builds");
 
     // Assert
     assert!(joined(&pages).contains("All 5 cards, in draw order:"));
@@ -1159,7 +1159,7 @@ fn test_layout_poster_omits_the_whole_hand_when_all_cards_is_off() {
     let (payload, _plan) = solo_event(&SOLO_12, options, false);
 
     // Act
-    let pages = poster_pages(&payload, true, None).expect("the poster builds");
+    let pages = poster_pages(&payload, PageFormat::Letter, None).expect("the poster builds");
 
     // Assert
     assert!(!joined(&pages).contains("All "));
@@ -1171,7 +1171,7 @@ fn test_layout_poster_fits_one_page_above_the_footer_gap() {
     let (payload, _plan) = team_event(all_options(), false);
 
     // Act
-    let pages = poster_pages(&payload, true, None).expect("the poster builds");
+    let pages = poster_pages(&payload, PageFormat::Letter, None).expect("the poster builds");
 
     // Assert
     assert_eq!(pages.len(), 1);
@@ -1185,7 +1185,7 @@ fn test_layout_poster_footer_has_no_page_count() {
     let (payload, _plan) = solo_event(&SOLO_12, all_options(), false);
 
     // Act
-    let pages = poster_pages(&payload, true, None).expect("the poster builds");
+    let pages = poster_pages(&payload, PageFormat::Letter, None).expect("the poster builds");
 
     // Assert
     assert!(!texts(&pages).iter().any(|text| text.starts_with("Page ")));
@@ -1205,7 +1205,7 @@ fn test_layout_report_fifty_row_field_spans_at_least_two_pages() {
     let (payload, plan) = solo_event(&references, options, false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert!(pages.len() >= 2, "pages: {}", pages.len());
@@ -1221,7 +1221,7 @@ fn test_layout_report_runs_the_title_from_the_second_page_only() {
     let (payload, plan) = solo_event(&references, options, false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert_eq!(
@@ -1242,7 +1242,7 @@ fn test_layout_report_every_page_carries_the_page_line_and_credits() {
     let credits = format!("{} · {}", payload.event.organizer, payload.event.scorer);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
 
     // Assert
     assert_page_furniture(&pages, GENERATED, &credits);
@@ -1256,7 +1256,7 @@ fn test_layout_report_uses_the_letter_page_size() {
     let (payload, plan) = solo_event(&SOLO_12, all_options(), false);
 
     // Act
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
     let first = pages.first().expect("the report has a page");
 
     // Assert
@@ -1270,7 +1270,7 @@ fn test_layout_report_uses_the_a4_page_size_when_letter_is_false() {
     let (payload, plan) = solo_event(&SOLO_12, all_options(), false);
 
     // Act
-    let pages = report_pages(&payload, &plan, false, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::A4, None).expect("the report builds");
     let first = pages.first().expect("the report has a page");
 
     // Assert
@@ -1284,7 +1284,7 @@ fn test_layout_poster_uses_the_a4_page_size_when_letter_is_false() {
     let (payload, _plan) = solo_event(&SOLO_12, all_options(), false);
 
     // Act
-    let pages = poster_pages(&payload, false, None).expect("the poster builds");
+    let pages = poster_pages(&payload, PageFormat::A4, None).expect("the poster builds");
     let first = pages.first().expect("the poster has a page");
 
     // Assert
@@ -1533,21 +1533,30 @@ fn test_layout_bragging_clause_names_the_shown_boards(
 }
 
 #[test]
-fn test_layout_format_km_drops_a_whole_fraction() {
-    // Arrange / Act
-    let text = format_km(8.0);
+fn test_layout_wrap_keeps_text_whose_width_equals_the_limit() {
+    // Arrange: the candidate width is exactly the limit.
+    let width = crate::fonts::text_width(FontFace::Body, "one", 10.0)
+        + crate::fonts::text_width(FontFace::Body, " ", 10.0)
+        + crate::fonts::text_width(FontFace::Body, "two", 10.0);
+
+    // Act
+    let lines = wrap(FontFace::Body, 10.0, "one two", width);
 
     // Assert
-    assert_eq!(text, "8");
+    assert_eq!(lines, vec!["one two".to_owned()]);
 }
 
 #[test]
-fn test_layout_format_km_keeps_a_fraction() {
-    // Arrange / Act
-    let text = format_km(8.5);
+fn test_layout_wrap_breaks_text_whose_width_exceeds_the_limit_by_one_point() {
+    // Arrange
+    let width = crate::fonts::text_width(FontFace::Body, "one two", 10.0);
+    let limit = width - 0.001;
+
+    // Act
+    let lines = wrap(FontFace::Body, 10.0, "one two", limit);
 
     // Assert
-    assert_eq!(text, "8.5");
+    assert_eq!(lines, vec!["one".to_owned(), "two".to_owned()]);
 }
 
 #[test]
@@ -1656,7 +1665,7 @@ fn test_layout_report_content_matches_the_oracle() {
     // Arrange
     let (payload, plan) =
         crate::fixtures::golden_payload_and_plan().expect("the golden payload builds");
-    let pages = report_pages(&payload, &plan, true, None).expect("the report builds");
+    let pages = report_pages(&payload, &plan, PageFormat::Letter, None).expect("the report builds");
     let rendered = joined(&pages);
     let expected = oracle_strings("report");
 
@@ -1679,7 +1688,7 @@ fn test_layout_poster_content_matches_the_oracle() {
     // Arrange
     let (payload, _plan) =
         crate::fixtures::golden_payload_and_plan().expect("the golden payload builds");
-    let pages = poster_pages(&payload, true, None).expect("the poster builds");
+    let pages = poster_pages(&payload, PageFormat::Letter, None).expect("the poster builds");
     let rendered = joined(&pages);
     let expected = oracle_strings("poster");
 

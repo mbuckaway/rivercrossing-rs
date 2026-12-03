@@ -26,21 +26,6 @@ pub(crate) fn collapse_whitespace(raw: &str) -> String {
     raw.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Return the team name as the file spells it, whitespace-collapsed.
-#[must_use]
-pub(crate) fn display_team_name(raw: &str) -> String {
-    collapse_whitespace(raw)
-}
-
-/// Return the rider name's canonical display case.
-///
-/// The roster's own rule decides the case, so import and the rider editor
-/// spell a name the same way.
-#[must_use]
-pub(crate) fn canonical_person_name(raw: &str) -> String {
-    rivercrossing_roster::names::canonical_person_name(raw)
-}
-
 /// One sex cell after folding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SexCell {

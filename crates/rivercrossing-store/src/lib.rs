@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! SQLite persistence for `RiverCrossing`: the schema and its frozen
+//! `SQLite` persistence for `RiverCrossing`: the schema and its frozen
 //! migrations, the `Store` over rides, rosters and the event log, the session
 //! bookkeeping that the resume dialog reads, and the backup primitives.
 //!
@@ -10,16 +10,16 @@
 
 #![forbid(unsafe_code)]
 
-pub mod backup;
-pub mod engine_load;
-pub mod error;
-pub mod migrations;
-pub mod paths;
-pub mod row;
-pub mod schema;
-pub mod session;
-pub mod settings;
-pub mod store;
+mod backup;
+mod engine_load;
+mod error;
+mod migrations;
+mod paths;
+mod row;
+mod schema;
+mod session;
+mod settings;
+mod store;
 
 pub use backup::{DEFAULT_KEEP, HourlyBackup, restore, run, schedule_hourly};
 pub use error::StoreError;

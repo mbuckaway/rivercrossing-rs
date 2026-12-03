@@ -16,12 +16,12 @@ use crate::status::RideStatus;
 impl<V: RosterView, C: Clock> RideEngine<V, C> {
     /// Record one completed lap for *plate*.
     ///
-    /// A refusal comes back as an `accepted: false` result, never an error:
+    /// A refusal comes back as [`CrossingResult::Refused`], never an error:
     /// the ride is not RUNNING, the ride is stopped, the plate resolves to
-    /// no entry, or the instant precedes the entry's last crossing. A
-    /// success records the lap, deals one card, and flags a lap shorter than
-    /// the ride's minimum. The short-lap policy alone decides whether that
-    /// card is held for review or credited to the hand.
+    /// no entry, or the instant precedes the entry's last crossing. An
+    /// acceptance records the lap, deals one card, and flags a lap shorter
+    /// than the ride's minimum. The short-lap policy alone decides whether
+    /// that card is held for review or credited to the hand.
     #[must_use]
     pub fn record_crossing(&mut self, plate: &str, at: Option<Timestamp>) -> CrossingResult {
         let entry = match self.admit_crossing(plate) {
@@ -57,15 +57,10 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
         crossed_at: Timestamp,
     ) -> Result<(), RideError> {
         let start = self.require_actual_start()?;
-        let result = self.record_for_entry(entry.clone(), plate, crossed_at, start);
-        if result.accepted {
-            return Ok(());
+        match self.record_for_entry(entry.clone(), plate, crossed_at, start) {
+            CrossingResult::Accepted { .. } => Ok(()),
+            CrossingResult::Refused { reason, .. } => Err(illegal(reason)),
         }
-        Err(illegal(
-            result
-                .reason
-                .unwrap_or_else(|| "crossing refused".to_owned()),
-        ))
     }
 
     /// Return the entry that *plate* names, or the refusal result.
@@ -131,15 +126,13 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
             self.credit(&entry_id, deal_seq, plate);
         }
         self.append_crossing_event(&entry, &crossing);
-        CrossingResult {
-            accepted: true,
+        CrossingResult::Accepted {
             plate: plate.to_owned(),
-            entry_plate: Some(entry.plate),
-            entry_name: Some(entry.display_name),
+            entry_plate: entry.plate,
+            entry_name: entry.display_name,
             lap: seq,
             lap_time,
-            reason: None,
-            card: Some(card),
+            card,
             flagged: short,
         }
     }
@@ -351,12 +344,6 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
         self.shoe.remaining() + self.shoe.dealt()
     }
 
-    /// Return how many entries the roster holds now.
-    #[must_use]
-    pub fn entry_count(&self) -> usize {
-        self.roster.entries().len()
-    }
-
     /// Return how many active entries are out on the loop.
     ///
     /// An entry is on course when it is not DNF and its lap count is odd.
@@ -404,10 +391,13 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     #[must_use]
     pub fn credited_cards(&self, entry_id: &EntryId) -> Vec<Card> {
         self.hand.get(entry_id).map_or_else(Vec::new, |entries| {
-            entries
-                .iter()
-                .filter_map(|(deal_seq, _rider_plate)| self.dealt.get(deal_seq).cloned())
-                .collect()
+            let mut cards = Vec::with_capacity(entries.len());
+            cards.extend(
+                entries
+                    .iter()
+                    .filter_map(|(deal_seq, _rider_plate)| self.dealt.get(deal_seq).cloned()),
+            );
+            cards
         })
     }
 }
@@ -415,29 +405,19 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
 impl CrossingResult {
     /// Return the refusal reason when the crossing was refused, or `None` when
     /// the engine recorded it.
-    ///
-    /// Read this instead of the `lap`, `lap_time` and `entry_*` fields on a
-    /// refusal: those carry their success defaults and name nothing.
     #[must_use]
     pub fn refusal(&self) -> Option<&str> {
-        if self.accepted {
-            return None;
+        match self {
+            Self::Accepted { .. } => None,
+            Self::Refused { reason, .. } => Some(reason),
         }
-        self.reason.as_deref()
     }
 
-    /// Return the refusal result for *plate* and *reason*.
+    /// Return the refusal outcome for *plate* and *reason*.
     fn refused(plate: &str, reason: impl Into<String>) -> Self {
-        Self {
-            accepted: false,
+        Self::Refused {
             plate: plate.to_owned(),
-            entry_plate: None,
-            entry_name: None,
-            lap: 0,
-            lap_time: 0.0,
-            reason: Some(reason.into()),
-            card: None,
-            flagged: false,
+            reason: reason.into(),
         }
     }
 }

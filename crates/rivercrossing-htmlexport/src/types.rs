@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rivercrossing_cards::{Card, Rank, Suit};
+use rivercrossing_cards::Card;
 use rivercrossing_standings::Placed;
 use time::Date;
 
@@ -49,39 +49,10 @@ impl CardPair {
                 suit: "j".to_owned(),
             },
             Card::Natural { rank, suit } => Self {
-                rank: rank_letter(*rank).to_owned(),
-                suit: suit_letter(*suit).to_owned(),
+                rank: rank.token().to_owned(),
+                suit: suit.letter().to_ascii_lowercase().to_string(),
             },
         }
-    }
-}
-
-/// Return the record token of *rank*.
-fn rank_letter(rank: Rank) -> &'static str {
-    match rank {
-        Rank::Two => "2",
-        Rank::Three => "3",
-        Rank::Four => "4",
-        Rank::Five => "5",
-        Rank::Six => "6",
-        Rank::Seven => "7",
-        Rank::Eight => "8",
-        Rank::Nine => "9",
-        Rank::Ten => "10",
-        Rank::Jack => "J",
-        Rank::Queen => "Q",
-        Rank::King => "K",
-        Rank::Ace => "A",
-    }
-}
-
-/// Return the record letter of *suit*.
-fn suit_letter(suit: Suit) -> &'static str {
-    match suit {
-        Suit::Clubs => "c",
-        Suit::Diamonds => "d",
-        Suit::Hearts => "h",
-        Suit::Spades => "s",
     }
 }
 

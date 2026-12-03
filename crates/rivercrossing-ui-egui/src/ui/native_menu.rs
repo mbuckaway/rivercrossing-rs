@@ -13,8 +13,6 @@
 //! through [`AppState::act`] like a click in the in-window bar. Off macOS `install` returns `None`
 //! and the app keeps its in-window bar.
 
-use std::io::Write;
-
 use craft::egui::{Context, Key as EguiKey, Modifiers};
 use craft::menu::mac::{MacOptions, install_app_menu, install_with};
 use craft::menu::{
@@ -24,6 +22,7 @@ use craft::menu::{
 
 use super::action::id::{ActionId, WX_ID_ABOUT, WX_ID_EXIT, WX_ID_PREFERENCES};
 use super::action::spec::{ACTIONS, Key, MenuSection, Shortcut};
+use super::logging::LaunchLog;
 use super::state::AppState;
 use super::views;
 use super::window::APP_NAME;
@@ -45,18 +44,23 @@ impl NativeBar {
 
     /// Install the native menu bar for this app. Call it once, inside eframe's creator closure, so
     /// winit's default menu does not stay up.
-    pub(crate) fn install(&mut self, ctx: &Context, state: &AppState) {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the install seam takes the context, the state the menus lay out and the launch log a refusal rides"
+    )]
+    pub(crate) fn install(&mut self, ctx: &Context, state: &AppState, log: Option<&mut LaunchLog>) {
         // One window: AppKit would list it again in the Window menu.
         let options = MacOptions::default().window_list(false);
         self.handle = install_with(ctx, &layout(state).bar, options);
         if self.handle.is_none() {
             // winit's default Quit ends the process without asking; the minimal app menu asks first.
-            if let Err(error) = install_app_menu(ctx, APP_NAME) {
-                writeln!(
-                    std::io::stderr(),
-                    "warning: the app menu did not install: {error}"
-                )
-                .ok();
+            if let Err(error) = install_app_menu(ctx, APP_NAME)
+                && let Some(log) = log
+            {
+                log.event(
+                    "warning",
+                    serde_json::json!({ "message": format!("the app menu did not install: {error}") }),
+                );
             }
         }
         // AppKit names the application menu after the process and can overwrite the installed

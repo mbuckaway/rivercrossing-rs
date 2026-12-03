@@ -384,6 +384,28 @@ fn test_ride_config_min_lap_positive_is_accepted(#[case] value: i32) {
     );
 }
 
+// -------------------------------------------------------------- lap_km bound
+
+#[rstest]
+#[case(f64::NAN)]
+#[case(f64::INFINITY)]
+#[case(f64::NEG_INFINITY)]
+fn test_ride_config_non_finite_lap_length_is_refused(#[case] value: f64) {
+    let params = RideConfigParams {
+        lap_km: value,
+        ..valid_params()
+    };
+
+    let result = RideConfig::new(params);
+
+    assert_eq!(
+        result,
+        Err(RideError::Config {
+            message: format!("lap_km must be finite, got {value}"),
+        })
+    );
+}
+
 // ------------------------------------------------------------ TieBreak text
 
 #[rstest]
@@ -615,6 +637,22 @@ fn test_setup_minimum_violations_nonpositive_lap_reports_its_reason(#[case] valu
     assert_eq!(
         setup_minimum_violations(&config),
         vec!["lap length must be positive".to_owned()]
+    );
+}
+
+#[rstest]
+#[case(f64::NAN)]
+#[case(f64::INFINITY)]
+#[case(f64::NEG_INFINITY)]
+fn test_setup_minimum_violations_non_finite_lap_reports_its_reason(#[case] value: f64) {
+    let config = RideConfig {
+        lap_km: value,
+        ..valid_config()
+    };
+
+    assert_eq!(
+        setup_minimum_violations(&config),
+        vec!["lap length must be finite".to_owned()]
     );
 }
 

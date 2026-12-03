@@ -31,6 +31,21 @@ fn test_pdf_error_layout_display_names_the_layout_problem() {
 }
 
 #[test]
+fn test_pdf_error_metadata_display_names_the_metadata_problem() {
+    // Arrange
+    let error = PdfError::Metadata("the creation year -1 is not representable".to_owned());
+
+    // Act
+    let message = error.to_string();
+
+    // Assert
+    assert_eq!(
+        message,
+        "metadata: the creation year -1 is not representable"
+    );
+}
+
+#[test]
 fn test_pdf_error_write_display_names_the_write_problem() {
     // Arrange
     let error = PdfError::Write("disk is full".to_owned());
@@ -75,7 +90,7 @@ fn test_pdf_error_from_io_wraps_the_message() {
 }
 
 #[test]
-fn test_pdf_error_io_source_is_the_wrapped_error() {
+fn test_pdf_error_io_renders_the_cause_only_through_display() {
     // Arrange
     use std::error::Error as _;
 
@@ -84,6 +99,7 @@ fn test_pdf_error_io_source_is_the_wrapped_error() {
     // Act
     let source = error.source().map(ToString::to_string);
 
-    // Assert
-    assert_eq!(source, Some("boom".to_owned()));
+    // Assert: the cause is in the message, so source() stays empty.
+    assert_eq!(source, None);
+    assert_eq!(error.to_string(), "io: boom");
 }

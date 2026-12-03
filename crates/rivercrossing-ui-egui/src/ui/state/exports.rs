@@ -355,7 +355,7 @@ impl AppState {
             ("wp_kind_choice", kind_label),
             ("wp_url_input", self.settings.wp_url.clone()),
             ("wp_username_input", self.settings.wp_username.clone()),
-            ("wp_password_input", self.settings.wp_password.clone()),
+            ("wp_password_input", self.settings.wp_password.to_string()),
             ("wp_title_input", title),
             ("wp_slug_input", slug),
             ("wp_parent_input", self.settings.wp_parent.clone()),
@@ -378,8 +378,8 @@ impl AppState {
             title: field("wp_title_input"),
             slug: field("wp_slug_input"),
             parent: field("wp_parent_input"),
-            status: publish_wordpress::status_value(&status_label).to_owned(),
-            kind: publish_wordpress::resolved_kind(&kind_label).to_owned(),
+            status: publish_wordpress::PublishStatus::from_text(&status_label),
+            kind: publish_wordpress::PublishKind::from_text(&kind_label),
         }
     }
 
@@ -398,10 +398,12 @@ impl AppState {
         self.publish_errors = None;
         self.settings.wp_url.clone_from(&form.base_url);
         self.settings.wp_username.clone_from(&form.username);
-        self.settings.wp_password.clone_from(&form.password);
+        self.settings.wp_password = form.password.clone().into();
         self.settings.wp_parent.clone_from(&form.parent);
-        self.settings.wp_status.clone_from(&form.status);
-        self.settings.wp_kind.clone_from(&form.kind);
+        form.status
+            .as_value()
+            .clone_into(&mut self.settings.wp_status);
+        form.kind.as_value().clone_into(&mut self.settings.wp_kind);
         self.persist_settings();
         let input = self.build_export()?;
         self.publish_form = Some(form.clone());
@@ -727,5 +729,5 @@ impl AppState {
 
 /// Return the export footer's stamp.
 fn generated_stamp() -> String {
-    format!("Generated {}", OffsetDateTime::now_utc())
+    rivercrossing_htmlexport::format::format_generated(OffsetDateTime::now_utc())
 }

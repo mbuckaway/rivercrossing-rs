@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use craft::dialogs::{FileDialog, Wake};
@@ -38,10 +39,10 @@ use super::macos;
 use super::native::{self, NativeDialogs};
 use super::native_menu::NativeBar;
 use super::presenters::{publish_wordpress, simulator};
-use super::publish_job::{self, PublishOutcome, WordPressWriter};
+use super::publish_job::{self, PublishError, PublishOutcome, WordPressWriter};
 use super::single_instance::{self, FocusSignal, Raise};
 use super::sound::{SilentBackend, SoundPlayer};
-use super::state::exports::ExportKind;
+use super::state::exports::{ExportKind, SimStart};
 use super::state::{
     AppState, FILE_PICKER_UNAVAILABLE, LoadedRide, NativeTask, PendingNative, new_ride_seed,
 };
@@ -54,7 +55,7 @@ use super::worker::{StoreCommand, StoreReply, StoreWorker};
 pub struct AppPaths {
     /// The settings file, Python-schema compatible.
     pub settings: PathBuf,
-    /// The SQLite database.
+    /// The `SQLite` database.
     pub db: PathBuf,
     /// The directory the launch log writes into.
     pub log_dir: PathBuf,
@@ -89,9 +90,11 @@ impl AppPaths {
 /// One running publish attempt.
 struct PublishJob {
     /// The attempt's one report.
-    reports: Receiver<Result<PublishOutcome, String>>,
+    reports: Receiver<Result<PublishOutcome, PublishError>>,
     /// Set when the operator cancels.
     cancel: Arc<AtomicBool>,
+    /// The worker thread, so a panic there is observed rather than skipped.
+    handle: JoinHandle<()>,
 }
 
 /// One progress or finished report from the simulation thread.
@@ -106,8 +109,28 @@ enum SimReport {
 struct SimJob {
     /// The progress and final reports.
     reports: Receiver<SimReport>,
+    /// The ride the worker hands back when it unwinds, so a failed run keeps it.
+    returns: Receiver<Box<LoadedRide>>,
     /// Set when the operator cancels.
     cancel: Arc<AtomicBool>,
+    /// The worker thread, so a panic there is observed rather than skipped.
+    handle: JoinHandle<()>,
+}
+
+/// Hand the simulation's ride back if the run unwinds, so a panic loses no ride.
+struct RideReturn {
+    /// The ride while the worker runs.
+    ride: Option<Box<LoadedRide>>,
+    /// The channel the console reads it back from.
+    to: mpsc::Sender<Box<LoadedRide>>,
+}
+
+impl Drop for RideReturn {
+    fn drop(&mut self) {
+        if let Some(ride) = self.ride.take() {
+            let _ = self.to.send(ride);
+        }
+    }
 }
 
 /// The `RiverCrossing` app driven by the craft shell.
@@ -245,6 +268,9 @@ impl RiverCrossingApp {
     ) -> Self {
         let (settings, warnings) = rivercrossing_store::load_settings(&paths.settings);
         let verbose = settings.verbose_logging;
+        // The launch log opens first, so every later warning rides it rather than a bare stderr.
+        let (log, log_warnings) =
+            LaunchLog::open(&paths.log_dir, verbose, OffsetDateTime::now_utc());
         let mut app = Self {
             quit_after: quit_after.and_then(|after| Instant::now().checked_add(after)),
             control,
@@ -257,7 +283,7 @@ impl RiverCrossingApp {
             worker: None,
             sound,
             browser: Box::new(help::SystemLauncher),
-            log: None,
+            log: Some(log),
             native,
             menubar: NativeBar::default(),
             minimize_next_frame: false,
@@ -266,11 +292,8 @@ impl RiverCrossingApp {
             sim_job: None,
         };
         app.sound.set_muted(!app.state.settings.sound_on);
-        let (log, log_warnings) =
-            LaunchLog::open(&paths.log_dir, verbose, OffsetDateTime::now_utc());
-        app.log = Some(log);
         for warning in warnings.iter().chain(&log_warnings) {
-            report(warning);
+            app.report(warning);
         }
         app.event("startup", json!({ "app_id": APP_ID }));
         match StoreWorker::start(paths.db) {
@@ -284,7 +307,7 @@ impl RiverCrossingApp {
                 let message = error.to_string();
                 app.state.note(message.clone());
                 app.event("store-error", json!({ "message": message }));
-                report(&format!("the database did not open: {error}"));
+                app.report(&format!("the database did not open: {error}"));
             }
         }
         app
@@ -404,7 +427,7 @@ impl RiverCrossingApp {
             entries: u32::try_from(ride.roster.entries().len()).unwrap_or(0),
         };
         let session = rivercrossing_store::PreviousSession {
-            state: rivercrossing_store::session::SessionState::RunningAtExit,
+            state: rivercrossing_store::SessionState::RunningAtExit,
             ride_id: Some(ride.ride_id),
             ended_at: Some(time::OffsetDateTime::UNIX_EPOCH),
         };
@@ -655,6 +678,13 @@ impl RiverCrossingApp {
         }
     }
 
+    /// Record one launch warning in the launch log, the app's one diagnostics sink.
+    fn report(&mut self, message: &str) {
+        if let Some(log) = self.log.as_mut() {
+            log.event("warning", json!({ "message": message }));
+        }
+    }
+
     /// Drain the store thread's replies into the state.
     fn drain_worker(&mut self) {
         let replies = self
@@ -689,7 +719,7 @@ impl RiverCrossingApp {
     }
 
     /// Apply one store reply to the state.
-    fn apply_reply(&mut self, reply: Result<StoreReply, String>) {
+    fn apply_reply(&mut self, reply: Result<StoreReply, rivercrossing_store::StoreError>) {
         self.detail("store-reply", json!({ "kind": reply_kind(&reply) }));
         match reply {
             Ok(reply @ StoreReply::Ride { .. }) => self.apply_ride_reply(reply),
@@ -736,7 +766,7 @@ impl RiverCrossingApp {
                 );
                 self.state.note(message);
             }
-            Err(message) => self.apply_store_error(&message),
+            Err(error) => self.apply_store_error(&error.to_string()),
         }
     }
 
@@ -891,7 +921,7 @@ impl RiverCrossingApp {
             .map_or_else(PathBuf::new, Path::to_path_buf);
         match help::write_user_guide(&directory) {
             Ok(path) => self.launch_guide(&path),
-            Err(message) => self.state.note(message),
+            Err(error) => self.state.note(error.to_string()),
         }
     }
 
@@ -1013,14 +1043,18 @@ impl RiverCrossingApp {
                 });
                 let _ = sender.send(report);
             });
-        if spawned.is_err() {
+        let Ok(handle) = spawned else {
             self.state.note("the publish thread could not start");
             let _ = self.state.dialogs.cancel();
             return;
-        }
+        };
         self.event("publish-started", json!({}));
         self.detail("publish-start", json!({}));
-        self.publish_job = Some(PublishJob { reports, cancel });
+        self.publish_job = Some(PublishJob {
+            reports,
+            cancel,
+            handle,
+        });
     }
 
     /// Apply the publish thread's report: close the window and raise the native outcome.
@@ -1028,7 +1062,15 @@ impl RiverCrossingApp {
         let Some(job) = self.publish_job.as_ref() else {
             return;
         };
+        let finished = job.handle.is_finished();
         let Some(report) = job.reports.try_iter().last() else {
+            if finished {
+                // The worker ended without its one report, so it panicked: never leave the
+                // progress dialog up with an inert Cancel.
+                self.publish_job = None;
+                let _ = self.state.dialogs.cancel();
+                self.state.note("the publish stopped unexpectedly");
+            }
             return;
         };
         self.publish_job = None;
@@ -1051,7 +1093,8 @@ impl RiverCrossingApp {
                 self.detail("publish-cancelled", json!({}));
                 self.state.note("Publish cancelled");
             }
-            Err(message) => {
+            Err(error) => {
+                let message = error.to_string();
                 self.event("publish", json!({ "error": message }));
                 self.detail("publish-failed", json!({ "message": message }));
                 self.state.note(message);
@@ -1070,36 +1113,46 @@ impl RiverCrossingApp {
             self.state.pending_sim = Some(start);
             return;
         }
-        let Some(mut ride) = self.state.ride.take() else {
+        if self.state.ride.is_none() {
             self.state.note("Open a ride first");
             return;
-        };
+        }
         let cancel = Arc::new(AtomicBool::new(false));
         let thread_cancel = Arc::clone(&cancel);
         let (sender, reports) = mpsc::channel();
-        let progress_sender = sender.clone();
+        let (return_sender, returns) = mpsc::channel::<Box<LoadedRide>>();
+        let (ride_sender, ride_receiver) = mpsc::channel::<Box<LoadedRide>>();
         let spawned = std::thread::Builder::new()
             .name("rivercrossing-sim".to_owned())
             .spawn(move || {
-                let outcome = simulator::run_simulation(
-                    &mut ride.engine,
-                    &ride.roster,
-                    &start.settings,
-                    &mut |fraction| {
-                        let _ = progress_sender.send(SimReport::Progress(fraction));
-                    },
-                    &|| thread_cancel.load(Ordering::Relaxed),
-                );
-                let _ = sender.send(SimReport::Done(Box::new(ride), outcome, start.pre_events));
+                run_sim_worker(SimWorker {
+                    ride_receiver,
+                    start,
+                    sender,
+                    return_sender,
+                    thread_cancel,
+                });
             });
-        if spawned.is_err() {
+        let Ok(handle) = spawned else {
             self.state.note("the simulation thread could not start");
             let _ = self.state.dialogs.cancel();
             return;
-        }
+        };
+        // The ride moves to the waiting worker only now that the thread exists, so a refused
+        // spawn leaves the operator's ride open.
+        let Some(ride) = self.state.ride.take() else {
+            let _ = self.state.dialogs.cancel();
+            return;
+        };
+        let _ = ride_sender.send(Box::new(ride));
         self.event("simulation-started", json!({}));
         self.detail("sim-start", json!({}));
-        self.sim_job = Some(SimJob { reports, cancel });
+        self.sim_job = Some(SimJob {
+            reports,
+            returns,
+            cancel,
+            handle,
+        });
     }
 
     /// Apply the simulation thread's progress and final report.
@@ -1121,7 +1174,22 @@ impl RiverCrossingApp {
             self.event("simulation", json!({ "recorded": outcome.recorded }));
             self.detail("sim-done", json!({ "recorded": outcome.recorded }));
             self.state.finish_simulation(*ride, outcome, pre_events);
+            return;
         }
+        if !job.handle.is_finished() {
+            return;
+        }
+        // The worker ended without its final report, so it panicked. Take back the ride its
+        // return guard handed over and close the progress dialog instead of leaving it inert.
+        let recovered = self
+            .sim_job
+            .take()
+            .and_then(|job| job.returns.try_iter().last());
+        if let Some(ride) = recovered {
+            self.state.ride = Some(*ride);
+        }
+        let _ = self.state.dialogs.cancel();
+        self.state.note("the simulation stopped unexpectedly");
     }
 
     /// Pass the in-app cancel requests to the running jobs.
@@ -1212,12 +1280,12 @@ impl Drop for RiverCrossingApp {
         if let Some(worker) = self.worker.take()
             && let Err(error) = worker.shutdown()
         {
-            report(&format!("the database did not close cleanly: {error}"));
+            self.report(&format!("the database did not close cleanly: {error}"));
         }
         if let Some(gate) = self.gate.take()
             && let Err(error) = gate.shutdown()
         {
-            report(&format!(
+            self.report(&format!(
                 "the single-instance server did not stop cleanly: {error}"
             ));
         }
@@ -1362,7 +1430,7 @@ pub fn run(quit_after: Option<Duration>, control: Option<ControlConfig>) -> efra
         }
         // Install the platform menu bar here, in eframe's creator closure: winit builds its default
         // menu before this and would replace one installed earlier.
-        app.menubar.install(ctx, &app.state);
+        app.menubar.install(ctx, &app.state, app.log.as_mut());
         app
     })
 }
@@ -1390,8 +1458,55 @@ fn viewport_minimized(ctx: &Context) -> bool {
     ctx.input(|input| input.viewport().minimized == Some(true))
 }
 
+/// Run the simulation on its worker thread and report its progress and final ride.
+///
+/// The ride moves to this thread only after it was spawned, and [`RideReturn`] hands it back if
+/// the run unwinds.
+fn run_sim_worker(worker: SimWorker) {
+    let Ok(ride) = worker.ride_receiver.recv() else {
+        return;
+    };
+    let mut home = RideReturn {
+        ride: Some(ride),
+        to: worker.return_sender,
+    };
+    let Some(ride) = home.ride.as_mut() else {
+        return;
+    };
+    let progress = worker.sender.clone();
+    let outcome = simulator::run_simulation(
+        &mut ride.engine,
+        &ride.roster,
+        &worker.start.settings,
+        &mut |fraction| {
+            let _ = progress.send(SimReport::Progress(fraction));
+        },
+        &|| worker.thread_cancel.load(Ordering::Relaxed),
+    );
+    let Some(ride) = home.ride.take() else {
+        return;
+    };
+    let _ = worker
+        .sender
+        .send(SimReport::Done(ride, outcome, worker.start.pre_events));
+}
+
+/// The channels and settings one simulation worker owns.
+struct SimWorker {
+    /// The ride the console hands over after the spawn succeeds.
+    ride_receiver: mpsc::Receiver<Box<LoadedRide>>,
+    /// The run's scripted settings.
+    start: SimStart,
+    /// The progress and final reports.
+    sender: mpsc::Sender<SimReport>,
+    /// The channel the ride returns on when the run unwinds.
+    return_sender: mpsc::Sender<Box<LoadedRide>>,
+    /// Set when the operator cancels.
+    thread_cancel: Arc<AtomicBool>,
+}
+
 /// Return the verbose-trace kind of one store reply, or `"error"` for a failure.
-fn reply_kind(reply: &Result<StoreReply, String>) -> &'static str {
+fn reply_kind(reply: &Result<StoreReply, rivercrossing_store::StoreError>) -> &'static str {
     match reply {
         Err(_) => "error",
         Ok(StoreReply::Rides(_)) => "rides",
@@ -1448,11 +1563,6 @@ fn next_hour_instant(now: Instant) -> Instant {
     let seconds = 3_600 - (i64::from(now_utc.minute()) * 60 + i64::from(now_utc.second()));
     let wait = u64::try_from(seconds.clamp(1, 3_600)).unwrap_or(3_600);
     now + Duration::from_secs(wait)
-}
-
-/// Report one warning on stderr.
-fn report(message: &str) {
-    writeln!(std::io::stderr(), "warning: {message}").ok();
 }
 
 /// Report a control-server start failure on stderr and exit with the usage status.

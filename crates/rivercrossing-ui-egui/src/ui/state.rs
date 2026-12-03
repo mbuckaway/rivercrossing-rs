@@ -14,14 +14,15 @@ use rivercrossing_ride::{
 use rivercrossing_roster::enums::EntryType;
 use rivercrossing_roster::roster::Roster;
 use rivercrossing_roster::types::Rider;
-use rivercrossing_store::settings::AppSettings;
-use rivercrossing_store::{AuditRow, PreviousSession, RideRow, SessionState, StoreError};
+use rivercrossing_store::{
+    AppSettings, AuditRow, PreviousSession, RideRow, SessionState, StoreError,
+};
 use uuid::Uuid;
 
 use time::{Date, OffsetDateTime, Time};
 
 use crate::ui::action::dispatch::dispatch;
-use crate::ui::action::effect::{DispatchError, Effect};
+use crate::ui::action::effect::DispatchError;
 use crate::ui::action::enable::{GateState, RidePhase};
 use crate::ui::action::id::ActionId;
 use crate::ui::action::spec::{CheckKind, CommandId, NativeDialog, Target, spec};
@@ -193,29 +194,21 @@ impl RiderEditorModel {
     /// Return the indices of the rows that the search keeps.
     #[must_use]
     pub(crate) fn visible(&self) -> Vec<usize> {
+        let needle = riders::search_needle(&self.search);
         self.rows
             .iter()
             .enumerate()
-            .filter(|(_, editor)| riders::row_matches(&editor.row, &self.search))
+            .filter(|(_, editor)| riders::row_matches(&editor.row, &needle))
             .map(|(index, _)| index)
             .collect()
     }
-}
-
-/// One team-editor row and the entry it names.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct TeamEditorRow {
-    /// The rendered Name, Plate and Members cells.
-    pub(crate) row: teams::TeamRow,
-    /// The team's entry id.
-    pub(crate) entry: EntryId,
 }
 
 /// The teams editor's cached model.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TeamEditorModel {
     /// Every team row, in roster order.
-    pub(crate) rows: Vec<TeamEditorRow>,
+    pub(crate) rows: Vec<teams::TeamRowEntry>,
     /// The selected team.
     pub(crate) selected: Option<EntryId>,
     /// The team the Add/Edit dialog is editing; `None` adds a new team.
@@ -725,11 +718,11 @@ impl AppState {
     /// Returns [`DispatchError::UnknownAction`] for an id outside the action table,
     /// [`DispatchError::Disabled`] when the §15 gate refuses the action in this ride state, and
     /// [`DispatchError::NotImplemented`] when a window target is not built in this release.
-    pub(crate) fn act(&mut self, id: ActionId) -> Result<Effect, DispatchError> {
+    pub(crate) fn act(&mut self, id: ActionId) -> Result<Target, DispatchError> {
         self.dispatched_actions.push(id.as_str());
-        let effect = dispatch(id, &self.gate())?;
-        self.apply(effect)?;
-        Ok(effect)
+        let target = dispatch(id, &self.gate())?;
+        self.apply(target)?;
+        Ok(target)
     }
 
     /// Return the action ids dispatched since the last drain, for the verbose trace.
@@ -757,33 +750,33 @@ impl AppState {
         }
     }
 
-    /// Apply one dispatched effect to the state.
-    fn apply(&mut self, effect: Effect) -> Result<(), DispatchError> {
-        match effect {
-            Effect::OpenWindow(window) => self.open_window(window),
-            Effect::RunCommand(command) => {
+    /// Apply one dispatched target to the state.
+    fn apply(&mut self, target: Target) -> Result<(), DispatchError> {
+        match target {
+            Target::Window(window) => self.open_window(window),
+            Target::Command(command) => {
                 self.pending_command = Some(command);
                 Ok(())
             }
-            Effect::ToggleCheck(check) => {
+            Target::Check(check) => {
                 self.toggle_check(check);
                 Ok(())
             }
-            Effect::SetDensity(spelling) => {
+            Target::Density(spelling) => {
                 spelling.clone_into(&mut self.settings.density);
                 self.persist_settings();
                 Ok(())
             }
-            Effect::SetTextSize(spelling) => {
+            Target::TextSize(spelling) => {
                 spelling.clone_into(&mut self.settings.text_size);
                 self.persist_settings();
                 Ok(())
             }
-            Effect::OpenEditRide => {
+            Target::EditRide => {
                 self.open_edit_setup_dialog();
                 Ok(())
             }
-            Effect::OpenNative { dialog, then } => {
+            Target::Native { dialog, then } => {
                 if then == CommandId::AppQuit {
                     // The quit flow chooses the running dialog or the plain confirm itself.
                     self.request_quit();
@@ -1022,7 +1015,7 @@ impl AppState {
         };
         let text = self.plate.clone();
         let outcome = console::plate_entered(&mut ride.engine, &text);
-        if outcome.cleared {
+        if outcome.field == console::FieldAction::Clear {
             self.plate.clear();
         }
         if let Some(notice) = outcome.notice {
@@ -1674,7 +1667,7 @@ impl AppState {
         let single = self.team_single_member_only();
         self.team_editor.rows = self
             .roster()
-            .map_or_else(Vec::new, |roster| team_rows(roster, single));
+            .map_or_else(Vec::new, |roster| teams::rows(roster, single));
         if !self.team_selection_exists() {
             self.team_editor.selected = None;
         }
@@ -1971,9 +1964,9 @@ impl AppState {
         let Some(row) = self.selected_issue() else {
             return;
         };
-        let open_team = self
-            .roster()
-            .is_some_and(|roster| rider_issues::actions(roster, &row).open_editor == Some("team"));
+        let open_team = self.roster().is_some_and(|roster| {
+            rider_issues::actions(roster, &row).open_editor == rider_issues::IssueEditor::Team
+        });
         if open_team {
             self.open_team_at(&row.name);
         } else {
@@ -2493,7 +2486,7 @@ impl AppState {
 
     /// Return the audit rows that the current filters keep.
     #[must_use]
-    pub(crate) fn filtered_audit(&self) -> Vec<audit::AuditRowModel> {
+    pub(crate) fn filtered_audit(&self) -> Vec<&audit::AuditRowModel> {
         audit::filter(&self.audit.rows, &self.audit.search, &self.audit.action)
     }
 
@@ -3032,18 +3025,6 @@ fn editor_rows(roster: &Roster) -> Vec<RiderEditorRow> {
             row: entry_row.row,
             entry: entry_row.entry,
             rider_index: entry_row.rider_index,
-        })
-        .collect()
-}
-
-/// Return every team-editor row, honouring the single-member filter. Each presenter row carries
-/// the entry it names, so a skipped team never shifts a later row onto the wrong entry.
-fn team_rows(roster: &Roster, single_member_only: bool) -> Vec<TeamEditorRow> {
-    teams::rows(roster, single_member_only)
-        .into_iter()
-        .map(|entry_row| TeamEditorRow {
-            row: entry_row.row,
-            entry: entry_row.entry,
         })
         .collect()
 }

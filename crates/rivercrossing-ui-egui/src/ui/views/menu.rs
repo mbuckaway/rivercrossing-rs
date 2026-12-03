@@ -59,7 +59,10 @@ pub(crate) fn rows(state: &AppState) -> Vec<MenuRow> {
                 Target::Check(check) => (Some(check_value(state, check)), None),
                 Target::Density(spelling) => (None, Some(state.settings.density == spelling)),
                 Target::TextSize(spelling) => (None, Some(state.settings.text_size == spelling)),
-                _ => (None, None),
+                Target::Window(_)
+                | Target::Command(_)
+                | Target::EditRide
+                | Target::Native { .. } => (None, None),
             };
             MenuRow {
                 section: section(row.id).unwrap_or(MenuSection::Help),
@@ -146,3 +149,6 @@ fn starts_a_group(id: ActionId) -> bool {
     use crate::ui::action::id::{MI_DENSITY_COMPACT, MI_SHOW_TIMES, MI_TEXT_SIZE_TINY};
     id == MI_SHOW_TIMES || id == MI_DENSITY_COMPACT || id == MI_TEXT_SIZE_TINY
 }
+
+#[cfg(test)]
+mod tests;

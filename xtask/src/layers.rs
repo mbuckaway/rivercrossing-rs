@@ -15,11 +15,13 @@ const UI_PACKAGE: &str = "rivercrossing-ui-egui";
 const APPS_SEGMENT: &str = "/apps/";
 
 /// A failure while reading the `cargo metadata` output.
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Debug, Error)]
 pub(crate) enum LayersError {
     /// The text is not JSON that `cargo metadata --format-version 1` writes.
-    #[error("cargo metadata is not valid JSON: {0}")]
-    InvalidJson(String),
+    ///
+    /// The parse error stays in the source chain, so a caller can print its detail.
+    #[error("cargo metadata is not valid JSON")]
+    InvalidJson(#[source] serde_json::Error),
     /// The JSON has no `packages` array.
     #[error("cargo metadata has no packages array")]
     MissingPackages,
@@ -32,8 +34,7 @@ pub(crate) enum LayersError {
 /// that `workspace_members` names take part, so a third-party crate that uses the UI
 /// stack is ignored. A document without `workspace_members` is treated as one workspace.
 pub(crate) fn violations(metadata_json: &str) -> Result<Vec<String>, LayersError> {
-    let root: Value = serde_json::from_str(metadata_json)
-        .map_err(|error| LayersError::InvalidJson(error.to_string()))?;
+    let root: Value = serde_json::from_str(metadata_json).map_err(LayersError::InvalidJson)?;
     let packages = root
         .get("packages")
         .and_then(Value::as_array)

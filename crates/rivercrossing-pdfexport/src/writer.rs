@@ -25,9 +25,6 @@ use crate::fonts::FontFace;
 use crate::geometry::Color;
 use crate::layout::{Op, Page};
 
-/// The [`Op::Image`] height that asks for the PNG's own aspect ratio.
-const INTRINSIC_ASPECT: f32 = 0.0;
-
 /// The three embedded faces, loaded once per document.
 struct Faces {
     body: Font,
@@ -65,11 +62,12 @@ fn load(face: FontFace) -> Result<Font, PdfError> {
 /// # Errors
 ///
 /// Return [`PdfError::Layout`] when a page or an operation carries geometry the
-/// engine refuses, [`PdfError::Logo`] when an [`Op::Image`] is not a PNG, and
+/// engine refuses, [`PdfError::Logo`] when an [`Op::Image`] is not a PNG,
+/// [`PdfError::Metadata`] when the creation year is not representable, and
 /// [`PdfError::Write`] when serialization fails.
 pub fn write(pages: &[Page], title: &str, created_at: OffsetDateTime) -> Result<Vec<u8>, PdfError> {
     let faces = Faces::load()?;
-    let mut writer = Writer::new(settings(), metadata(title, created_at));
+    let mut writer = Writer::new(settings(), metadata(title, created_at)?);
     {
         let document = writer.document_mut();
         for page in pages {
@@ -93,27 +91,41 @@ fn settings() -> SerializeSettings {
 }
 
 /// Return the document information: a title and the caller's timestamp.
-fn metadata(title: &str, created_at: OffsetDateTime) -> Metadata {
-    Metadata {
+///
+/// # Errors
+///
+/// Return [`PdfError::Metadata`] when the creation year is not representable.
+fn metadata(title: &str, created_at: OffsetDateTime) -> Result<Metadata, PdfError> {
+    Ok(Metadata {
         title: Some(title.to_owned()),
         creator: String::new(),
         producer: String::new(),
-        created: Some(to_krilla_date(created_at)),
+        created: Some(to_krilla_date(created_at)?),
         ..Metadata::default()
-    }
+    })
 }
 
 /// Convert *dt* to the engine's date, keeping its wall clock and offset.
-fn to_krilla_date(dt: OffsetDateTime) -> DateTime {
+///
+/// # Errors
+///
+/// Return [`PdfError::Metadata`] when the year is not representable.
+fn to_krilla_date(dt: OffsetDateTime) -> Result<DateTime, PdfError> {
     let offset = dt.offset();
-    DateTime::new(u16::try_from(dt.year()).unwrap_or(0))
+    let year = u16::try_from(dt.year()).map_err(|_| {
+        PdfError::Metadata(format!(
+            "the creation year {} is not representable",
+            dt.year()
+        ))
+    })?;
+    Ok(DateTime::new(year)
         .month(u8::from(dt.month()))
         .day(dt.day())
         .hour(dt.hour())
         .minute(dt.minute())
         .second(dt.second())
         .utc_offset_hour(offset.whole_hours())
-        .utc_offset_minute(offset.minutes_past_hour().unsigned_abs())
+        .utc_offset_minute(offset.minutes_past_hour().unsigned_abs()))
 }
 
 /// Draw one page's operations.
@@ -205,8 +217,8 @@ fn draw_op(surface: &mut Surface<'_>, op: &Op, faces: &Faces) -> Result<(), PdfE
     }
 }
 
-/// Draw one PNG image at *x* and *y*, keeping the PNG's aspect when *h* is the
-/// intrinsic-aspect sentinel.
+/// Draw one PNG image at *x* and *y*, keeping the PNG's aspect when *h* is
+/// absent.
 #[expect(
     clippy::too_many_arguments,
     reason = "the parameters are one image operation's geometry, already named by the page model"
@@ -216,16 +228,12 @@ fn draw_image(
     x: f32,
     y: f32,
     w: f32,
-    h: f32,
+    h: Option<f32>,
     png: &[u8],
 ) -> Result<(), PdfError> {
     let image = Image::from_png(png.to_vec().into(), false).map_err(PdfError::Logo)?;
     let (pixel_w, pixel_h) = image.size();
-    let height = if h == INTRINSIC_ASPECT {
-        aspect_height(w, pixel_w, pixel_h)
-    } else {
-        h
-    };
+    let height = h.unwrap_or_else(|| aspect_height(w, pixel_w, pixel_h));
     let size = Size::from_wh(w, height)
         .ok_or_else(|| PdfError::Layout("the image is not drawable".to_owned()))?;
     surface.push_transform(&Transform::from_translate(x, y));

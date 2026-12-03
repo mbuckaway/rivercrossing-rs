@@ -12,7 +12,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly ROOT
-# shellcheck source=version.sh
+# shellcheck source=SCRIPTDIR/../packaging/version.sh
 . "${ROOT}/packaging/version.sh"
 VERSION="$RC_VERSION"
 readonly VERSION

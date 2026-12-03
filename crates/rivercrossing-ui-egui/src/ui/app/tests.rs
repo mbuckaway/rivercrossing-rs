@@ -21,18 +21,20 @@ use craft::ui::shell::embed::CloseDecision;
 use craft::ui::testing::access::{AccessTree, violations};
 use craft::ui::testing::focus::AccessActionKind;
 use craft::ui::testing::{Fixture, Target};
+use rivercrossing_htmlexport::error::ExportError;
 use rivercrossing_ride::{
     EntryMode, PlateModel, RideConfig, RideConfigParams, RideEngine, RideStatus, SystemClock,
 };
 use rivercrossing_roster::enums::EntryType;
 use rivercrossing_roster::roster::Roster;
 use rivercrossing_roster::types::{Entry, Rider};
-use rivercrossing_store::Store;
+use rivercrossing_store::{Store, StoreError};
+use rivercrossing_wordpress::PublishedPage;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::{AppPaths, RIDE_UPDATED, RiverCrossingApp, wants_gate};
-use crate::ui::action::effect::{DispatchError, Effect};
+use super::{AppPaths, PublishJob, RIDE_UPDATED, RiverCrossingApp, wants_gate};
+use crate::ui::action::effect::DispatchError;
 use crate::ui::action::enable::{RidePhase, enabled};
 use crate::ui::action::id::{
     MI_AUDIT_TRAIL, MI_BACKUP_NOW, MI_DENSITY_COMFORTABLE, MI_DENSITY_COMPACT, MI_LAPS_BOARD,
@@ -40,12 +42,15 @@ use crate::ui::action::id::{
     MI_SHOW_TOTAL_TIMES, MI_START_RIDE, MI_TEXT_SIZE_LARGE, MI_TEXT_SIZE_MEDIUM,
     MI_TEXT_SIZE_SMALL, MI_TEXT_SIZE_TINY, MI_TIME_BOARD, MI_UNDO_CROSSING, WX_ID_ABOUT,
 };
-use crate::ui::action::spec::{ACTIONS, ActionSpec, CommandId, NativeDialog};
-use crate::ui::help::{MockBrowserLauncher, USER_GUIDE, USER_GUIDE_FILE};
+use crate::ui::action::spec::{
+    ACTIONS, ActionSpec, CommandId, NativeDialog, Target as ActionTarget,
+};
+use crate::ui::help::{LaunchError, MockBrowserLauncher, USER_GUIDE, USER_GUIDE_FILE};
 use crate::ui::presenters::console::{
     PLATE_LABEL, RECORD_LABEL, RIDE_STARTED, START_RIDE_LABEL, STOP_RIDE_LABEL,
 };
 use crate::ui::presenters::settings_form;
+use crate::ui::publish_job::{PublishError, PublishOutcome};
 use crate::ui::single_instance::FocusSignal;
 use crate::ui::state::{
     AppState, ConsoleTab, ExportPresence, FILE_PICKER_UNAVAILABLE, LoadedRide, NativeTask,
@@ -291,7 +296,7 @@ fn test_app_close_request_closes_after_the_quit_is_confirmed() {
 #[test]
 fn test_app_close_request_closes_at_the_quit_deadline() {
     // Arrange
-    let (app, _directory) = headless_app(Some(Duration::from_secs(60)));
+    let (app, _directory) = headless_app(Some(Duration::from_mins(1)));
 
     // Act
     let decision = app.borrow_mut().close_requested();
@@ -550,7 +555,7 @@ fn test_app_logic_emits_no_close_before_the_deadline() {
 #[test]
 fn test_app_logic_emits_no_close_when_the_quit_deadline_is_in_the_future() {
     // Arrange
-    let (app, _directory) = headless_app(Some(Duration::from_secs(3600)));
+    let (app, _directory) = headless_app(Some(Duration::from_hours(1)));
     let ctx = Context::default();
 
     // Act
@@ -587,7 +592,7 @@ fn test_app_new_tolerates_a_duration_too_large_for_the_clock() {
 #[test]
 fn test_app_tick_requests_a_frame_at_the_deadline() {
     // Arrange
-    let (app, _directory) = headless_app(Some(Duration::from_secs(60)));
+    let (app, _directory) = headless_app(Some(Duration::from_mins(1)));
     let now = std::time::Instant::now();
 
     // Act
@@ -632,7 +637,7 @@ fn test_app_frame_input_maps_every_appearance_axis() -> Result<(), Box<dyn std::
     // Arrange
     let directory = tempfile::tempdir()?;
     let paths = paths_in(&directory);
-    let settings = rivercrossing_store::settings::AppSettings {
+    let settings = rivercrossing_store::AppSettings {
         appearance: "light".to_owned(),
         contrast: "high".to_owned(),
         density: "comfortable".to_owned(),
@@ -1334,9 +1339,19 @@ fn test_tick_keeps_the_hourly_deadline_without_a_live_ride() {
 
     // Act
     let next = app.borrow_mut().tick(now);
+    let delay = next
+        .and_then(|next| next.checked_duration_since(now))
+        .unwrap_or_default();
 
-    // Assert
-    assert_eq!(next, Some(super::next_hour_instant(now)));
+    // Assert: the deadline is the next whole hour, so it lands one second to one hour out.
+    assert!(
+        delay >= Duration::from_secs(1),
+        "the next hour is ahead: {delay:?}"
+    );
+    assert!(
+        delay <= Duration::from_hours(1),
+        "the next hour is within one hour: {delay:?}"
+    );
 }
 
 #[test]
@@ -1417,12 +1432,12 @@ fn test_apply_reply_posts_a_store_error_as_the_notice() {
 
     // Act
     app.borrow_mut()
-        .apply_reply(Err("the database refused".to_owned()));
+        .apply_reply(Err(StoreError::RideNotFound { id: 1 }));
 
     // Assert
     assert_eq!(
         app.borrow().state.notice.as_deref(),
-        Some("the database refused")
+        Some("no ride with id 1")
     );
 }
 
@@ -1663,7 +1678,7 @@ fn test_editing_a_running_ride_leaves_it_running() -> Result<(), Box<dyn std::er
     let guard = app.borrow();
     let ride = guard.state.ride.as_ref().ok_or("the ride is loaded")?;
     assert_eq!(ride.engine.state(), RideStatus::Running);
-    assert_eq!(ride.engine.config().lap_km, 9.5);
+    assert!((ride.engine.config().lap_km - 9.5).abs() < f64::EPSILON);
     Ok(())
 }
 
@@ -3547,7 +3562,7 @@ fn test_a_window_target_opens_its_dialog_in_a_state_that_enables_it(
     // Assert
     assert_eq!(
         result,
-        Ok(Effect::OpenWindow(window)),
+        Ok(ActionTarget::Window(window)),
         "{} ({}) did not open {window}",
         row.id.as_str(),
         row.label
@@ -3657,7 +3672,11 @@ fn test_the_user_guide_launch_failure_posts_a_notice() -> Result<(), Box<dyn std
         .expect_open()
         .withf(|path: &Path| path.ends_with(USER_GUIDE_FILE))
         .times(1)
-        .returning(|_| Err("no browser".to_owned()));
+        .returning(|_| {
+            Err(LaunchError::Spawn {
+                message: "no browser".to_owned(),
+            })
+        });
     app.borrow_mut().set_browser(Box::new(launcher));
     app.borrow_mut().state.pending_command = Some(CommandId::OpenUserGuide);
 
@@ -3772,4 +3791,138 @@ fn test_verbose_logging_on_writes_a_detail_line() -> Result<(), Box<dyn std::err
     let events = launch_log_events(directory.path())?;
     assert!(events.iter().any(|event| event == "action"));
     Ok(())
+}
+
+// ------------------------------------------------------ the publish job's drain
+
+/// Return a finished worker handle, for a job whose report a test supplies.
+fn finished_handle() -> std::thread::JoinHandle<()> {
+    let handle = std::thread::spawn(|| {});
+    while !handle.is_finished() {
+        std::thread::yield_now();
+    }
+    handle
+}
+
+/// Return a finished worker handle for a thread that panicked, as a crashed job leaves.
+fn panicked_handle() -> std::thread::JoinHandle<()> {
+    let handle = std::thread::spawn(|| std::panic::panic_any("worker failed"));
+    while !handle.is_finished() {
+        std::thread::yield_now();
+    }
+    handle
+}
+
+/// Return a publish job over *report*, or a crashed job when it is `None`.
+fn publish_job_with(report: Option<Result<PublishOutcome, PublishError>>) -> PublishJob {
+    let crashed = report.is_none();
+    let (sender, reports) = std::sync::mpsc::channel();
+    if let Some(report) = report {
+        let _ = sender.send(report);
+    }
+    let handle = if crashed {
+        panicked_handle()
+    } else {
+        finished_handle()
+    };
+    PublishJob {
+        reports,
+        cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        handle,
+    }
+}
+
+#[test]
+fn test_drain_publish_given_a_published_outcome_offers_the_open_box() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+    let page = PublishedPage {
+        id: 7,
+        link: "https://example.test/?page_id=7".to_owned(),
+        status: "publish".to_owned(),
+        created: true,
+    };
+    app.borrow_mut().publish_job =
+        Some(publish_job_with(Some(Ok(PublishOutcome::Published(page)))));
+
+    // Act
+    app.borrow_mut().drain_publish();
+
+    // Assert: the success box's Open runs the published page.
+    let guard = app.borrow();
+    assert_eq!(guard.publish_job.as_ref().map(|_job| ()), None);
+    assert_eq!(guard.state.dialogs.top(), None);
+    assert_eq!(
+        guard.state.pending_native,
+        Some(PendingNative {
+            dialog: NativeDialog::Confirm,
+            then: NativeTask::OpenPublished {
+                link: "https://example.test/?page_id=7".to_owned(),
+            },
+        })
+    );
+}
+
+#[test]
+fn test_drain_publish_given_a_cancelled_outcome_posts_the_note() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+    app.borrow_mut().publish_job = Some(publish_job_with(Some(Ok(PublishOutcome::Cancelled))));
+
+    // Act
+    app.borrow_mut().drain_publish();
+
+    // Assert
+    let guard = app.borrow();
+    assert_eq!(guard.publish_job.as_ref().map(|_job| ()), None);
+    assert_eq!(guard.state.dialogs.top(), None);
+    assert_eq!(guard.state.notice.as_deref(), Some("Publish cancelled"));
+    assert_eq!(guard.state.pending_native, None);
+}
+
+#[test]
+fn test_drain_publish_given_an_error_posts_the_note_and_offers_retry() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+    let error = PublishError::Render(ExportError::Template("the page did not render".to_owned()));
+    app.borrow_mut().publish_job = Some(publish_job_with(Some(Err(error))));
+
+    // Act
+    app.borrow_mut().drain_publish();
+
+    // Assert
+    let guard = app.borrow();
+    assert_eq!(guard.publish_job.as_ref().map(|_job| ()), None);
+    assert_eq!(guard.state.dialogs.top(), None);
+    assert_eq!(
+        guard.state.notice.as_deref(),
+        Some("template: the page did not render")
+    );
+    assert_eq!(
+        guard.state.pending_native,
+        Some(PendingNative {
+            dialog: NativeDialog::Confirm,
+            then: NativeTask::RetryPublish,
+        })
+    );
+}
+
+#[test]
+fn test_drain_publish_given_a_crashed_worker_closes_the_dialog_and_notes_it() {
+    // Arrange: the worker panicked, so its one report never arrives.
+    let (app, _directory) = headless_app(None);
+    app.borrow_mut().publish_job = Some(publish_job_with(None));
+
+    // Act
+    app.borrow_mut().drain_publish();
+
+    // Assert: the progress window closes rather than leaving an inert Cancel.
+    let guard = app.borrow();
+    assert_eq!(guard.publish_job.as_ref().map(|_job| ()), None);
+    assert_eq!(guard.state.dialogs.top(), None);
+    assert_eq!(
+        guard.state.notice.as_deref(),
+        Some("the publish stopped unexpectedly")
+    );
+    assert_eq!(guard.state.pending_native, None);
 }

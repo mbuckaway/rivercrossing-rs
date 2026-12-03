@@ -2,71 +2,67 @@
 
 //! The workspace maintenance tasks, run as `cargo xtask <task>`.
 
+mod cli;
 mod layers;
 
 use std::io::Write as _;
 use std::process::{Command, ExitCode, Stdio};
 
+use cli::{MetadataError, Outcome, USAGE};
+
 /// The prefix of every message that this tool writes.
 const PREFIX: &str = "layers: ";
 
-/// The usage line of the tool.
-const USAGE: &str = "usage: cargo xtask layers";
-
-/// The exit code of a failed check.
-const FAILURE: u8 = 1;
-
-/// The exit code of an unknown subcommand.
-const USAGE_ERROR: u8 = 2;
-
 /// Run the subcommand that the arguments name.
 fn main() -> Result<ExitCode, std::io::Error> {
-    let mut arguments = std::env::args().skip(1);
-    let supported = arguments.next().as_deref() == Some("layers") && arguments.next().is_none();
-    if !supported {
-        writeln!(std::io::stderr(), "{USAGE}")?;
-        return Ok(ExitCode::from(USAGE_ERROR));
-    }
-    run_layers()
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let outcome = cli::run(&arguments, cargo_metadata_json);
+    report(&outcome)?;
+    Ok(outcome.exit_code())
 }
 
-/// Run the layering check and return its exit code.
-fn run_layers() -> Result<ExitCode, std::io::Error> {
-    let metadata_json = match cargo_metadata_json() {
-        Ok(metadata_json) => metadata_json,
-        Err(error) => return fail(&error.to_string()),
-    };
-
-    let violations = match layers::violations(&metadata_json) {
-        Ok(violations) => violations,
-        Err(error) => return fail(&error.to_string()),
-    };
-
-    if violations.is_empty() {
-        writeln!(std::io::stdout(), "{PREFIX}OK")?;
-        return Ok(ExitCode::SUCCESS);
+/// Write the outcome's lines to the matching stream.
+fn report(outcome: &Outcome) -> Result<(), std::io::Error> {
+    let mut out = std::io::stdout();
+    let mut err = std::io::stderr();
+    match outcome {
+        Outcome::Usage => writeln!(err, "{USAGE}"),
+        Outcome::Passed => writeln!(out, "{PREFIX}OK"),
+        Outcome::Failed(error) => report_error(&mut err, error),
+        Outcome::Violations(lines) => {
+            for line in lines {
+                writeln!(err, "{PREFIX}{line}")?;
+            }
+            Ok(())
+        }
     }
-
-    for violation in &violations {
-        writeln!(std::io::stderr(), "{PREFIX}{violation}")?;
-    }
-    Ok(ExitCode::from(FAILURE))
 }
 
-/// Write one prefixed message to stderr and return the failure code.
-fn fail(message: &str) -> Result<ExitCode, std::io::Error> {
-    writeln!(std::io::stderr(), "{PREFIX}{message}")?;
-    Ok(ExitCode::from(FAILURE))
+/// Write one failure line and each cause below it.
+fn report_error(
+    err: &mut impl std::io::Write,
+    error: &dyn std::error::Error,
+) -> Result<(), std::io::Error> {
+    writeln!(err, "{PREFIX}{error}")?;
+    let mut cause = error.source();
+    while let Some(inner) = cause {
+        writeln!(err, "{PREFIX}{inner}")?;
+        cause = inner.source();
+    }
+    Ok(())
 }
 
 /// Return the `cargo metadata --format-version 1` output of this workspace.
-fn cargo_metadata_json() -> Result<String, Box<dyn std::error::Error>> {
+fn cargo_metadata_json() -> Result<String, MetadataError> {
     let output = Command::new("cargo")
         .args(["metadata", "--format-version", "1"])
         .stderr(Stdio::inherit())
-        .output()?;
+        .output()
+        .map_err(MetadataError::Spawn)?;
     if !output.status.success() {
-        return Err(format!("cargo metadata failed with {}", output.status).into());
+        return Err(MetadataError::Failed {
+            status: output.status,
+        });
     }
-    Ok(String::from_utf8(output.stdout)?)
+    String::from_utf8(output.stdout).map_err(MetadataError::NotUtf8)
 }

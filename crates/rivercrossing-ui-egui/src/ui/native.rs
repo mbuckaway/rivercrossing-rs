@@ -155,7 +155,14 @@ fn message_box(pending: &PendingNative, title: &str, message: &str) -> Message {
             MessageButtons::OkCancelCustom("Retry".to_owned(), "Cancel".to_owned())
         }
         NativeTask::ExportFile { .. } => MessageButtons::Ok,
-        _ => match pending.dialog {
+        NativeTask::Command(_)
+        | NativeTask::DuplicateRide { .. }
+        | NativeTask::DeleteCrossing { .. }
+        | NativeTask::DeleteRider { .. }
+        | NativeTask::RemoveTeam { .. }
+        | NativeTask::ExportRosterCsv
+        | NativeTask::ChooseLogo
+        | NativeTask::ChooseCsv => match pending.dialog {
             NativeDialog::Confirm | NativeDialog::Prompt | NativeDialog::Danger => {
                 MessageButtons::OkCancel
             }

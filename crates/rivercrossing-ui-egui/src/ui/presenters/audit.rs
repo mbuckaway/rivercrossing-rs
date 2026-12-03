@@ -68,6 +68,10 @@ pub(crate) struct AuditRowModel {
     pub(crate) entry_plate: String,
     /// The payload's reason.
     pub(crate) reason: String,
+    /// The entry cell, lowercased once for the search.
+    pub(crate) entry_search: String,
+    /// The stored entry cell, lowercased once for the search.
+    pub(crate) plate_search: String,
 }
 
 /// Sort *rows* newest first.
@@ -90,36 +94,42 @@ pub(crate) fn rows(store_rows: &[AuditRow], roster: &Roster) -> Vec<AuditRowMode
     newest_first(&mut ordered);
     ordered
         .iter()
-        .map(|row| AuditRowModel {
-            at: clock_text(row.at),
-            action: row.action.clone(),
-            entry: display_name(roster, &row.entry),
-            entry_plate: row.entry.clone(),
-            reason: row.reason.clone(),
+        .map(|row| {
+            let entry = display_name(roster, &row.entry);
+            AuditRowModel {
+                at: clock_text(row.at),
+                action: row.action.clone(),
+                entry_search: entry.to_lowercase(),
+                plate_search: row.entry.to_lowercase(),
+                entry,
+                entry_plate: row.entry.clone(),
+                reason: row.reason.clone(),
+            }
         })
         .collect()
 }
 
-/// Return the rows that *search* and *action* keep, in the same order.
+/// Return the rows that *search* and *action* keep, as borrowed references in the same order.
 ///
 /// The search is a case-insensitive substring match on the entry cell or its
 /// display name; a blank search keeps every row. [`ALL_ACTIONS`] keeps every
 /// action; any other value keeps only rows whose own action matches exactly.
-/// Both filters apply together.
+/// Both filters apply together. The rows are not cloned.
 #[must_use]
-pub(crate) fn filter(rows: &[AuditRowModel], search: &str, action: &str) -> Vec<AuditRowModel> {
+pub(crate) fn filter<'a>(
+    rows: &'a [AuditRowModel],
+    search: &str,
+    action: &str,
+) -> Vec<&'a AuditRowModel> {
     let needle = search.trim().to_lowercase();
     rows.iter()
         .filter(|row| matches_search(row, &needle) && matches_action(row, action))
-        .cloned()
         .collect()
 }
 
 /// Return whether *row* survives the search *needle*.
 fn matches_search(row: &AuditRowModel, needle: &str) -> bool {
-    needle.is_empty()
-        || row.entry_plate.to_lowercase().contains(needle)
-        || row.entry.to_lowercase().contains(needle)
+    needle.is_empty() || row.plate_search.contains(needle) || row.entry_search.contains(needle)
 }
 
 /// Return whether *row* survives the action filter.

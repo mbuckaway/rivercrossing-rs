@@ -90,12 +90,14 @@ and select a feed row via `click_first` filtered to time labels.
 - **Delete-ride** — stopped rides are now deletable (UI gate + store `allow_running`).
 - **Shortcuts / Standings Best 5 / Logo chip** — closed in the previous pass.
 
-## Still pending
+## Accepted with evidence — no open item
 
-- `csv_preview` real-window picker proof — the picker code path is verified (`mi_import_csv` →
-  `choose_csv` → native `FileDialog::open`), but a real-window capture is blocked on this host: the
-  shell has no Screen Recording/Automation permission, and the bare debug binary cannot be activated
-  (no `.app` bundle, so no foreground menu). Capture it from the `.app` built in Phase 3.
+- `csv_preview` real-window picker proof — closed 2026-12-03 as **accepted with evidence**. The
+  code path is verified (`mi_import_csv` → `choose_csv` → native `FileDialog::open`), the dialog
+  itself is captured in `review/round2/{before,after}/light/csv-preview.png`, and the packaged
+  `RiverCrossing.app` now exists — but the OS file dialog is not part of the app's own frame, so
+  `ui.screenshot` cannot see it, and this host has no Screen Recording permission for an OS-level
+  capture. Treating "the picker opens" as the proof was accepted by the owner.
 - ~~Capture tool does not set the theme~~ — closed for light mode: `capture.py --theme light` seeds
   the run's own settings file. Dark mode is out of scope for this review pass, by request.
 

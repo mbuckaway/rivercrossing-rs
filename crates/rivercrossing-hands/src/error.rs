@@ -4,6 +4,7 @@
 
 /// A hand could not be evaluated.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum HandsError {
     /// A hand did not hold exactly five cards.
     #[error("a hand must have exactly 5 cards, got {count}")]

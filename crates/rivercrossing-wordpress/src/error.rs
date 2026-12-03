@@ -7,6 +7,7 @@
 
 /// A `WordPress` request failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum WordPressError {
     /// The URL was refused before any credential header was built.
     #[error("refusing to send WordPress credentials to a non-https URL: {url}")]

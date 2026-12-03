@@ -307,13 +307,6 @@ impl CommandId {
 impl CheckKind {
     /// Return the stable `snake_case` name, as the machine block spells it.
     #[must_use]
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the machine-block spelling the drift test renders"
-        )
-    )]
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::PublishShowTimes => "publish_show_times",

@@ -167,6 +167,6 @@
 <!-- ══ Embedded data record — the exact payload this page was rendered from
      (all scoring computed by the app; round-trip tested; </ escaped as <\/).
      The markup above is static Jinja2 output — nothing reads this block. ══ -->
-<script type="application/json" id="race-data">{{ payload | racejson | safe }}</script>
+<script type="application/json" id="race-data">{{ payload | safe }}</script>
 </body>
 </html>

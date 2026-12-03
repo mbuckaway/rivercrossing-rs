@@ -52,7 +52,7 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
         ui.push_id("open_editor_btn", |ui| {
             let clicked = Button::new("Open Editor…")
                 .variant(Variant::PRIMARY)
-                .enabled(actions.is_some_and(|actions| actions.open_editor.is_some()))
+                .enabled(actions.is_some())
                 .show(ui)
                 .clicked();
             if clicked {

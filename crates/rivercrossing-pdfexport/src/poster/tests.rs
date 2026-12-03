@@ -14,7 +14,7 @@ use tempfile::TempDir;
 use super::podium_poster;
 use crate::error::PdfError;
 use crate::fixtures;
-use crate::geometry::{A4_HEIGHT_PT, A4_WIDTH_PT, LETTER_HEIGHT_PT, LETTER_WIDTH_PT};
+use crate::geometry::{A4_HEIGHT_PT, A4_WIDTH_PT, LETTER_HEIGHT_PT, LETTER_WIDTH_PT, PageFormat};
 use crate::layout::{Op, Page, poster_pages};
 use crate::pdf_read;
 use crate::report::PdfInput;
@@ -110,12 +110,12 @@ fn test_podium_poster_solo_field_writes_one_page() -> Result<(), Box<dyn std::er
 }
 
 #[test]
-fn test_podium_poster_letter_false_writes_a4_page() -> Result<(), Box<dyn std::error::Error>> {
+fn test_podium_poster_a4_writes_a4_page() -> Result<(), Box<dyn std::error::Error>> {
     // Arrange
     let dir = TempDir::new()?;
     let path = dir.path().join("poster.pdf");
     let mut input = fixtures::golden_input();
-    input.letter = false;
+    input.format = PageFormat::A4;
 
     // Act
     podium_poster(&input, &path)?;
@@ -205,7 +205,7 @@ fn test_podium_poster_mixed_field_draws_teams_before_solo_riders() {
     let (payload, _plan) = fixtures::golden_payload_and_plan().expect("the golden payload builds");
 
     // Act
-    let pages = poster_pages(&payload, true, None).expect("the poster builds");
+    let pages = poster_pages(&payload, PageFormat::Letter, None).expect("the poster builds");
 
     // Assert
     assert!(has_text(&pages, "Teams"));
@@ -220,7 +220,7 @@ fn test_podium_poster_solo_field_lists_the_top_five_and_no_team_section() {
     let payload = build_payload(&input.export).expect("the solo payload builds");
 
     // Act
-    let pages = poster_pages(&payload, true, None).expect("the poster builds");
+    let pages = poster_pages(&payload, PageFormat::Letter, None).expect("the poster builds");
 
     // Assert
     assert!(!has_text(&pages, "Teams"));

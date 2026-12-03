@@ -24,12 +24,13 @@ use craft::ui::contract::{
     Bind, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
 };
 use craft::ui::display::{Badge, Divider, Progress, Shade, Text};
+use craft::ui::fonts::FontRef;
 use craft::ui::list::ListRow;
 use craft::ui::notices::{Notice, NoticeAction};
-use craft::ui::primitives::IconSpec;
+use craft::ui::primitives::{DocRun, IconSpec};
 use craft::ui::runtime::env::{Env, WindowKey};
 use craft::ui::shell::{AppShell, Title, TitleBar};
-use craft::ui::style::UiTokens;
+use craft::ui::style::{DataColor, UiTokens};
 use craft::ui::table::Table;
 use craft::ui::tabs::{Tab, TabStrip};
 use craft::ui::text::TextField;
@@ -77,6 +78,9 @@ const FEED_ROWS: u16 = 8;
 
 /// The review tables' visible rows before they scroll inside their panel.
 const REVIEW_ROWS: u16 = 8;
+
+/// The clock read-out's point size: the mockup's `.readout` 22 px.
+const CLOCK_READING_SIZE: f32 = 22.0;
 
 /// The Start and Stop ride buttons, gated by and dispatching their §15 actions.
 const RUN_BUTTONS: [(ActionId, &str, Variant); 2] = [
@@ -280,7 +284,7 @@ fn rail_hint(action: ActionId, gate: GateState) -> Option<&'static str> {
 /// one entry and the fill never lights a neighbour.
 #[expect(
     clippy::too_many_arguments,
-    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+    reason = "the rail entry takes its label, icon, enabled flag and hint, four independent paint inputs"
 )]
 fn rail_entry(
     ui: &mut Ui,
@@ -551,10 +555,7 @@ fn ride_identity(state: &AppState) -> (StopLight, String, Option<u32>) {
         None => (None, false, None),
     };
     let light = data_source::stop_light_mode(status, stopped);
-    let word = status.map_or_else(
-        || NO_RIDE.to_owned(),
-        |status| data_source::status_text(status, stopped),
-    );
+    let word = status_word(state);
     (light, word, lap)
 }
 
@@ -611,7 +612,7 @@ fn ride_values(ui: &mut Ui, state: &AppState) {
 /// Show one label-over-value statistic, the design's header unit; the value carries its frozen id.
 #[expect(
     clippy::too_many_arguments,
-    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+    reason = "the stat takes its frozen id, caption, value and fixed width, four independent inputs"
 )]
 fn stat(ui: &mut Ui, id: &'static str, caption: &'static str, value: String, width: f32) {
     // A fixed cell per statistic keeps the captions and their values in columns; sizing to content
@@ -720,7 +721,18 @@ fn clock_column(ui: &mut Ui, view: ClockView, width: f32) {
                     .show(ui);
                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                     ui.push_id(label, |ui| {
-                        let _ = Text::new(reading.clone()).role(TypeRole::Title).show(ui);
+                        // The mockup sets the read-out in the mono face at 22 px (`.readout`);
+                        // `Text::spans` ignores the type role, so the span names its own colour.
+                        let ink = DataColor::new(Color32::from(Srgba::from(
+                            Env::of(ui).tokens.color.text.normal,
+                        )));
+                        let span = DocRun::new(
+                            reading.as_str(),
+                            FontRef::monospace(),
+                            CLOCK_READING_SIZE,
+                            ink,
+                        );
+                        let _ = Text::spans(&[span]).show(ui);
                     });
                 });
             });
@@ -888,7 +900,7 @@ fn split_handle(ui: &mut Ui, state: &mut AppState, room: Vec2, ceiling: f32) {
 /// so without this wrapper the panel takes its content's height and leaves a dead band under it.
 #[expect(
     clippy::too_many_arguments,
-    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+    reason = "the dock takes the width, height and content closure it lays out, three independent inputs"
 )]
 fn dock(ui: &mut Ui, width: f32, height: f32, mut content: impl FnMut(&mut Ui)) {
     // An inline `Panel` sizes to its content and its scrolling body reports an unbounded room, so it
@@ -896,18 +908,8 @@ fn dock(ui: &mut Ui, width: f32, height: f32, mut content: impl FnMut(&mut Ui)) 
     // given and lays the content inside it, which is the design's card (`design/mockups/index.html`,
     // `.panel`).
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    let env = Env::of(ui);
-    let fill = Color32::from(Srgba::from(env.tokens.color.surface.panel));
-    let corners = UiTokens::corner(env.tokens.shape.radius.panel);
-    ui.painter().rect_filled(rect, corners, fill);
-    let line = Color32::from(Srgba::from(env.tokens.color.line.border));
-    ui.painter().rect_stroke(
-        rect,
-        corners,
-        craft::egui::Stroke::new(1.0, line),
-        craft::egui::StrokeKind::Inside,
-    );
-    let pad = env.tokens.space.pad.regular;
+    surface(ui, rect);
+    let pad = Env::of(ui).tokens.space.pad.regular;
     let inside = UiBuilder::new()
         .max_rect(rect.shrink(pad))
         .layout(Layout::top_down(Align::Min));
@@ -937,7 +939,7 @@ fn surface(ui: &Ui, rect: craft::egui::Rect) {
 /// that size whatever its content measures.
 #[expect(
     clippy::too_many_arguments,
-    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+    reason = "the card takes the width, height and content closure it lays out, three independent inputs"
 )]
 fn card(ui: &mut Ui, width: f32, height: f32, content: impl FnOnce(&mut Ui, craft::egui::Rect)) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
@@ -963,7 +965,7 @@ fn split_width(ui: &Ui) -> f32 {
 )]
 fn feed_panel(ui: &mut Ui, state: &mut AppState, room: f32) {
     let rows = feed_rows(state);
-    let visible = data_source::filter_rows(&rows, &state.search);
+    let visible = data_source::filter_rows(rows, &state.search);
     let show_lap_time = state.settings.show_lap_time;
     let show_total = state.settings.show_total_times;
     let columns = feed_columns(show_lap_time, show_total);

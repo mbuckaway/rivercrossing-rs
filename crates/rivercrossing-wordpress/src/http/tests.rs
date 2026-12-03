@@ -141,16 +141,12 @@ fn test_require_https_refuses_a_plain_http_url() {
 }
 
 #[test]
-fn test_build_request_attaches_credentials_and_json_headers() {
+fn test_build_request_get_attaches_credentials_and_json_headers() {
     // Arrange
     let auth = BasicAuth::new("user", "password");
-    let get_url = "https://x/wp-json/";
-    let post_url = "https://x/wp-json/wp/v2/pages";
-    let payload = b"{\"title\":\"Race results\"}".to_vec();
 
     // Act
-    let get = build_request(get_url, &auth, None);
-    let post = build_request(post_url, &auth, Some(payload.clone()));
+    let get = build_request("https://x/wp-json/", &auth, None);
 
     // Assert
     assert_eq!(
@@ -165,6 +161,22 @@ fn test_build_request_attaches_credentials_and_json_headers() {
             body: None,
         })
     );
+}
+
+#[test]
+fn test_build_request_post_attaches_credentials_json_and_content_type() {
+    // Arrange
+    let auth = BasicAuth::new("user", "password");
+    let payload = b"{\"title\":\"Race results\"}".to_vec();
+
+    // Act
+    let post = build_request(
+        "https://x/wp-json/wp/v2/pages",
+        &auth,
+        Some(payload.clone()),
+    );
+
+    // Assert
     assert_eq!(
         post,
         Ok(HttpRequest {

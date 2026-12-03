@@ -13,6 +13,9 @@ use super::{body, conflict_table};
 use crate::ui::presenters::riders::{CsvConflict, CsvPreviewModel};
 use crate::ui::state::AppState;
 
+/// The tolerance for a preview column width, in points.
+const POINT_EPSILON: f32 = f32::EPSILON;
+
 /// Return the mockup's two conflicts.
 fn conflicts() -> Vec<CsvConflict> {
     vec![
@@ -72,7 +75,7 @@ fn test_conflict_table_given_conflicts_shows_row_and_problem_columns() {
     let headers: Vec<&str> = data.fit.iter().map(|column| column.header).collect();
     assert_eq!(headers, ["Row", "Problem"]);
     let row = data.fit.first().expect("the row column");
-    assert_eq!(row.default, super::ROW_WIDTH);
+    assert!((row.default - super::ROW_WIDTH).abs() < POINT_EPSILON);
     assert!(row.numeric, "the row number is numeric");
 }
 
@@ -86,8 +89,8 @@ fn test_conflict_table_given_a_problem_fills_the_remaining_width() {
 
     // Assert
     let problem = data.fit.get(1).expect("the problem column");
-    assert_eq!(problem.default, 240.0);
-    assert_eq!(problem.weight, 1.0);
+    assert!((problem.default - 240.0).abs() < POINT_EPSILON);
+    assert!((problem.weight - 1.0).abs() < POINT_EPSILON);
 }
 
 #[test]

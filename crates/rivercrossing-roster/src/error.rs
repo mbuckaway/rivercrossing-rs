@@ -14,6 +14,7 @@ use rivercrossing_ride::RideError;
 /// The `message` fields carry the oracle's exact sentence for a refusal that
 /// depends on run-time values, such as a team size or a lock state.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum RosterError {
     /// A plate collides with another entry's or rider's plate (R-20).
     #[error("plate '{plate}' is already in use")]

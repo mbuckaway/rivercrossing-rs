@@ -18,17 +18,19 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
+use rivercrossing_htmlexport::error::ExportError;
 use rivercrossing_htmlexport::format::png_data_uri;
 use rivercrossing_htmlexport::render::{
     render as render_page, render_poster as poster_page, render_poster_wordpress, render_wordpress,
 };
 use rivercrossing_htmlexport::types::{ExportInput, ExportOptions, RideInfo};
+use rivercrossing_pdfexport::geometry::PageFormat;
 use rivercrossing_pdfexport::poster::podium_poster;
 use rivercrossing_pdfexport::report::{PdfInput, render as report};
 use rivercrossing_ride::{RideConfig, RideEngine, SystemClock};
 use rivercrossing_roster::enums::EntryType;
 use rivercrossing_roster::roster::Roster;
-use rivercrossing_store::settings::AppSettings;
+use rivercrossing_store::AppSettings;
 use time::OffsetDateTime;
 
 use super::results::ranked_sections;
@@ -158,7 +160,8 @@ pub(crate) fn build(
     settings: &AppSettings,
     generated: &str,
 ) -> Result<ExportInput, String> {
-    let (teams, solo) = ranked_sections(engine, config.tiebreak_order, settings.show_dns_riders)?;
+    let (teams, solo) = ranked_sections(engine, config.tiebreak_order, settings.show_dns_riders)
+        .map_err(|error| error.to_string())?;
     let mut placed = teams;
     placed.extend(solo);
     Ok(ExportInput {
@@ -262,7 +265,7 @@ fn unique_rider_count(engine: &RideEngine<Roster, SystemClock>, roster: &Roster)
         .iter()
         .filter(|entry| {
             laps_by_key
-                .get(entry.key.as_str())
+                .get(entry.key.0.as_str())
                 .is_some_and(|laps| *laps > 0)
         })
         .map(|entry| entry.riders.len())
@@ -283,20 +286,18 @@ pub(crate) fn render_html(input: &ExportInput) -> Result<String, String> {
 ///
 /// # Errors
 ///
-/// Return the exporter's own sentence when the payload or the template
-/// refuses.
-pub(crate) fn render_wordpress_full(input: &ExportInput) -> Result<String, String> {
-    render_wordpress(input).map_err(|error| error.to_string())
+/// Return the exporter's own refusal when the payload or the template refuses.
+pub(crate) fn render_wordpress_full(input: &ExportInput) -> Result<String, ExportError> {
+    render_wordpress(input)
 }
 
 /// Render *input* as the `WordPress` podium fragment.
 ///
 /// # Errors
 ///
-/// Return the exporter's own sentence when the payload or the template
-/// refuses.
-pub(crate) fn render_wordpress_podium(input: &ExportInput) -> Result<String, String> {
-    render_poster_wordpress(input).map_err(|error| error.to_string())
+/// Return the exporter's own refusal when the payload or the template refuses.
+pub(crate) fn render_wordpress_podium(input: &ExportInput) -> Result<String, ExportError> {
+    render_poster_wordpress(input)
 }
 
 /// Render *input* as the self-contained podium poster page.
@@ -379,7 +380,7 @@ pub(crate) fn export_standings_csv(input: &ExportInput, path: &Path) -> Result<P
 fn pdf_input(input: &ExportInput, options: &PdfOptions) -> PdfInput {
     PdfInput {
         export: input.clone(),
-        letter: options.letter,
+        format: PageFormat::from(options.letter),
         created_at: options.created_at,
         logo_png: options.logo_png.clone(),
     }

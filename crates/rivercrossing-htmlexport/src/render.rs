@@ -3,13 +3,11 @@
 //! The results page, poster and `WordPress` fragment renderers.
 //!
 //! [`render`] maps an [`ExportInput`] to the shared payload and renders the
-//! page; [`render_page`] renders an already-built [`RacePayload`], recomputing
+//! page; `render_page` renders an already-built [`RacePayload`], recomputing
 //! the per-kind laps boards from the placed standings when it is given them and
 //! otherwise keeping the payload's own plan. [`render_wordpress`] renders that
 //! same plan as a `WordPress` content fragment, while [`render_poster`] and
 //! [`render_poster_wordpress`] render the podium poster page and its fragment.
-
-use std::collections::BTreeMap;
 
 use minijinja::Value;
 use rivercrossing_standings::Placed;
@@ -18,7 +16,7 @@ use crate::env::{
     environment, page_context, poster_context, wordpress_page_context, wordpress_poster_context,
 };
 use crate::error::ExportError;
-use crate::payload::build_payload;
+use crate::payload::{build_payload, build_payload_with_logos};
 use crate::sections::{sections, sections_from_payload};
 use crate::types::{ExportInput, RacePayload};
 
@@ -110,11 +108,9 @@ pub fn render_poster_wordpress(input: &ExportInput) -> Result<String, ExportErro
 
 /// Build the payload that the poster renders from *input*.
 ///
-/// The poster takes no per-entry logo map, so the clone drops it.
+/// The poster takes no per-entry logo map, so it builds the payload without one.
 fn poster_payload(input: &ExportInput) -> Result<RacePayload, ExportError> {
-    let mut poster_input = input.clone();
-    poster_input.team_logos = BTreeMap::new();
-    build_payload(&poster_input)
+    build_payload_with_logos(input, None)
 }
 
 /// Render *payload* as the podium poster page.

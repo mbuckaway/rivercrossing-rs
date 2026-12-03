@@ -3,6 +3,7 @@
 //! Tests for page lookup and publish.
 
 use pretty_assertions::assert_eq;
+use rstest::rstest;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
@@ -144,27 +145,26 @@ fn test_find_page_by_slug_requires_an_array() {
     );
 }
 
-#[test]
-fn test_find_page_by_slug_given_a_missing_or_non_integer_id() {
+#[rstest]
+#[case("[{}]")]
+#[case(r#"[{"id": "7"}]"#)]
+#[case(r#"[{"id": true}]"#)]
+fn test_find_page_by_slug_given_no_integer_id_returns_unavailable(#[case] body: &str) {
     // Arrange
-    let missing = MockTransport::answering(200, "[{}]");
-    let string_id = MockTransport::answering(200, r#"[{"id": "7"}]"#);
-    let boolean_id = MockTransport::answering(200, r#"[{"id": true}]"#);
-    let expected = Err(
-        "WordPress site https://example.test/wp-json/wp/v2/pages?slug=results&context=edit returned a response without an integer id"
-            .to_owned(),
-    );
+    let transport = MockTransport::answering(200, body);
 
     // Act
-    let results = [
-        find_page_by_slug_with(&missing, BASE, &auth(), "results"),
-        find_page_by_slug_with(&string_id, BASE, &auth(), "results"),
-        find_page_by_slug_with(&boolean_id, BASE, &auth(), "results"),
-    ]
-    .map(|result| result.map_err(|error| error.to_string()));
+    let result = find_page_by_slug_with(&transport, BASE, &auth(), "results")
+        .map_err(|error| error.to_string());
 
     // Assert
-    assert_eq!(results, [expected.clone(), expected.clone(), expected]);
+    assert_eq!(
+        result,
+        Err(
+            "WordPress site https://example.test/wp-json/wp/v2/pages?slug=results&context=edit returned a response without an integer id"
+                .to_owned()
+        )
+    );
 }
 
 #[test]
@@ -226,6 +226,30 @@ fn test_publish_page_creates_when_no_page_id() {
             "content": "<p>Hello</p>",
         }))
     );
+}
+
+#[test]
+fn test_publish_page_sends_the_parent_id() -> Result<(), Box<dyn std::error::Error>> {
+    // Arrange
+    let mut draft = PageDraft::new("Results", "results", "<p>Hello</p>", "draft");
+    draft.parent = Some(42);
+    let transport = MockTransport::answering(200, r#"{"id": 3, "link": "l", "status": "draft"}"#);
+
+    // Act
+    publish_page_with(&transport, BASE, &auth(), &draft)?;
+
+    // Assert
+    assert_eq!(
+        body_json(&transport.calls()),
+        Some(json!({
+            "title": "Results",
+            "slug": "results",
+            "status": "draft",
+            "parent": 42,
+            "content": "<p>Hello</p>",
+        }))
+    );
+    Ok(())
 }
 
 #[test]
@@ -386,47 +410,62 @@ fn test_publish_page_maps_403_to_auth_error() {
 }
 
 #[test]
-fn test_every_request_refuses_a_non_https_base_url() {
+fn test_pages_discover_refuses_a_non_https_base_url() {
     // Arrange
-    let http_base = "http://example.test";
-    let discover_mock = MockTransport::default();
-    let find_mock = MockTransport::default();
-    let publish_mock = MockTransport::default();
+    let transport = MockTransport::default();
 
     // Act
-    let results = [
-        discover_with(&discover_mock, http_base, &auth()).map(|_info| ()),
-        find_page_by_slug_with(&find_mock, http_base, &auth(), "results").map(|_page| ()),
-        publish_page_with(&publish_mock, http_base, &auth(), &draft()).map(|_page| ()),
-    ]
-    .map(|result| result.map_err(|error| error.to_string()));
+    let result = discover_with(&transport, "http://example.test", &auth()).map(|_info| ());
 
     // Assert
     assert_eq!(
-        results,
-        [
-            Err(
-                "refusing to send WordPress credentials to a non-https URL: http://example.test/wp-json/"
-                    .to_owned()
-            ),
-            Err(
-                "refusing to send WordPress credentials to a non-https URL: http://example.test/wp-json/wp/v2/pages?slug=results&context=edit"
-                    .to_owned()
-            ),
-            Err(
-                "refusing to send WordPress credentials to a non-https URL: http://example.test/wp-json/wp/v2/pages"
-                    .to_owned()
-            ),
-        ]
+        result.map_err(|error| error.to_string()),
+        Err(
+            "refusing to send WordPress credentials to a non-https URL: http://example.test/wp-json/"
+                .to_owned()
+        )
     );
+    assert_eq!(transport.calls(), Vec::new());
+}
+
+#[test]
+fn test_pages_find_refuses_a_non_https_base_url() {
+    // Arrange
+    let transport = MockTransport::default();
+
+    // Act
+    let result = find_page_by_slug_with(&transport, "http://example.test", &auth(), "results")
+        .map(|_page| ());
+
+    // Assert
     assert_eq!(
-        [
-            discover_mock.calls(),
-            find_mock.calls(),
-            publish_mock.calls()
-        ],
-        [Vec::new(), Vec::new(), Vec::new()]
+        result.map_err(|error| error.to_string()),
+        Err(
+            "refusing to send WordPress credentials to a non-https URL: http://example.test/wp-json/wp/v2/pages?slug=results&context=edit"
+                .to_owned()
+        )
     );
+    assert_eq!(transport.calls(), Vec::new());
+}
+
+#[test]
+fn test_pages_publish_refuses_a_non_https_base_url() {
+    // Arrange
+    let transport = MockTransport::default();
+
+    // Act
+    let result =
+        publish_page_with(&transport, "http://example.test", &auth(), &draft()).map(|_page| ());
+
+    // Assert
+    assert_eq!(
+        result.map_err(|error| error.to_string()),
+        Err(
+            "refusing to send WordPress credentials to a non-https URL: http://example.test/wp-json/wp/v2/pages"
+                .to_owned()
+        )
+    );
+    assert_eq!(transport.calls(), Vec::new());
 }
 
 #[test]

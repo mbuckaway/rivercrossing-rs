@@ -19,13 +19,6 @@ pub(crate) mod native_menu;
 pub(crate) mod presenters;
 pub(crate) mod publish_job;
 pub(crate) mod single_instance;
-#[cfg_attr(
-    test,
-    expect(
-        dead_code,
-        reason = "the rodio backend needs a real output device, so the unit tests never build it"
-    )
-)]
 pub(crate) mod sound;
 pub(crate) mod state;
 pub(crate) mod table_fit;

@@ -3,11 +3,13 @@
 //! Unit tests for the live channel's `ui.resize` seam: the viewport-side parser and the resize
 //! reply, so the Tier B smoke no longer has to drive `ui.resize` to exercise them.
 
+use craft::automation::args::ControlOptions;
 use craft::automation::control::Reply;
 use craft::egui::Context;
 use serde_json::{Map, Value, json};
 
-use super::{dimension, resize};
+use super::{ControlConfig, command_reply, dimension, resize};
+use crate::ui::state::AppState;
 
 /// The parsed object of `value`, or a panic when the test built a non-object.
 fn object(value: Value) -> Map<String, Value> {
@@ -25,8 +27,43 @@ fn reply_value(reply: Reply) -> Value {
     }
 }
 
-// ------------------------------------------------------------- dimension
+// ------------------------------------------------------- control config
 
+#[test]
+fn test_control_config_debug_redacts_the_token() {
+    // Arrange
+    let config = ControlConfig {
+        options: ControlOptions {
+            token: Some("deadbeef".to_owned()),
+            ..ControlOptions::default()
+        },
+        token: "deadbeef".to_owned(),
+    };
+
+    // Act
+    let printed = format!("{config:?}");
+
+    // Assert
+    assert!(!printed.contains("deadbeef"), "{printed}");
+    assert!(printed.contains("<redacted>"), "{printed}");
+}
+
+#[test]
+fn test_control_config_debug_given_a_blank_token_prints_it_blank() {
+    // Arrange
+    let config = ControlConfig {
+        options: ControlOptions::default(),
+        token: String::new(),
+    };
+
+    // Act
+    let printed = format!("{config:?}");
+
+    // Assert
+    assert!(printed.contains("token: \"\""), "{printed}");
+}
+
+// ------------------------------------------------------------- dimension
 #[test]
 fn test_dimension_given_a_valid_side_returns_it() {
     // Arrange
@@ -234,4 +271,23 @@ fn test_resize_given_a_non_numeric_height_refuses_it() {
         reply_value(reply),
         json!({"ok": false, "error": "`height` must be a number"})
     );
+}
+
+// ------------------------------------------------------------- ui.command
+
+#[test]
+fn test_command_reply_given_params_without_a_string_name_refuses_them() {
+    // Arrange
+    let mut state = AppState::blank();
+    let mut close = false;
+
+    // Act
+    let reply = command_reply(&mut state, &json!({"name": 7}), &mut close);
+
+    // Assert
+    assert_eq!(
+        reply_value(reply),
+        json!({"ok": false, "error": "ui.command needs a string `name`"})
+    );
+    assert!(!close);
 }

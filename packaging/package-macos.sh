@@ -16,7 +16,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly ROOT
-# shellcheck source=version.sh
+# shellcheck source=SCRIPTDIR/../packaging/version.sh
 . "${ROOT}/packaging/version.sh"
 VERSION="$RC_VERSION"
 readonly VERSION
@@ -55,8 +55,12 @@ sign_app() {
 # Notarize the DMG with the App Store Connect API key, then staple it.
 notarize_dmg() {
   local key="${OUT}/notary.p8"
-  printf '%s\n' "${NOTARY_KEY}" > "${key}"
-  chmod 600 "${key}"
+  # umask 077 applies to the redirection itself, so the key file is created 0600
+  # before the secret is written; there is no world-readable window to chmod away.
+  if ! (umask 077; printf '%s\n' "${NOTARY_KEY}" > "${key}"); then
+    err "cannot write the notary key"
+    exit 1
+  fi
   if ! xcrun notarytool submit "${DMG}" \
       --key-id "${NOTARY_KEY_ID}" --key "${key}" \
       --issuer "${NOTARY_ISSUER}" --wait; then

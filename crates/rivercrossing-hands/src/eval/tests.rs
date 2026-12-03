@@ -164,47 +164,40 @@ fn test_eval5_quads_beats_full_house() {
     assert!(quads_class > full_house_class);
 }
 
-#[test]
-fn test_eval5_quads_orders_by_rank_then_kicker() {
-    // Arrange
-    let ace_king = evaluated(&["AC", "AD", "AH", "AS", "KC"]);
-    let ace_queen = evaluated(&["AC", "AD", "AH", "AS", "QC"]);
-    let king_ace = evaluated(&["KC", "KD", "KH", "KS", "AC"]);
-
+#[rstest]
+#[case::ace_king(&["AC", "AD", "AH", "AS", "KC"], &[5, 14, 13])]
+#[case::ace_queen(&["AC", "AD", "AH", "AS", "QC"], &[5, 14, 12])]
+#[case::king_ace(&["KC", "KD", "KH", "KS", "AC"], &[5, 13, 14])]
+fn test_eval5_quads_key_orders_by_rank_then_kicker(
+    #[case] codes: &[&str],
+    #[case] tiebreak: &[u8],
+) {
     // Act
-    let ace_king_key = (ace_king.cls(), ace_king.tiebreak().to_vec());
-    let ace_queen_key = (ace_queen.cls(), ace_queen.tiebreak().to_vec());
-    let king_ace_key = (king_ace.cls(), king_ace.tiebreak().to_vec());
+    let hand = evaluated(codes);
 
     // Assert
-    assert_eq!(ace_king_key, (HandClass::Quads, vec![5, 14, 13]));
-    assert_eq!(ace_queen_key, (HandClass::Quads, vec![5, 14, 12]));
-    assert_eq!(king_ace_key, (HandClass::Quads, vec![5, 13, 14]));
-    assert!(ace_king_key > ace_queen_key);
-    assert!(ace_queen_key > king_ace_key);
+    assert_eq!(
+        (hand.cls(), hand.tiebreak().to_vec()),
+        (HandClass::Quads, tiebreak.to_vec())
+    );
 }
 
-#[test]
-fn test_eval5_full_house_orders_by_trips_then_pair() {
-    // Arrange
-    let kings_over_aces = evaluated(&["KC", "KD", "KH", "AC", "AD"]);
-    let kings_over_twos = evaluated(&["KC", "KD", "KH", "2C", "2D"]);
-    let queens_over_aces = evaluated(&["QC", "QD", "QH", "AC", "AD"]);
-
+#[rstest]
+#[case::kings_over_aces(&["KC", "KD", "KH", "AC", "AD"], &[5, 13, 14])]
+#[case::kings_over_twos(&["KC", "KD", "KH", "2C", "2D"], &[5, 13, 2])]
+#[case::queens_over_aces(&["QC", "QD", "QH", "AC", "AD"], &[5, 12, 14])]
+fn test_eval5_full_house_key_orders_by_trips_then_pair(
+    #[case] codes: &[&str],
+    #[case] tiebreak: &[u8],
+) {
     // Act
-    let kings_over_aces_key = (kings_over_aces.cls(), kings_over_aces.tiebreak().to_vec());
-    let kings_over_twos_key = (kings_over_twos.cls(), kings_over_twos.tiebreak().to_vec());
-    let queens_over_aces_key = (queens_over_aces.cls(), queens_over_aces.tiebreak().to_vec());
+    let hand = evaluated(codes);
 
     // Assert
-    assert_eq!(kings_over_aces_key, (HandClass::FullHouse, vec![5, 13, 14]));
-    assert_eq!(kings_over_twos_key, (HandClass::FullHouse, vec![5, 13, 2]));
     assert_eq!(
-        queens_over_aces_key,
-        (HandClass::FullHouse, vec![5, 12, 14])
+        (hand.cls(), hand.tiebreak().to_vec()),
+        (HandClass::FullHouse, tiebreak.to_vec())
     );
-    assert!(kings_over_aces_key > kings_over_twos_key);
-    assert!(kings_over_twos_key > queens_over_aces_key);
 }
 
 #[test]
@@ -223,33 +216,24 @@ fn test_eval5_two_pair_kicker_breaks_the_tie() {
     assert!(queen_key > jack_key);
 }
 
-#[test]
-fn test_eval5_kickers_order_pairs_and_trips() {
-    // Arrange
-    let pair_with_jack = evaluated(&["AC", "AD", "KC", "QC", "JC"]);
-    let pair_with_ten = evaluated(&["AC", "AD", "KC", "QC", "10C"]);
-    let trips_with_two = evaluated(&["KC", "KD", "KH", "AC", "2C"]);
-    let trips_with_three = evaluated(&["KC", "KD", "KH", "AC", "3C"]);
-
+#[rstest]
+#[case::pair_with_jack(&["AC", "AD", "KC", "QC", "JC"], HandClass::Pair, &[5, 14, 13, 12, 11])]
+#[case::pair_with_ten(&["AC", "AD", "KC", "QC", "10C"], HandClass::Pair, &[5, 14, 13, 12, 10])]
+#[case::trips_with_two(&["KC", "KD", "KH", "AC", "2C"], HandClass::Trips, &[5, 13, 14, 2])]
+#[case::trips_with_three(&["KC", "KD", "KH", "AC", "3C"], HandClass::Trips, &[5, 13, 14, 3])]
+fn test_eval5_pair_and_trips_kicker_key_orders_by_rank(
+    #[case] codes: &[&str],
+    #[case] class: HandClass,
+    #[case] tiebreak: &[u8],
+) {
     // Act
-    let pair_with_jack_key = (pair_with_jack.cls(), pair_with_jack.tiebreak().to_vec());
-    let pair_with_ten_key = (pair_with_ten.cls(), pair_with_ten.tiebreak().to_vec());
-    let trips_with_two_key = (trips_with_two.cls(), trips_with_two.tiebreak().to_vec());
-    let trips_with_three_key = (trips_with_three.cls(), trips_with_three.tiebreak().to_vec());
+    let hand = evaluated(codes);
 
     // Assert
     assert_eq!(
-        pair_with_jack_key,
-        (HandClass::Pair, vec![5, 14, 13, 12, 11])
+        (hand.cls(), hand.tiebreak().to_vec()),
+        (class, tiebreak.to_vec())
     );
-    assert_eq!(
-        pair_with_ten_key,
-        (HandClass::Pair, vec![5, 14, 13, 12, 10])
-    );
-    assert_eq!(trips_with_two_key, (HandClass::Trips, vec![5, 13, 14, 2]));
-    assert_eq!(trips_with_three_key, (HandClass::Trips, vec![5, 13, 14, 3]));
-    assert!(pair_with_jack_key > pair_with_ten_key);
-    assert!(trips_with_three_key > trips_with_two_key);
 }
 
 #[test]

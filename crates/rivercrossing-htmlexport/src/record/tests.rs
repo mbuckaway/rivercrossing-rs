@@ -131,16 +131,11 @@ fn record_of(payload: &RacePayload) -> Value {
 }
 
 #[rstest]
-#[case("payload-times.json")]
-#[case("payload-no-times.json")]
-#[case("payload-solo.json")]
-fn test_to_json_given_a_fixture_reads_back_byte_for_byte(#[case] name: &str) {
+#[case::times(include_str!("../../fixtures/payload-times.json"))]
+#[case::no_times(include_str!("../../fixtures/payload-no-times.json"))]
+#[case::solo(include_str!("../../fixtures/payload-solo.json"))]
+fn test_to_json_given_a_fixture_reads_back_byte_for_byte(#[case] raw: &str) {
     // Arrange
-    let raw = match name {
-        "payload-no-times.json" => include_str!("../../fixtures/payload-no-times.json"),
-        "payload-solo.json" => include_str!("../../fixtures/payload-solo.json"),
-        _ => include_str!("../../fixtures/payload-times.json"),
-    };
     let expected = raw
         .strip_suffix('\n')
         .expect("each fixture ends with one newline");

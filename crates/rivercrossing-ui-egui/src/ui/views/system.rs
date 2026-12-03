@@ -26,8 +26,11 @@ const COPYRIGHT: &str = "© 2026 Mark Buckaway";
 /// The licence line.
 const LICENSE: &str = "GPL-3.0-only";
 
-/// The organizer site the About box links to.
-const GORBA_URL: &str = "https://gorba.example";
+/// The organizer site the About box's link opens (R-82).
+const GORBA_TARGET: &str = "https://gorba.ca";
+
+/// The link's visible spelling: the organizer's site (R-82).
+const GORBA_URL: &str = "https://gorba.ca";
 
 /// The shortcut rows' visible height before the table scrolls; the design's seven rows fit it
 /// (`design/mockups/index.html`, `#s-shortcuts`).
@@ -48,7 +51,7 @@ fn url_row(ui: &mut Ui) {
     ui.push_id("gorba_link", |ui| {
         ui.vertical(|ui| {
             field_caption(ui, "URL");
-            let _ = Link::new(GORBA_URL).url(GORBA_URL).show(ui);
+            let _ = Link::new(GORBA_URL).url(GORBA_TARGET).show(ui);
         });
     });
 }

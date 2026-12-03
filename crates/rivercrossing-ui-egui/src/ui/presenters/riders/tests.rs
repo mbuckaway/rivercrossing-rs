@@ -22,7 +22,7 @@ use rstest::rstest;
 use super::{
     CsvConflict, CsvPreviewModel, RiderFormValues, RiderRow, TeamChoice, add_rider,
     commit_live_move, csv_export, csv_import, csv_preview, delete_message, delete_rider,
-    edit_rider, filter_rows, is_live_move, row_matches, rows,
+    edit_rider, is_live_move, row_matches, rows, search_needle,
 };
 
 /// The seat seed every fixture ride stores.
@@ -991,7 +991,7 @@ fn test_rows_on_a_relay_ride_shows_the_entry_plate_for_every_rider() -> Result<(
 #[case("ALPHA", 2)]
 #[case("201", 1)]
 #[case("zz", 0)]
-fn test_filter_rows_matches_plate_name_and_team_case_insensitively(
+fn test_row_matches_counts_the_rows_a_search_keeps(
     #[case] search: &str,
     #[case] expected: usize,
 ) -> Result<(), String> {
@@ -1003,42 +1003,20 @@ fn test_filter_rows_matches_plate_name_and_team_case_insensitively(
         "Alpha",
         &[("Grace", "Hopper", "201"), ("Alan", "Turing", "202")],
     )?;
+    let needle = search_needle(search);
     let rendered: Vec<RiderRow> = rows(&roster)
         .into_iter()
         .map(|entry_row| entry_row.row)
         .collect();
 
     // Act
-    let filtered = filter_rows(&rendered, search);
+    let matched = rendered
+        .iter()
+        .filter(|row| row_matches(row, &needle))
+        .count();
 
     // Assert
-    assert_eq!(filtered.len(), expected);
-    Ok(())
-}
-
-#[test]
-fn test_filter_rows_matches_a_name_substring() -> Result<(), String> {
-    // Arrange
-    let mut roster = pooled(4)?;
-    add_solo(&mut roster, "Ada", "Lovelace", "101")?;
-    add_pooled_team(
-        &mut roster,
-        "Alpha",
-        &[("Grace", "Hopper", "201"), ("Alan", "Turing", "202")],
-    )?;
-    let rendered: Vec<RiderRow> = rows(&roster)
-        .into_iter()
-        .map(|entry_row| entry_row.row)
-        .collect();
-
-    // Act
-    let filtered = filter_rows(&rendered, "hopper");
-
-    // Assert
-    assert_eq!(
-        filtered.first().map(|row| row.name.as_str()),
-        Some("Grace Hopper")
-    );
+    assert_eq!(matched, expected);
     Ok(())
 }
 
@@ -1414,9 +1392,12 @@ fn test_row_matches_is_case_insensitive_and_a_blank_search_matches() {
     };
 
     // Act
-    let blank = row_matches(&row, "");
-    let upper = row_matches(&row, "ADA");
-    let other = row_matches(&row, "zzz");
+    let blank_needle = search_needle("");
+    let upper_needle = search_needle("ADA");
+    let other_needle = search_needle("zzz");
+    let blank = row_matches(&row, &blank_needle);
+    let upper = row_matches(&row, &upper_needle);
+    let other = row_matches(&row, &other_needle);
 
     // Assert
     assert!(blank);
