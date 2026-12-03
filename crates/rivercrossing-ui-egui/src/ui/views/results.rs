@@ -11,14 +11,10 @@ use craft::ui::contract::{Show as _, ShowCollection as _};
 use craft::ui::display::{Shade, Text};
 use craft::ui::tabs::{Tab, TabStrip};
 
-use super::dialogs::{
-    BEST5, DRAW, HAND, KIND, LAP, NAME, PLACE, PLATE, TOTAL, TableData, TableRow, notice, tab_pick,
-    table,
-};
-use crate::ui::presenters::results::StandingsRowModel;
+use super::dialogs::{TableData, notice, tab_pick, table};
+use crate::ui::presenters::results;
 use crate::ui::state::AppState;
-use crate::ui::state::exports::ResultsTab;
-use crate::ui::table_fit::FitColumn;
+use crate::ui::state::exports::{ResultsTab, ResultsTables};
 
 #[cfg(test)]
 mod tests;
@@ -52,47 +48,49 @@ pub(crate) fn body(ui: &mut Ui, state: &mut AppState) {
         // The design puts the notice above the notebook (`design/mockups/index.html`, `#s-results`).
         notice(ui, "stale_infobar", Tone::Warn, STALE_NOTE);
     }
+    ensure_tables(state);
     let solo_only = state
         .ride
         .as_ref()
         .is_some_and(|ride| ride.config.entry_mode == rivercrossing_ride::EntryMode::Solo);
     if solo_only {
-        let Some(data) = solo_table(state) else {
+        let Some(tables) = state.results.tables.take() else {
             return;
         };
-        standings_list(ui, state, "standings_list", &data);
+        standings_list(ui, state, "standings_list", &tables.solo);
+        state.results.tables = Some(tables);
         return;
     }
     notebook(ui, state);
-    let Some(data) = standings_table(state) else {
-        return;
-    };
     let id = match state.results.tab {
         ResultsTab::Teams => "teams_standings_list",
         ResultsTab::Solo => "solo_standings_list",
     };
-    standings_list(ui, state, id, &data);
+    let Some(tables) = state.results.tables.take() else {
+        return;
+    };
+    let data = match state.results.tab {
+        ResultsTab::Teams => &tables.teams,
+        ResultsTab::Solo => &tables.solo,
+    };
+    standings_list(ui, state, id, data);
+    state.results.tables = Some(tables);
 }
 
-/// Return the Solo pane's table, built under the model's borrow so the table call keeps the state.
-fn solo_table(state: &AppState) -> Option<TableData> {
-    state
-        .results
-        .model
-        .as_ref()
-        .map(|model| solo_standings(&model.solo))
-}
-
-/// Return the table of the tab the notebook shows, built under the model's borrow.
-fn standings_table(state: &AppState) -> Option<TableData> {
-    state
-        .results
-        .model
-        .as_ref()
-        .map(|model| match state.results.tab {
-            ResultsTab::Teams => team_standings(&model.teams),
-            ResultsTab::Solo => solo_standings(&model.solo),
-        })
+/// Build the standings tables beside the model, when a fresh model has none.
+///
+/// The model is rebuilt only when the ride or the export watermark changes, so
+/// the tables are rebuilt with it and reused on every repaint between changes.
+fn ensure_tables(state: &mut AppState) {
+    if state.results.tables.is_some() {
+        return;
+    }
+    let Some(model) = state.results.model.as_ref() else {
+        return;
+    };
+    let teams = results::team_standings(&model.teams);
+    let solo = results::solo_standings(&model.solo);
+    state.results.tables = Some(ResultsTables { teams, solo });
 }
 
 /// Show one standings table under its frozen id.
@@ -173,101 +171,3 @@ impl ItemSource<u8> for Tabs {}
 
 /// The shared results notebook source.
 const TABS: Tabs = Tabs;
-
-/// Return the Teams pane's rows as a table, keeping the window's existing columns.
-fn team_standings(rows: &[StandingsRowModel]) -> TableData {
-    TableData {
-        fit: vec![
-            FitColumn::new(PLACE, "Place", 60.0),
-            FitColumn::new(PLATE, "Plate", 50.0),
-            FitColumn::new(NAME, "Entry", 160.0).weight(1.0),
-            FitColumn::new(KIND, "Type", 60.0),
-            FitColumn::new(LAP, "Laps", 50.0),
-            FitColumn::new(HAND, "Hand", 210.0),
-            FitColumn::new(BEST5, "Best 5", 160.0),
-            FitColumn::new(TOTAL, "Total", 80.0),
-        ],
-        rows: rows.iter().map(team_row).collect(),
-    }
-}
-
-/// Return one Teams row.
-fn team_row(row: &StandingsRowModel) -> TableRow {
-    TableRow {
-        label: row.name.clone(),
-        // The label carries the entry's name into its column.
-        cells: vec![
-            (PLACE, place_text(row)),
-            (PLATE, row.plate.clone()),
-            (KIND, kind_text(row).to_owned()),
-            (LAP, row.laps.to_string()),
-            (HAND, row.hand.clone()),
-            (BEST5, row.best5.clone()),
-            (TOTAL, duration_text(row.total_time)),
-        ],
-        ..TableRow::default()
-    }
-}
-
-/// Return the Solo pane's rows as a table: its own columns, without the Teams pane's constant Type
-/// and with the tie-break Draw beside the hand.
-fn solo_standings(rows: &[StandingsRowModel]) -> TableData {
-    TableData {
-        fit: vec![
-            FitColumn::new(PLACE, "Place", 60.0),
-            FitColumn::new(PLATE, "Plate", 50.0),
-            FitColumn::new(NAME, "Entry", 160.0).weight(1.0),
-            FitColumn::new(LAP, "Laps", 50.0),
-            FitColumn::new(HAND, "Hand", 210.0),
-            FitColumn::new(BEST5, "Best 5", 160.0),
-            FitColumn::new(DRAW, "Draw", 60.0),
-            FitColumn::new(TOTAL, "Total", 80.0),
-        ],
-        rows: rows
-            .iter()
-            .map(|row| TableRow {
-                label: row.name.clone(),
-                cells: vec![
-                    (PLACE, place_text(row)),
-                    (PLATE, row.plate.clone()),
-                    (LAP, row.laps.to_string()),
-                    (HAND, row.hand.clone()),
-                    (BEST5, row.best5.clone()),
-                    (DRAW, row.draw.clone()),
-                    (TOTAL, duration_text(row.total_time)),
-                ],
-                ..TableRow::default()
-            })
-            .collect(),
-    }
-}
-
-/// Return the Place cell: the number, or the DNS marker.
-fn place_text(row: &StandingsRowModel) -> String {
-    row.place
-        .map_or_else(|| "DNS".to_owned(), |place| place.to_string())
-}
-
-/// Return the Type cell.
-fn kind_text(row: &StandingsRowModel) -> &'static str {
-    match row.kind {
-        rivercrossing_ride::SnapshotKind::Team => "Team",
-        rivercrossing_ride::SnapshotKind::Solo => "Solo",
-    }
-}
-
-/// Return *seconds* as `H:MM:SS`, zero when no crossing credited a time.
-fn duration_text(seconds: f64) -> String {
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "the board shows whole seconds of a non-negative ride clock"
-    )]
-    let whole = seconds.max(0.0) as u64;
-    format!(
-        "{}:{:02}:{:02}",
-        whole / 3600,
-        whole % 3600 / 60,
-        whole % 60
-    )
-}

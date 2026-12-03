@@ -15,7 +15,7 @@ use rivercrossing_ride::{
 use rivercrossing_roster::roster::Roster;
 use rstest::rstest;
 
-use super::body;
+use super::{body, ensure_tables};
 use crate::ui::presenters::results::{StandingsModel, StandingsRowModel};
 use crate::ui::state::exports::ResultsTab;
 use crate::ui::state::{AppState, LoadedRide};
@@ -370,6 +370,96 @@ fn test_results_given_an_open_ride_without_a_model_draws_nothing() {
         fixture.by_label("Teams").is_none(),
         "no notebook without a model"
     );
+}
+
+// --------------------------------------------------------------- the cache
+
+/// Return a state whose model holds 20 teams, built but not yet tabled.
+fn many_team_state() -> AppState {
+    let mut state = AppState::blank();
+    state.ride = Some(ride());
+    let teams: Vec<StandingsRowModel> = (1..=20)
+        .map(|place| row(place, &format!("Team {place}"), SnapshotKind::Team))
+        .collect();
+    state.results.model = Some(StandingsModel {
+        teams,
+        solo: Vec::new(),
+        stale: false,
+    });
+    state
+}
+
+#[test]
+fn test_results_tables_given_no_model_build_nothing() {
+    // Arrange: a ride is open but its standings have not been built.
+    let mut state = AppState::blank();
+    state.ride = Some(ride());
+
+    // Act
+    ensure_tables(&mut state);
+
+    // Assert
+    assert!(state.results.tables.is_none());
+}
+
+#[test]
+fn test_results_tables_keep_a_row_for_every_entry() {
+    // Arrange: more teams than the table shows at once, so scrolling must stay complete.
+    let mut state = many_team_state();
+
+    // Act
+    ensure_tables(&mut state);
+
+    // Assert
+    let tables = state.results.tables.as_ref().expect("the tables are built");
+    assert_eq!(tables.teams.rows.len(), 20);
+    assert_eq!(tables.teams.rows[19].label, "Team 20");
+}
+
+#[test]
+fn test_results_tables_are_reused_until_the_model_is_rebuilt() {
+    // Arrange: a table built from the model, then marked so a rebuild is visible.
+    let mut state = many_team_state();
+    ensure_tables(&mut state);
+    state
+        .results
+        .tables
+        .as_mut()
+        .expect("the tables are built")
+        .teams
+        .rows[0]
+        .label = "cached".to_owned();
+
+    // Act: the second pass over an unchanged model.
+    ensure_tables(&mut state);
+
+    // Assert: the same table is reused, not rebuilt from the model.
+    assert_eq!(
+        state
+            .results
+            .tables
+            .as_ref()
+            .expect("the tables are built")
+            .teams
+            .rows[0]
+            .label,
+        "cached"
+    );
+}
+
+#[test]
+fn test_refresh_results_clears_the_table_cache() {
+    // Arrange
+    let mut state = many_team_state();
+    ensure_tables(&mut state);
+
+    // Act
+    state.refresh_results();
+
+    // Assert: the rebuilt model has no tables until the next pass builds them.
+    assert!(state.results.tables.is_none());
+    ensure_tables(&mut state);
+    assert!(state.results.tables.is_some());
 }
 
 /// Return the column headers the fixture paints, left to right.

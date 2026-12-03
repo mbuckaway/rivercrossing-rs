@@ -24,8 +24,10 @@ use rstest::rstest;
 use serde_json::json;
 
 use super::{
-    CORRECTION_ACTIONS, ExportWatermark, StandingsRowModel, has_correction_since, standings_model,
+    CORRECTION_ACTIONS, ExportWatermark, StandingsRowModel, duration_text, has_correction_since,
+    kind_text, place_text, solo_standings, standings_model, team_standings,
 };
+use crate::ui::table_data::{BEST5, DRAW, HAND, KIND, LAP, PLACE, PLATE, TOTAL};
 
 /// The ride name every fixture uses.
 const RIDE_NAME: &str = "GORBA EPIC 2026";
@@ -769,4 +771,130 @@ fn test_standings_model_given_a_reopened_ride_uses_the_live_order() -> Result<()
     assert_eq!(model.solo.len(), 2);
     assert_eq!(model.solo.first().map(|row| row.place), Some(Some(1)));
     Ok(())
+}
+
+// ----------------------------------------------------------- table builders
+
+/// Return one standings row in `kind`'s section.
+fn table_row_model(place: Option<u32>, name: &str, kind: SnapshotKind) -> StandingsRowModel {
+    StandingsRowModel {
+        place,
+        plate: "123".to_owned(),
+        name: name.to_owned(),
+        kind,
+        sex: None,
+        laps: 8,
+        hand: "Full House — Aces over Fours".to_owned(),
+        best5: "A♥ K♥ Q♥ J♥ 10♥".to_owned(),
+        draw: "2♥".to_owned(),
+        total_time: 5_640.0,
+    }
+}
+
+#[test]
+fn test_team_standings_builds_every_cell_of_a_row() {
+    // Arrange
+    let rows = vec![table_row_model(Some(1), "River Rats", SnapshotKind::Team)];
+
+    // Act
+    let data = team_standings(&rows);
+
+    // Assert
+    assert_eq!(data.fit.len(), 8);
+    assert_eq!(data.rows.len(), 1);
+    assert_eq!(data.rows[0].label, "River Rats");
+    assert_eq!(
+        data.rows[0].cells,
+        vec![
+            (PLACE, "1".to_owned()),
+            (PLATE, "123".to_owned()),
+            (KIND, "Team".to_owned()),
+            (LAP, "8".to_owned()),
+            (HAND, "Full House — Aces over Fours".to_owned()),
+            (BEST5, "A♥ K♥ Q♥ J♥ 10♥".to_owned()),
+            (TOTAL, "1:34:00".to_owned()),
+        ]
+    );
+    assert_eq!(data.rows[0].badges.len(), 0);
+}
+
+#[test]
+fn test_solo_standings_drops_kind_and_adds_the_draw() {
+    // Arrange
+    let rows = vec![table_row_model(Some(2), "Solo Star", SnapshotKind::Solo)];
+
+    // Act
+    let data = solo_standings(&rows);
+
+    // Assert
+    assert_eq!(data.fit.len(), 8);
+    assert_eq!(data.rows.len(), 1);
+    assert_eq!(
+        data.rows[0].cells,
+        vec![
+            (PLACE, "2".to_owned()),
+            (PLATE, "123".to_owned()),
+            (LAP, "8".to_owned()),
+            (HAND, "Full House — Aces over Fours".to_owned()),
+            (BEST5, "A♥ K♥ Q♥ J♥ 10♥".to_owned()),
+            (DRAW, "2♥".to_owned()),
+            (TOTAL, "1:34:00".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn test_team_standings_keeps_a_row_for_every_entry() {
+    // Arrange: more rows than the table shows at once, so scrolling must stay complete.
+    let rows: Vec<StandingsRowModel> = (1..=20)
+        .map(|place| table_row_model(Some(place), &format!("Team {place}"), SnapshotKind::Team))
+        .collect();
+
+    // Act
+    let data = team_standings(&rows);
+
+    // Assert
+    assert_eq!(data.rows.len(), 20);
+    assert_eq!(data.rows[19].label, "Team 20");
+}
+
+#[test]
+fn test_place_text_given_no_place_returns_dns() {
+    // Arrange
+    let row = table_row_model(None, "Unstarted", SnapshotKind::Solo);
+
+    // Act
+    let text = place_text(&row);
+
+    // Assert
+    assert_eq!(text, "DNS");
+}
+
+#[rstest]
+#[case(SnapshotKind::Team, "Team")]
+#[case(SnapshotKind::Solo, "Solo")]
+fn test_kind_text_names_the_section(#[case] kind: SnapshotKind, #[case] expected: &str) {
+    // Arrange
+    let row = table_row_model(Some(1), "Entry", kind);
+
+    // Act
+    let text = kind_text(&row);
+
+    // Assert
+    assert_eq!(text, expected);
+}
+
+#[rstest]
+#[case(0.0, "0:00:00")]
+#[case(5_640.0, "1:34:00")]
+#[case(-3.0, "0:00:00")]
+fn test_duration_text_shows_whole_seconds(#[case] seconds: f64, #[case] expected: &str) {
+    // Arrange
+    // (the case supplies the seconds and the expected clock text)
+
+    // Act
+    let text = duration_text(seconds);
+
+    // Assert
+    assert_eq!(text, expected);
 }

@@ -93,6 +93,49 @@ pub(crate) struct Counters {
     pub(crate) teams: usize,
 }
 
+/// One row of the console's Riders tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RiderRow {
+    /// The rider's resolved plate.
+    pub(crate) plate: String,
+    /// The rider's full name.
+    pub(crate) name: String,
+    /// The laps the rider's entry has crossed.
+    pub(crate) laps: u32,
+}
+
+/// Return the live roster's flattened rows, one per rider.
+///
+/// Each entry's crossings are counted once and carried onto every rider of the
+/// entry. A rider with no plate of its own shows the entry's plate.
+#[must_use]
+pub(crate) fn rider_rows(
+    engine: &RideEngine<Roster, SystemClock>,
+    roster: &Roster,
+) -> Vec<RiderRow> {
+    let mut laps: HashMap<&EntryId, u32> = HashMap::new();
+    for crossing in engine.crossings() {
+        *laps.entry(&crossing.entry_id).or_default() += 1;
+    }
+    let mut rows = Vec::new();
+    for entry in RosterView::entries(roster) {
+        let entry_laps = laps.get(&entry.id).copied().unwrap_or(0);
+        for rider in &entry.riders {
+            let plate = rider
+                .plate
+                .clone()
+                .filter(|plate| !plate.is_empty())
+                .unwrap_or_else(|| entry.plate.clone());
+            rows.push(RiderRow {
+                plate,
+                name: rider.full_name.clone(),
+                laps: entry_laps,
+            });
+        }
+    }
+    rows
+}
+
 /// One row of the console's "Needs Review" tab.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ReviewRow {
@@ -297,6 +340,38 @@ pub(crate) fn feed_rows(engine: &RideEngine<Roster, SystemClock>, roster: &Roste
         insert_newest_first(&mut rows, (miss.crossed_at, miss_row()));
     }
     rows.into_iter().map(|(_instant, row)| row).collect()
+}
+
+/// Return the plate and lap of the feed's newest row, or `None` when the feed is empty.
+///
+/// The result equals the row that [`feed_rows`] puts first. A pending miss that
+/// shares the newest crossing's instant sorts before it in the feed, so the miss
+/// wins the head; a miss older than the newest crossing does not.
+#[must_use]
+pub(crate) fn feed_head(
+    engine: &RideEngine<Roster, SystemClock>,
+    roster: &Roster,
+) -> Option<(String, u32)> {
+    let newest_miss = engine
+        .pending_misses()
+        .iter()
+        .map(|miss| miss.crossed_at)
+        .max();
+    let newest_crossing = engine.crossings().last();
+    let miss_wins = match (newest_crossing, newest_miss) {
+        (None, None) => return None,
+        (None, Some(_instant)) => true,
+        (Some(_crossing), None) => false,
+        (Some(crossing), Some(instant)) => instant >= crossing.crossed_at,
+    };
+    if miss_wins {
+        return Some((MISS_PLATE.to_owned(), 0));
+    }
+    // `miss_wins` is false, so a crossing is the head.
+    newest_crossing.map(|crossing| {
+        let entry = roster.entry(&crossing.entry_id);
+        (plate_text(entry.as_ref(), crossing), crossing.seq)
+    })
 }
 
 /// Return the rows that match *search* on their plate, name or card cell.

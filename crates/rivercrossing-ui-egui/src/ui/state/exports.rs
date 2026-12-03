@@ -14,6 +14,7 @@ use time::{Date, OffsetDateTime};
 use super::AppState;
 use crate::ui::action::spec::CommandId;
 use crate::ui::presenters::{export_input, publish_wordpress, results, ride_defaults, simulator};
+use crate::ui::table_data::TableData;
 
 /// The refusal when the simulator's New Ride finds a ride already open.
 const SIM_RIDE_OPEN: &str = "A ride is already open";
@@ -37,8 +38,19 @@ pub(crate) struct ResultsState {
     pub(crate) error: Option<String>,
     /// The event count captured at the last successful export.
     pub(crate) watermark: results::ExportWatermark,
+    /// The standings tables, rebuilt with the model and reused between changes.
+    pub(crate) tables: Option<ResultsTables>,
     /// The notebook's selected tab.
     pub(crate) tab: ResultsTab,
+}
+
+/// The two standings panes' rows, built once beside the model.
+#[derive(Debug)]
+pub(crate) struct ResultsTables {
+    /// The Teams pane.
+    pub(crate) teams: TableData,
+    /// The Solo pane.
+    pub(crate) solo: TableData,
 }
 
 /// The five file exports the Results menu commands start.
@@ -208,6 +220,8 @@ impl AppState {
 
     /// Rebuild the results model from the engine.
     pub(crate) fn refresh_results(&mut self) {
+        // The model and its tables are one unit: a new model drops the old rows.
+        self.results.tables = None;
         let watermark = self.results.watermark.value();
         let built = match self.ride.as_ref() {
             Some(ride) => results::standings_model(

@@ -15,11 +15,9 @@ use craft::ui::contract::{Bind, Props as _, Show as _};
 use craft::ui::text::TextField;
 
 use super::dialogs::{
-    NAME, PLATE, SEX, TEAM, TableData, TableRow, field_caption, notice, pair, select_owned, split,
-    stack_select, stack_text_field, table, value,
+    field_caption, notice, pair, select_owned, split, stack_select, stack_text_field, table, value,
 };
 use crate::ui::state::{AppState, RiderSelection};
-use crate::ui::table_fit::FitColumn;
 
 #[cfg(test)]
 mod tests;
@@ -48,9 +46,8 @@ const PLATE_NOTICE: &str = "Plate can be changed only while the ride is DRAFT.";
 /// Show the rider editor's search and actions row, split, notices and refusals.
 pub(crate) fn editor_body(ui: &mut Ui, state: &mut AppState) {
     actions_row(ui, state);
-    let visible = state.rider_editor.visible();
-    let rows = roster_rows(state, &visible);
-    let selected = visible.iter().position(|index| selection_at(state, *index));
+    let selected = state.rider_editor.selected_position();
+    let rows = state.rider_editor.take_table();
     split(ui, RECORD_PANE, |list, record| {
         let picked = table(
             list,
@@ -61,62 +58,19 @@ pub(crate) fn editor_body(ui: &mut Ui, state: &mut AppState) {
             "No riders",
             selected,
         );
-        if let Some(key) = picked
-            && let Some(index) = visible.get(key)
-            && let Some(row) = state.rider_editor.rows.get(*index)
-        {
-            state.rider_editor.selected = Some(RiderSelection {
-                entry: row.entry.clone(),
-                rider_index: row.rider_index,
-            });
+        let picked_record = picked
+            .and_then(|key| state.rider_editor.row_at(key))
+            .map(|row| (row.entry.clone(), row.rider_index));
+        if let Some((entry, rider_index)) = picked_record {
+            state.rider_editor.selected = Some(RiderSelection { entry, rider_index });
         }
         record_panel(record, state);
     });
+    state.rider_editor.restore_table(rows);
     if let Some(errors) = &state.rider_editor.errors {
         notice(ui, "roster_infobar", Tone::Bad, errors.clone());
     }
     notice(ui, "rider_delete_note", Tone::Info, DELETE_NOTICE);
-}
-
-/// Return the visible roster rows as a table.
-fn roster_rows(state: &AppState, visible: &[usize]) -> TableData {
-    let mut rows = Vec::with_capacity(visible.len());
-    for index in visible {
-        let Some(row) = state.rider_editor.rows.get(*index) else {
-            continue;
-        };
-        rows.push(TableRow {
-            label: row.row.name.clone(),
-            // The label carries the rider's name into its unclaimed column.
-            cells: vec![
-                (PLATE, row.row.plate.clone()),
-                (TEAM, row.row.team.clone()),
-                (SEX, row.row.sex.clone().unwrap_or_default()),
-            ],
-            ..TableRow::default()
-        });
-    }
-    TableData {
-        fit: vec![
-            FitColumn::new(PLATE, "Plate", 80.0),
-            FitColumn::new(NAME, "Name", 160.0).weight(1.0),
-            FitColumn::new(TEAM, "Team", 80.0),
-            FitColumn::new(SEX, "Sex", 80.0),
-        ],
-        rows,
-    }
-}
-
-/// Return whether the row at *index* is the selected record.
-fn selection_at(state: &AppState, index: usize) -> bool {
-    let Some(selection) = state.rider_editor.selected.as_ref() else {
-        return false;
-    };
-    state
-        .rider_editor
-        .rows
-        .get(index)
-        .is_some_and(|row| selection.entry == row.entry && selection.rider_index == row.rider_index)
 }
 
 /// Show the selected record as its read-only fields, stacked as the design's `.panel .body`.

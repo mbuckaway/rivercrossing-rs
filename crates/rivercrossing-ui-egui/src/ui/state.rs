@@ -32,11 +32,12 @@ use crate::ui::dialogs::{
 };
 use crate::ui::layout::DEFAULT_SASH;
 use crate::ui::presenters::{
-    audit, console, corrections, library, publish_wordpress, quit_resume, rider_issues, riders,
-    selftest, settings_form, setup, teams,
+    audit, console, corrections, data_source, library, publish_wordpress, quit_resume,
+    rider_issues, riders, selftest, settings_form, setup, teams,
 };
 use crate::ui::sound::Cue;
-use crate::ui::table_fit::{Widths, clamped};
+use crate::ui::table_data::{NAME, PLATE, SEX, TEAM, TableData, TableRow};
+use crate::ui::table_fit::{FitColumn, Widths, clamped};
 use crate::ui::worker::StoreCommand;
 
 #[cfg(test)]
@@ -188,19 +189,127 @@ pub(crate) struct RiderEditorModel {
     pub(crate) editing: Option<RiderSelection>,
     /// The editor's or the add dialog's refusal.
     pub(crate) errors: Option<String>,
+    /// The rows the search keeps and the table built from them.
+    ///
+    /// `None` until the first read or after [`RiderEditorModel::invalidate`], so a
+    /// roster change rebuilds it and an unchanged search reuses it.
+    filtered: Option<FilteredRows>,
+}
+
+/// The rider editor's filtered rows and their table.
+#[derive(Clone, Debug)]
+struct FilteredRows {
+    /// The search text the rows were filtered with.
+    search: String,
+    /// The indices of the rows the search keeps, in roster order.
+    indices: Vec<usize>,
+    /// The table the editor renders.
+    table: TableData,
 }
 
 impl RiderEditorModel {
     /// Return the indices of the rows that the search keeps.
-    #[must_use]
-    pub(crate) fn visible(&self) -> Vec<usize> {
+    ///
+    /// The filter runs only when the source rows or the search changed.
+    pub(crate) fn visible(&mut self) -> &[usize] {
+        self.sync();
+        self.filtered
+            .as_ref()
+            .map_or(&[], |filtered| filtered.indices.as_slice())
+    }
+
+    /// Move the table out, so the view can render it beside a mutable state borrow.
+    pub(crate) fn take_table(&mut self) -> TableData {
+        self.sync();
+        self.filtered
+            .as_mut()
+            .map_or_else(TableData::default, |filtered| {
+                std::mem::take(&mut filtered.table)
+            })
+    }
+
+    /// Put the table back after the view rendered it.
+    pub(crate) fn restore_table(&mut self, table: TableData) {
+        if let Some(filtered) = self.filtered.as_mut() {
+            filtered.table = table;
+        }
+    }
+
+    /// Drop the filtered rows, so the next read rebuilds them from the source rows.
+    pub(crate) fn invalidate(&mut self) {
+        self.filtered = None;
+    }
+
+    /// Return the source row at a position in the filtered list.
+    pub(crate) fn row_at(&mut self, position: usize) -> Option<&RiderEditorRow> {
+        let index = self.visible().get(position).copied()?;
+        self.rows.get(index)
+    }
+
+    /// Return the position of the selected record in the filtered list.
+    pub(crate) fn selected_position(&mut self) -> Option<usize> {
+        self.sync();
+        let selection = self.selected.as_ref()?;
+        let indices = &self.filtered.as_ref()?.indices;
+        indices.iter().position(|index| {
+            self.rows.get(*index).is_some_and(|row| {
+                selection.entry == row.entry && selection.rider_index == row.rider_index
+            })
+        })
+    }
+
+    /// Rebuild the filtered rows when the search text changed.
+    fn sync(&mut self) {
+        let fresh = self
+            .filtered
+            .as_ref()
+            .is_some_and(|filtered| filtered.search == self.search);
+        if fresh {
+            return;
+        }
         let needle = riders::search_needle(&self.search);
-        self.rows
+        let indices: Vec<usize> = self
+            .rows
             .iter()
             .enumerate()
             .filter(|(_, editor)| riders::row_matches(&editor.row, &needle))
             .map(|(index, _)| index)
-            .collect()
+            .collect();
+        let table = editor_table(&self.rows, &indices);
+        self.filtered = Some(FilteredRows {
+            search: self.search.clone(),
+            indices,
+            table,
+        });
+    }
+}
+
+/// Return the table of the filtered rider rows.
+fn editor_table(rows: &[RiderEditorRow], indices: &[usize]) -> TableData {
+    let mut table_rows = Vec::with_capacity(indices.len());
+    for index in indices {
+        let Some(row) = rows.get(*index) else {
+            continue;
+        };
+        table_rows.push(TableRow {
+            label: row.row.name.clone(),
+            // The label carries the rider's name into its unclaimed column.
+            cells: vec![
+                (PLATE, row.row.plate.clone()),
+                (TEAM, row.row.team.clone()),
+                (SEX, row.row.sex.clone().unwrap_or_default()),
+            ],
+            ..TableRow::default()
+        });
+    }
+    TableData {
+        fit: vec![
+            FitColumn::new(PLATE, "Plate", 80.0),
+            FitColumn::new(NAME, "Name", 160.0).weight(1.0),
+            FitColumn::new(TEAM, "Team", 80.0),
+            FitColumn::new(SEX, "Sex", 80.0),
+        ],
+        rows: table_rows,
     }
 }
 
@@ -439,6 +548,10 @@ pub(crate) struct AppState {
     pub(crate) held_only: bool,
     /// The review notebook's selected tab.
     pub(crate) console_tab: ConsoleTab,
+    /// The console Riders tab's cached rows, rebuilt when the ride or roster changes.
+    console_riders: ConsoleRiders,
+    /// A counter that changes on every roster edit, so cached rows can tell that they are stale.
+    roster_epoch: u64,
     /// The widths the user dragged, per table id and column.
     pub(crate) column_widths: HashMap<&'static str, Widths>,
     /// The main splitter's sash, in points from the workspace's left edge.
@@ -506,6 +619,26 @@ pub(crate) struct AppState {
     pub(crate) dispatched_actions: Vec<&'static str>,
 }
 
+/// The console Riders tab's cached rows.
+#[derive(Debug, Default)]
+struct ConsoleRiders {
+    /// The state the rows were built from.
+    revision: Option<ConsoleRidersRevision>,
+    /// The flattened live roster rows.
+    rows: Vec<data_source::RiderRow>,
+}
+
+/// The ride facts that change the console Riders tab's rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ConsoleRidersRevision {
+    /// The open ride.
+    ride_id: i64,
+    /// The engine's event count: a record, an undo or a correction changes it.
+    events: usize,
+    /// The roster's edit counter: a roster change bumps it.
+    roster: u64,
+}
+
 /// The review notebook's two tabs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum ConsoleTab {
@@ -571,6 +704,8 @@ impl AppState {
             search: String::new(),
             held_only: false,
             console_tab: ConsoleTab::Riders,
+            console_riders: ConsoleRiders::default(),
+            roster_epoch: 0,
             column_widths: HashMap::new(),
             dock_sash,
             pending_cues: Vec::new(),
@@ -1136,6 +1271,7 @@ impl AppState {
     /// Queue the roster write and the audit rows that follow one mutation, then reload the ride so
     /// the engine's roster view matches the saved model.
     fn persist_roster(&mut self) {
+        self.roster_epoch = self.roster_epoch.saturating_add(1);
         let Some(ride) = self.ride.as_mut() else {
             return;
         };
@@ -1177,9 +1313,45 @@ impl AppState {
 
     /// Rebuild each editor model from the open ride.
     pub(crate) fn refresh_models(&mut self) {
+        self.roster_epoch = self.roster_epoch.saturating_add(1);
         self.refresh_rider_editor();
         self.refresh_team_editor();
         self.refresh_rider_issues();
+    }
+
+    /// Return the console Riders tab's rows, rebuilt when the ride or roster changes.
+    pub(crate) fn console_rider_rows(&mut self) -> &[data_source::RiderRow] {
+        self.sync_console_riders();
+        &self.console_riders.rows
+    }
+
+    /// Move the console Riders tab's rows out, so the view can render them beside a mutable state.
+    pub(crate) fn take_console_rider_rows(&mut self) -> Vec<data_source::RiderRow> {
+        let _ = self.console_rider_rows();
+        std::mem::take(&mut self.console_riders.rows)
+    }
+
+    /// Put the console Riders tab's rows back after the view rendered them.
+    pub(crate) fn restore_console_rider_rows(&mut self, rows: Vec<data_source::RiderRow>) {
+        self.console_riders.rows = rows;
+    }
+
+    /// Rebuild the console Riders tab's rows when the ride, its crossings or the roster changed.
+    fn sync_console_riders(&mut self) {
+        let Some(ride) = self.ride.as_ref() else {
+            self.console_riders = ConsoleRiders::default();
+            return;
+        };
+        let revision = ConsoleRidersRevision {
+            ride_id: ride.ride_id,
+            events: ride.engine.events().len(),
+            roster: self.roster_epoch,
+        };
+        if self.console_riders.revision == Some(revision) {
+            return;
+        }
+        self.console_riders.rows = data_source::rider_rows(&ride.engine, &ride.roster);
+        self.console_riders.revision = Some(revision);
     }
 
     /// Submit the open form dialog, when the top dialog is one of the Add/Setup forms.
@@ -1222,6 +1394,7 @@ impl AppState {
     /// Rebuild the rider editor's rows, keeping a selection that still exists.
     pub(crate) fn refresh_rider_editor(&mut self) {
         self.rider_editor.rows = self.roster().map_or_else(Vec::new, editor_rows);
+        self.rider_editor.invalidate();
         if !self.rider_selection_exists() {
             self.rider_editor.selected = None;
         }

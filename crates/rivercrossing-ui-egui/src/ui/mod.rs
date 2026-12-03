@@ -21,6 +21,7 @@ pub(crate) mod publish_job;
 pub(crate) mod single_instance;
 pub(crate) mod sound;
 pub(crate) mod state;
+pub(crate) mod table_data;
 pub(crate) mod table_fit;
 pub(crate) mod views;
 pub mod window;
