@@ -5,8 +5,8 @@
 
 use pretty_assertions::assert_eq;
 use rivercrossing_ride::{
-    Crossing, EntryId, EntryMode, EventAction, PlateModel, RideConfig, RideConfigParams,
-    RideEngine, SystemClock, Timestamp,
+    Crossing, CrossingResult, EntryId, EntryMode, EventAction, PlateModel, RideConfig,
+    RideConfigParams, RideEngine, SystemClock, Timestamp,
 };
 use rivercrossing_roster::roster::{EntryEdit, Roster, TeamFields};
 use rivercrossing_roster::types::{Entry, Rider};
@@ -151,15 +151,14 @@ fn draft_pair() -> Result<(Engine, Roster), String> {
 
 /// Record one crossing for *plate* at *at* and return it.
 fn record(engine: &mut Engine, plate: &str, at: Timestamp) -> Result<Crossing, String> {
-    let result = engine.record_crossing(plate, Some(at));
-    if !result.accepted {
-        return Err(result.reason.unwrap_or_default());
+    match engine.record_crossing(plate, Some(at)) {
+        CrossingResult::Refused { reason, .. } => Err(reason),
+        CrossingResult::Accepted { .. } => engine
+            .crossings()
+            .last()
+            .cloned()
+            .ok_or_else(|| "the crossing was not recorded".to_owned()),
     }
-    engine
-        .crossings()
-        .last()
-        .cloned()
-        .ok_or_else(|| "the crossing was not recorded".to_owned())
 }
 
 // ------------------------------------------------------- edit_crossing

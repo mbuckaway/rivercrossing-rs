@@ -88,30 +88,25 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     ///
     /// The credited hand carries no crossing identity, so the first card of
     /// that value leaves. Live and replay credit in the same order, so both
-    /// pick the same card. Return that card's deal slot and the card that
-    /// was removed.
+    /// pick the same card. Return that card's deal slot.
     ///
     /// Call it before the deal ledger forgets the slot: the match reads the
     /// card's value from the ledger, which `void_crossing` and
     /// `reassign_crossing` remove.
-    pub(super) fn discard_credited(
-        &mut self,
-        entry_id: &EntryId,
-        card: &Card,
-    ) -> Option<(u64, Card)> {
+    pub(super) fn discard_credited(&mut self, entry_id: &EntryId, card: &Card) -> Option<u64> {
         let dealt = &self.dealt;
         let hand = self.hand.get_mut(entry_id)?;
         let index = hand
             .iter()
             .position(|(deal_seq, _)| dealt.get(deal_seq) == Some(card))?;
         let (deal_seq, _) = hand.remove(index);
-        Some((deal_seq, card.clone()))
+        Some(deal_seq)
     }
 
     /// Return every pending miss, oldest first.
     #[must_use]
-    pub fn pending_misses(&self) -> Vec<PendingMiss> {
-        self.pending_misses.clone()
+    pub fn pending_misses(&self) -> &[PendingMiss] {
+        &self.pending_misses
     }
 
     /// Record a miss: a passing whose plate the scorer did not capture.
@@ -154,8 +149,8 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     /// Return [`RideError::EmptyReason`] when *reason* is blank,
     /// [`RideError::IllegalState`] when the ride is not RUNNING or REOPENED or
     /// when no pending miss carries `miss_seq`, [`RideError::UnknownPlate`]
-    /// when `new_plate` resolves to no entry, and [`RideError::IllegalState`]
-    /// when the shoe refuses the deal.
+    /// when `new_plate` resolves to no entry, and [`RideError::Cards`] when
+    /// the shoe refuses the deal.
     #[expect(
         clippy::too_many_arguments,
         reason = "the correction takes the miss number, the resolved plate and the audit reason"
@@ -180,7 +175,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     ///
     /// # Errors
     ///
-    /// Return [`RideError::IllegalState`] when the shoe refuses the deal.
+    /// Return [`RideError::Cards`] when the shoe refuses the deal.
     #[expect(
         clippy::too_many_arguments,
         reason = "the replay seam takes the entry, the miss, the plate and the reason"
@@ -224,7 +219,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     ///
     /// # Errors
     ///
-    /// Return [`RideError::IllegalState`] when the shoe refuses the deal.
+    /// Return [`RideError::Cards`] when the shoe refuses the deal.
     #[expect(
         clippy::too_many_arguments,
         reason = "the recorder takes the resolved entry, the crossing instant and the typed plate"
@@ -236,9 +231,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
         plate: &str,
     ) -> Result<(), RideError> {
         let seq = self.next_lap_number(&entry.id);
-        let card = self
-            .deal_card()
-            .map_err(|error| illegal(error.to_string()))?;
+        let card = self.deal_card()?;
         let deal_seq = self.next_deal_sequence();
         let crossing = Crossing {
             entry_id: entry.id.clone(),
@@ -315,9 +308,10 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     ///
     /// # Errors
     ///
-    /// Return [`RideError::IllegalState`] when the card is already held or a
-    /// voided card needs a deal from a closed shoe, and
-    /// [`RideError::NoCrossing`] when the engine never dealt *crossing*.
+    /// Return [`RideError::IllegalState`] when the card is already held,
+    /// [`RideError::Cards`] when a voided card needs a deal from a closed
+    /// shoe, and [`RideError::NoCrossing`] when the engine never dealt
+    /// *crossing*.
     pub fn return_to_held(&mut self, crossing: &Crossing) -> Result<Event, RideError> {
         if self.held.contains_key(&crossing.deal_seq) {
             return Err(illegal("crossing's card is already held"));
@@ -345,7 +339,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     ///
     /// # Errors
     ///
-    /// Return [`RideError::IllegalState`] when a voided card needs a deal from
+    /// Return [`RideError::Cards`] when a voided card needs a deal from
     /// a closed shoe, or when the shoe refuses the deal.
     fn rehold_card(&mut self, crossing: &Crossing, card: Card) -> Result<Card, RideError> {
         if !self.voided.contains_key(&crossing.deal_seq) {
@@ -353,9 +347,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
             return Ok(card);
         }
         self.require_live_state("cannot re-deal a voided card")?;
-        let fresh = self
-            .deal_card()
-            .map_err(|error| illegal(error.to_string()))?;
+        let fresh = self.deal_card()?;
         self.dealt.insert(crossing.deal_seq, fresh.clone());
         // The re-dealt slot is live again, so the crossing's card is no longer
         // voided; the retired card is referenced by no crossing.
@@ -422,7 +414,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     /// # Errors
     ///
     /// Return [`RideError::IllegalState`] when the ride is not RUNNING or
-    /// REOPENED, when the shoe refuses the deal, and
+    /// REOPENED, [`RideError::Cards`] when the shoe refuses the deal, and
     /// [`RideError::UnknownPlate`] when *plate* resolves to no entry.
     pub fn deal_manual(&mut self, plate: &str, reason: Option<&str>) -> Result<Event, RideError> {
         self.require_live_state("cannot deal manually")?;
@@ -437,7 +429,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     ///
     /// # Errors
     ///
-    /// Return [`RideError::IllegalState`] when the shoe refuses the deal.
+    /// Return [`RideError::Cards`] when the shoe refuses the deal.
     #[expect(
         clippy::too_many_arguments,
         reason = "the replay seam takes the entry, the typed plate and the reason"
@@ -448,9 +440,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
         plate: &str,
         reason: &str,
     ) -> Result<Event, RideError> {
-        let card = self
-            .deal_card()
-            .map_err(|error| illegal(error.to_string()))?;
+        let card = self.deal_card()?;
         let deal_seq = self.next_deal_sequence();
         self.dealt.insert(deal_seq, card.clone());
         self.credit_untagged(&entry.id, deal_seq);
@@ -594,7 +584,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     /// # Errors
     ///
     /// Return [`RideError::IllegalState`] when the ride has no start
-    /// instant or the shoe refuses the deal, and
+    /// instant, [`RideError::Cards`] when the shoe refuses the deal, and
     /// [`RideError::LapTimeNotPositive`] when `crossed_at` is at or before
     /// the entry's latest crossing.
     #[expect(
@@ -822,7 +812,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
         card: &Card,
         reason: &str,
     ) -> Result<Event, RideError> {
-        let Some((deal_seq, retired)) = self.discard_credited(&entry.id, card) else {
+        let Some(deal_seq) = self.discard_credited(&entry.id, card) else {
             return if self.entry_holds_card(&entry.id, card) {
                 Err(illegal(
                     "card is held; confirm or void it through the review panel",
@@ -838,7 +828,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
         self.voided.insert(
             deal_seq,
             VoidedCard {
-                card: retired,
+                card: card.clone(),
                 crossing: None,
             },
         );

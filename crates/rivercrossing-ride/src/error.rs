@@ -2,7 +2,10 @@
 
 //! The error type of the ride crate.
 
+use rivercrossing_cards::CardsError;
+
 /// A failure from the ride config, the state machine, or the roster seam.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RideError {
     /// A setup value is outside its spec-defined bound.
@@ -83,5 +86,12 @@ pub enum RideError {
     Roster {
         /// Why the roster refused the change.
         message: String,
+    },
+    /// The card crate refused a deal, a rebuild, or a card-code parse.
+    #[error("card error: {source}")]
+    Cards {
+        /// The card crate's own failure.
+        #[from]
+        source: CardsError,
     },
 }

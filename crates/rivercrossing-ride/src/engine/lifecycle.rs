@@ -324,7 +324,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     /// # Errors
     ///
     /// Return [`RideError::Config`] when a shoe count is above 255, and
-    /// [`RideError::IllegalState`] when the shoe refuses the rebuild.
+    /// [`RideError::Cards`] when the shoe refuses the rebuild.
     pub fn update_config(&mut self, config: RideConfig) -> Result<(), RideError> {
         let rebuild = self.state == RideStatus::Draft
             && shoe_structure(&config) != shoe_structure(&self.config);
@@ -334,9 +334,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
         }
         let decks = shoe_count("deck_count", config.deck_count)?;
         let jokers = shoe_count("jokers_per_deck", config.jokers_per_deck)?;
-        self.shoe
-            .reconfigure(decks, jokers, config.jokers_mode)
-            .map_err(|error| illegal(error.to_string()))?;
+        self.shoe.reconfigure(decks, jokers, config.jokers_mode)?;
         self.config = config;
         Ok(())
     }

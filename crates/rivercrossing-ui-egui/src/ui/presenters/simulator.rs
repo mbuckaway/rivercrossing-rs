@@ -21,7 +21,7 @@
 use std::collections::{HashMap, HashSet};
 
 use rivercrossing_ride::{
-    Clock, EntryId, PlateModel, RideEngine, RideError, SystemClock, Timestamp,
+    Clock, CrossingResult, EntryId, PlateModel, RideEngine, RideError, SystemClock, Timestamp,
 };
 use rivercrossing_roster::enums::EntryType;
 use rivercrossing_roster::roster::{MIN_TEAM_SIZE, Roster, TeamFields};
@@ -443,7 +443,10 @@ impl RunPlan {
                 wave + Duration::seconds(slot.offset_minutes.saturating_mul(SECONDS_PER_MINUTE))
             };
             if let Some(plate) = plate
-                && engine.record_crossing(plate, Some(instant)).accepted
+                && matches!(
+                    engine.record_crossing(plate, Some(instant)),
+                    CrossingResult::Accepted { .. }
+                )
             {
                 progress.record(index, instant);
             }

@@ -177,8 +177,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
             EventAction::VoidCard => {
                 let entry =
                     self.require_entry_by_key(&payload_text(&event.payload, "entry_id")?)?;
-                let card = Card::parse(&payload_text(&event.payload, "card")?)
-                    .map_err(|error| illegal(error.to_string()))?;
+                let card = Card::parse(&payload_text(&event.payload, "card")?)?;
                 let reason = payload_text(&event.payload, "reason")?;
                 self.void_card_into(&entry, &card, &reason)?;
                 Ok(())
@@ -338,8 +337,7 @@ fn payload_draws(payload: &Value) -> Result<HashMap<EntryId, Card>, RideError> {
         let Some(code) = row.get("card") else {
             continue;
         };
-        let card =
-            Card::parse(&payload_scalar(code)).map_err(|error| illegal(error.to_string()))?;
+        let card = Card::parse(&payload_scalar(code))?;
         draws.insert(EntryId(payload_scalar(entry_id)), card);
     }
     Ok(draws)

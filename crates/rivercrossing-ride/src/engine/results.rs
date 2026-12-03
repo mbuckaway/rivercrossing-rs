@@ -89,14 +89,13 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     /// Return the snapshot reading for one roster entry.
     fn snapshot_entry(&self, entry: EntrySnapshot) -> SnapshotEntry {
         let laps = self.laps.get(&entry.id).map_or(&[][..], Vec::as_slice);
-        let times = self.lap_times(&entry.id);
         let total_time = laps
             .last()
             .zip(self.actual_start)
             .map_or(0.0, |(crossing, start)| {
                 (crossing.crossed_at - start).as_seconds_f64()
             });
-        let best_lap = times.iter().copied().reduce(f64::min).unwrap_or(0.0);
+        let best_lap = shortest_lap(laps, self.actual_start);
         let mut cards = self.scoring_cards(&entry.id);
         if let Some(limit) = self
             .config
@@ -180,12 +179,12 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
     /// together are never a pair.
     #[must_use]
     pub fn duplicate_crossings(&self) -> Vec<(Crossing, Crossing)> {
-        let mut by_key: BTreeMap<(Timestamp, String), Vec<Crossing>> = BTreeMap::new();
+        let mut by_key: BTreeMap<(Timestamp, &str), Vec<&Crossing>> = BTreeMap::new();
         for crossing in &self.crossings {
             by_key
-                .entry((crossing.crossed_at, crossing.entry_id.0.clone()))
+                .entry((crossing.crossed_at, crossing.entry_id.0.as_str()))
                 .or_default()
-                .push(crossing.clone());
+                .push(crossing);
         }
         let mut pairs = Vec::new();
         for group in by_key.into_values() {
@@ -279,7 +278,7 @@ impl<V: RosterView, C: Clock> RideEngine<V, C> {
 }
 
 /// Return every ordered pair of one group, oldest first.
-fn group_pairs(group: &[Crossing]) -> Vec<(Crossing, Crossing)> {
+fn group_pairs(group: &[&Crossing]) -> Vec<(Crossing, Crossing)> {
     group
         .iter()
         .enumerate()
@@ -287,7 +286,26 @@ fn group_pairs(group: &[Crossing]) -> Vec<(Crossing, Crossing)> {
             group
                 .iter()
                 .skip(index.saturating_add(1))
-                .map(|newer| (older.clone(), newer.clone()))
+                .map(move |newer| ((*older).clone(), (*newer).clone()))
         })
         .collect()
+}
+
+/// Return the shortest derived lap time for *laps*, or zero with none.
+///
+/// The lap-1 time derives from *start* and every later lap from the previous
+/// crossing, exactly as [`RideEngine::lap_times`] reads it, without building
+/// the whole list.
+fn shortest_lap(laps: &[Crossing], start: Option<Timestamp>) -> f64 {
+    let Some(start) = start else {
+        return 0.0;
+    };
+    let mut previous = start;
+    let mut best: Option<f64> = None;
+    for crossing in laps {
+        let time = (crossing.crossed_at - previous).as_seconds_f64();
+        best = Some(best.map_or(time, |current| current.min(time)));
+        previous = crossing.crossed_at;
+    }
+    best.unwrap_or(0.0)
 }

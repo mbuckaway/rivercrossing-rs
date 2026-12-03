@@ -10,7 +10,7 @@
 //! source that the console view renders and the automation selector resolves,
 //! so a drawn button and a targeted button cannot carry different names.
 
-use rivercrossing_ride::{Clock, RideEngine, RideError, RideStatus, SystemClock};
+use rivercrossing_ride::{Clock, CrossingResult, RideEngine, RideError, RideStatus, SystemClock};
 use rivercrossing_roster::roster::Roster;
 
 use super::data_source::{is_miss, refusal_message};
@@ -110,18 +110,18 @@ pub(crate) fn plate_entered(
     if is_miss(plate) {
         return miss_entered(engine, plate);
     }
-    let result = engine.record_crossing(plate, None);
-    if !result.accepted {
-        let reason = result.reason.as_deref().unwrap_or_default();
-        return EntryOutcome::refused(rejection_notice(plate, reason));
-    }
-    if result.flagged {
-        return EntryOutcome::accepted(
+    match engine.record_crossing(plate, None) {
+        CrossingResult::Refused { reason, .. } => {
+            EntryOutcome::refused(rejection_notice(plate, &reason))
+        }
+        CrossingResult::Accepted { flagged: true, .. } => EntryOutcome::accepted(
             format!("Recorded plate {plate} — short lap flagged for review"),
             Cue::Flagged,
-        );
+        ),
+        CrossingResult::Accepted { flagged: false, .. } => {
+            EntryOutcome::accepted(format!("Recorded plate {plate}"), Cue::Recorded)
+        }
     }
-    EntryOutcome::accepted(format!("Recorded plate {plate}"), Cue::Recorded)
 }
 
 /// Record the typed miss and re-render the console.
