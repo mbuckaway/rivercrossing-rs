@@ -334,12 +334,26 @@ fn check_field_timing(best_hand_fn: BestHandFn, now: ClockFn) -> TimedVerdict {
         best_hand_fn(entry);
     }
     let elapsed = now().duration_since(start).as_secs_f64();
+    let passed = elapsed < FIELD_TIMING_BUDGET_SECONDS;
     TimedVerdict {
         verdict: Verdict {
-            passed: elapsed < FIELD_TIMING_BUDGET_SECONDS,
-            detail: format!("{elapsed:.2} s"),
+            passed,
+            detail: timing_detail(passed),
         },
         duration_seconds: elapsed,
+    }
+}
+
+/// Return the timing check's deterministic detail.
+///
+/// The rendered report carries no measured seconds, or the UI golden would
+/// differ from machine to machine. The measurement stays in
+/// `SelfTestCheck::duration_seconds`; only the budget appears in the text.
+fn timing_detail(within_budget: bool) -> String {
+    if within_budget {
+        format!("within the {FIELD_TIMING_BUDGET_SECONDS:.1} s budget")
+    } else {
+        format!("over the {FIELD_TIMING_BUDGET_SECONDS:.1} s budget")
     }
 }
 

@@ -3539,6 +3539,29 @@ fn test_open_selftest_runs_the_suite() {
 }
 
 #[test]
+fn test_open_selftest_renders_a_deterministic_timing_line() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    state.open_selftest();
+    let timing = state
+        .selftest_lines
+        .iter()
+        .find(|line| line.contains("Whole-field 180×12 timing"));
+
+    // Assert: the advisory verdict follows the host's speed, but the detail names the budget and
+    // never the measured seconds, so the rendered line is machine-independent.
+    assert!(matches!(
+        timing.map(String::as_str),
+        Some(
+            "Whole-field 180×12 timing ... within the 1.0 s budget PASS"
+                | "Whole-field 180×12 timing ... over the 1.0 s budget FAIL"
+        )
+    ));
+}
+
+#[test]
 fn test_rerun_selftest_keeps_a_fresh_report() {
     // Arrange
     let mut state = empty_state();

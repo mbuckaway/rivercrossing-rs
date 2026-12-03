@@ -34,6 +34,38 @@ fn slow_clock() -> Instant {
     Instant::now() + Duration::from_secs(ticks.saturating_mul(2))
 }
 
+/// The base instant that the two paced clocks share, so each duration is exact.
+static PACE_BASE: OnceLock<Instant> = OnceLock::new();
+
+/// The tiny clock's call counter.
+static TINY_CLOCK_TICKS: AtomicU64 = AtomicU64::new(0);
+
+/// The medium clock's call counter.
+static MEDIUM_CLOCK_TICKS: AtomicU64 = AtomicU64::new(0);
+
+/// The ten milliseconds that the tiny clock measures.
+const TINY_CLOCK_STEP_MICROS: u64 = 10_000;
+
+/// The three hundred milliseconds that the medium clock measures.
+const MEDIUM_CLOCK_STEP_MICROS: u64 = 300_000;
+
+/// Return the one base instant that both paced clocks read.
+fn pace_base() -> Instant {
+    *PACE_BASE.get_or_init(Instant::now)
+}
+
+/// Return a clock that measures exactly ten milliseconds.
+fn tiny_clock() -> Instant {
+    let ticks = TINY_CLOCK_TICKS.fetch_add(1, AtomicOrdering::Relaxed);
+    pace_base() + Duration::from_micros(ticks.saturating_mul(TINY_CLOCK_STEP_MICROS))
+}
+
+/// Return a clock that measures exactly three hundred milliseconds.
+fn medium_clock() -> Instant {
+    let ticks = MEDIUM_CLOCK_TICKS.fetch_add(1, AtomicOrdering::Relaxed);
+    pace_base() + Duration::from_micros(ticks.saturating_mul(MEDIUM_CLOCK_STEP_MICROS))
+}
+
 fn committed_rank_rows() -> Vec<RankSweepRow> {
     rank_sweep_rows().expect("the committed sweep parses")
 }
@@ -263,6 +295,58 @@ fn test_self_test_marks_a_slow_field_as_advisory() {
     assert_eq!(
         (check.passed, check.blocking, check.duration_seconds > 1.0),
         (false, false, true)
+    );
+}
+
+#[test]
+fn test_self_test_timing_detail_is_identical_for_two_passing_durations() {
+    // Arrange: two clocks measure different durations, both inside the budget.
+    let fast = build_report(
+        Ok(committed_rank_rows()),
+        Ok(committed_joker_rows()),
+        compare,
+        best_hand,
+        tiny_clock,
+    );
+    let slower = build_report(
+        Ok(committed_rank_rows()),
+        Ok(committed_joker_rows()),
+        compare,
+        best_hand,
+        medium_clock,
+    );
+
+    // Act
+    let fast_check = fast.checks.get(3).expect("the report holds six checks");
+    let slower_check = slower.checks.get(3).expect("the report holds six checks");
+
+    // Assert: the rendered detail carries the budget, never the measured seconds.
+    assert!(fast_check.duration_seconds < slower_check.duration_seconds);
+    assert_eq!(
+        (fast_check.passed, fast_check.detail.as_str()),
+        (true, "within the 1.0 s budget")
+    );
+    assert_eq!(fast_check.detail, slower_check.detail);
+}
+
+#[test]
+fn test_self_test_timing_detail_names_the_budget_when_over() {
+    // Arrange
+    let report = build_report(
+        Ok(committed_rank_rows()),
+        Ok(committed_joker_rows()),
+        compare,
+        best_hand,
+        slow_clock,
+    );
+
+    // Act
+    let check = report.checks.get(3).expect("the report holds six checks");
+
+    // Assert
+    assert_eq!(
+        (check.passed, check.detail.as_str()),
+        (false, "over the 1.0 s budget")
     );
 }
 

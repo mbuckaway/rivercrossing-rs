@@ -59,13 +59,16 @@ fn test_selftest_format_check_line_given_the_ordering_check_matches_the_frozen_l
 #[test]
 fn test_selftest_format_check_line_given_the_timing_detail_matches_the_frozen_line() {
     // Arrange
-    let timing = check("Whole-field 180×12 timing", true, "0.31 s");
+    let timing = check("Whole-field 180×12 timing", true, "within the 1.0 s budget");
 
     // Act
     let line = format_check_line(&timing);
 
     // Assert
-    assert_eq!(line, "Whole-field 180×12 timing ... 0.31 s PASS");
+    assert_eq!(
+        line,
+        "Whole-field 180×12 timing ... within the 1.0 s budget PASS"
+    );
 }
 
 #[test]
@@ -113,7 +116,7 @@ fn test_selftest_format_check_line_when_a_failing_advisory_check_renders_fail() 
         name: "Whole-field 180×12 timing",
         passed: false,
         duration_seconds: 0.0,
-        detail: "9.99 s".to_owned(),
+        detail: "over the 1.0 s budget".to_owned(),
         blocking: false,
     };
 
@@ -121,19 +124,22 @@ fn test_selftest_format_check_line_when_a_failing_advisory_check_renders_fail() 
     let line = format_check_line(&advisory);
 
     // Assert
-    assert_eq!(line, "Whole-field 180×12 timing ... 9.99 s FAIL");
+    assert_eq!(
+        line,
+        "Whole-field 180×12 timing ... over the 1.0 s budget FAIL"
+    );
 }
 
 #[test]
 fn test_selftest_format_check_line_given_a_passing_detail_keeps_the_detail() {
-    // Arrange
-    let passing_detail = check("Whole-field 180×12 timing", true, "0.12 s");
+    // Arrange: a passing check may carry a detail other than the `ok` placeholder.
+    let passing_detail = check("Whole-field 180×12 timing", true, "checked");
 
     // Act
     let line = format_check_line(&passing_detail);
 
     // Assert
-    assert_eq!(line, "Whole-field 180×12 timing ... 0.12 s PASS");
+    assert_eq!(line, "Whole-field 180×12 timing ... checked PASS");
 }
 
 #[test]
@@ -240,18 +246,19 @@ fn test_selftest_run_runs_the_six_checks_in_their_frozen_order() {
 }
 
 #[test]
-fn test_selftest_run_given_the_timing_check_renders_its_measured_detail() {
-    // Arrange: the timing line is the one line with a detail.
+fn test_selftest_run_given_the_timing_check_renders_its_budget_detail() {
+    // Arrange: the timing line is the one line with a detail. The advisory verdict depends on the
+    // host's speed, so both outcomes are legal; the detail itself must never carry the measurement.
 
     // Act
     let lines = run();
 
     // Assert
-    assert_eq!(
-        lines
-            .get(3)
-            .map(|line| line.starts_with("Whole-field 180×12 timing ... ")),
-        Some(true)
-    );
-    assert_eq!(lines.get(3).map(|line| line.ends_with(" PASS")), Some(true));
+    assert!(matches!(
+        lines.get(3).map(String::as_str),
+        Some(
+            "Whole-field 180×12 timing ... within the 1.0 s budget PASS"
+                | "Whole-field 180×12 timing ... over the 1.0 s budget FAIL"
+        )
+    ));
 }
