@@ -10,6 +10,38 @@ new `## [<version>]` section here.
 
 ## [Unreleased]
 
+### Added
+
+- **Full-codebase review closure** — the updated `rust-review` run over all 14 members; every
+  finding is fixed or recorded with its reason in `rust-review-findings.md`.
+
+### Changed
+
+- **Console clock read-out** — drawn as the mockup's `.readout`: the mono face at 22 pt instead of
+  the 14 pt title role. All 31 UI goldens re-baselined on the golden host.
+- **Domain types** — `Entry.key` is the `EntryId` type, the crossing result is a typed
+  Accepted/Refused enum, and the public error enums are `#[non_exhaustive]`.
+- **Release build** — the release profile sets optimisation, thin LTO, one codegen unit, overflow
+  checks and unwinding alongside `strip`; the toolchain is pinned to the workspace MSRV; unknown
+  git sources are denied with the five storytold entries allowed.
+- **Gate** — the doc stage fails on warnings, and the gate now runs the doctest audit, shellcheck,
+  `cargo audit`, and a nextest listing that actually enumerates the suite. The gitleaks download is
+  checksum-verified. The automation module is measured again (line 95.96 %, branch 92.65 %).
+- **CI** — the macOS signing secrets exist only on a version tag and only in the steps that use
+  them; the Linux packager is pinned; the release workflows install the tools the gate now needs.
+
+### Fixed
+
+- **Credential handling** — the publish form no longer prints the WordPress password through
+  derived `Debug`; the settings file and the launch log are created owner-only; the stored password
+  is zeroized; the notarization key is written 0600.
+- **CSV ingest** — the reader no longer rescans the payload per record (a 16 MiB cap case dropped
+  from ~2.2e12 to ~1.7e7 byte visits), and records own their row instead of copying every cell.
+- **WordPress transport** — redirects cannot downgrade to plaintext, and a page may omit its parent.
+- **Windows packaging** — the MSI and portable zip carry `RiverCrossing.exe`, with a Start-menu
+  shortcut and the ARP icon (merged in #31).
+- **About box** — the link label names the site it opens.
+
 ## [2.0.1] - 2026-11-28
 
 ### Added
