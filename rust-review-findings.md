@@ -347,9 +347,9 @@ selection, so the interactive severity gate was not re-asked.
 
 | Status | Count | Notes |
 |---|---|---|
-| FIXED | 203 | every critical, high and medium except the four below; 199 low |
-| NEEDS_REVIEW | 4 | the four cached-view-model performance findings, listed below |
-| OUT_OF_SCOPE | 4 | refuted by the implementing writer with evidence (table above) |
+| FIXED | 203 | all 1 critical, all 3 high, 118 of 124 medium, 82 of 83 low |
+| NEEDS_REVIEW | 4 | the four cached-view-model performance findings (medium), listed below |
+| OUT_OF_SCOPE | 4 | refuted by the implementing writer with evidence (3 medium, 1 low) |
 
 The four `NEEDS_REVIEW` findings are all the same shape: the view rebuilds a `TableData` or a row
 set every frame and the reviewer wants a cached model in `AppState`.
