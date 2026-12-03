@@ -120,7 +120,7 @@ const PREVIOUS_SESSION_SQL: &str = "
 /// The predicate that names the newest session row.
 const NEWEST_SESSION: &str = "id = (SELECT id FROM app_session ORDER BY id DESC LIMIT 1)";
 
-/// One ride over one SQLite database file.
+/// One ride over one `SQLite` database file.
 ///
 /// Create it with [`Store::open`], which creates the parent directories,
 /// opens the file, applies the PRAGMAs, ensures the schema and records the
@@ -288,7 +288,7 @@ impl Store {
     /// # Errors
     ///
     /// Return [`StoreError::RideNotFound`] when no ride holds `ride_id`,
-    /// [`StoreError::Io`] when the logo file cannot be read, and a SQLite or
+    /// [`StoreError::Io`] when the logo file cannot be read, and a `SQLite` or
     /// JSON failure when a write fails.
     pub fn update_ride_config(
         &mut self,
@@ -350,7 +350,7 @@ impl Store {
     /// # Errors
     ///
     /// Return [`StoreError::RideNotFound`] when no ride holds `ride_id`, and a
-    /// SQLite failure when a copy fails.
+    /// `SQLite` failure when a copy fails.
     pub fn duplicate_ride(&mut self, ride_id: i64, name: Option<&str>) -> Result<i64, StoreError> {
         let source_name = self.ride_name(ride_id)?;
         let copy_name = name.map_or_else(|| format!("{source_name} (copy)"), ToOwned::to_owned);
@@ -725,7 +725,7 @@ struct CopyPlan {
     source_id: i64,
     /// The copy's name.
     copy_name: String,
-    /// The fresh seed already converted for SQLite.
+    /// The fresh seed already converted for `SQLite`.
     seed: i64,
     /// The creation instant.
     now: i64,
@@ -832,7 +832,7 @@ fn jokers_mode_str(mode: JokersMode) -> &'static str {
     }
 }
 
-/// Convert a seed to the signed integer that SQLite stores.
+/// Convert a seed to the signed integer that `SQLite` stores.
 ///
 /// A supplied seed above `i64::MAX` does not fit the column, so it is refused
 /// rather than wrapped.

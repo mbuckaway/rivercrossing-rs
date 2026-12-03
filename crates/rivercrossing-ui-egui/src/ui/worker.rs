@@ -161,7 +161,7 @@ pub(crate) enum StoreReply {
 /// # Errors
 ///
 /// Return the store's own failure: a missing ride, an unreadable row, or a
-/// SQLite, I/O or JSON failure of the write.
+/// `SQLite`, I/O or JSON failure of the write.
 pub(crate) fn apply(
     store: &mut Store,
     command: StoreCommand,

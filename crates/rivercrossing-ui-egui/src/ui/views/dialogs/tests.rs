@@ -27,6 +27,9 @@ use crate::ui::dialogs::spec::{Button, DialogSpec, spec};
 use crate::ui::presenters::riders::CsvPreviewModel;
 use crate::ui::state::AppState;
 
+/// The tolerance for a dialog width or rendered height, in points.
+const POINT_EPSILON: f32 = f32::EPSILON;
+
 /// Return the frozen contract of *id*; the test fixtures name frozen dialogs only.
 fn dialog(id: &str) -> &'static DialogSpec {
     spec(id).expect("the fixture names a frozen dialog")
@@ -289,7 +292,7 @@ fn test_tier_given_a_narrow_dialog_returns_440() {
     let width = tier(dialog(id));
 
     // Assert
-    assert_eq!(width, 440.0);
+    assert!((width - 440.0).abs() < POINT_EPSILON);
 }
 
 #[test]
@@ -301,7 +304,7 @@ fn test_tier_given_a_default_dialog_returns_760() {
     let width = tier(dialog(id));
 
     // Assert
-    assert_eq!(width, 760.0);
+    assert!((width - 760.0).abs() < POINT_EPSILON);
 }
 
 #[test]
@@ -313,7 +316,7 @@ fn test_tier_given_a_wide_dialog_returns_980() {
     let width = tier(dialog(id));
 
     // Assert
-    assert_eq!(width, 980.0);
+    assert!((width - 980.0).abs() < POINT_EPSILON);
 }
 
 #[test]
@@ -333,7 +336,7 @@ fn test_tier_given_a_spec_outside_the_lists_returns_the_default_tier() {
     let width = tier(&spec);
 
     // Assert
-    assert_eq!(width, 760.0);
+    assert!((width - 760.0).abs() < POINT_EPSILON);
 }
 
 /// Return the ids of the dialogs that name a number of tiers other than exactly one.
@@ -592,7 +595,7 @@ fn test_tier_given_the_shortcuts_dialog_returns_760() {
     let width = tier(dialog(id));
 
     // Assert
-    assert_eq!(width, 760.0);
+    assert!((width - 760.0).abs() < POINT_EPSILON);
 }
 
 #[test]
@@ -604,7 +607,7 @@ fn test_tier_given_the_publish_dialog_returns_760() {
     let width = tier(dialog(id));
 
     // Assert
-    assert_eq!(width, 760.0);
+    assert!((width - 760.0).abs() < POINT_EPSILON);
 }
 
 // ------------------------------------------------------------------ controls
@@ -950,7 +953,7 @@ fn test_small_button_given_a_secondary_button_is_22_points_high() {
 
     // Assert: the rendered height matches the mockup's own 22, not whatever the view constant says,
     // and the click reaches the caller.
-    assert_eq!(target.rect.height(), MOCKUP_SMALL_BUTTON_HEIGHT);
+    assert!((target.rect.height() - MOCKUP_SMALL_BUTTON_HEIGHT).abs() < POINT_EPSILON);
     assert!(clicked.get(), "the enabled button reports its click");
 }
 

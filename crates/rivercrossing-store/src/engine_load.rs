@@ -129,7 +129,7 @@ struct StoredEntry {
 /// # Errors
 ///
 /// Return [`StoreError::RideNotFound`] when no ride holds `ride_id`, the
-/// conversion and replay failures of the helper steps, and a SQLite failure
+/// conversion and replay failures of the helper steps, and a `SQLite` failure
 /// when a query fails.
 pub(crate) fn load_engine(
     conn: &Connection,

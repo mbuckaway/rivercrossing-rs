@@ -2,7 +2,7 @@
 
 //! Unit tests for the schema: the fresh-file shape, the PRAGMAs, the version
 //! gate, every oracle CHECK, the column defaults and the transient-error
-//! matcher. Each test drives a real SQLite file in a `TempDir`.
+//! matcher. Each test drives a real `SQLite` file in a `TempDir`.
 
 use std::path::Path;
 
@@ -37,7 +37,7 @@ fn open_file(directory: &TempDir) -> Connection {
 
 /// Create a current schema in a fresh file in a `TempDir`.
 ///
-/// The connection is dropped before the directory, so SQLite closes the file
+/// The connection is dropped before the directory, so `SQLite` closes the file
 /// and its WAL first.
 fn fresh_db() -> (Connection, TempDir) {
     let directory = tempfile::tempdir().expect("the test directory is created");

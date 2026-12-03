@@ -239,7 +239,7 @@ fn with_cards_col(leading: &[f32], content_in: f32) -> Vec<f32> {
     widths
 }
 
-/// Return the solo top-list widths: Place|Plate|Entry|Laps|[Total]|Cards|Hand.
+/// Return the solo top-list widths: Place|Plate|Entry|Laps|`[Total]`|Cards|Hand.
 #[must_use]
 pub fn top_solo_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     let mut leading = vec![
@@ -254,7 +254,7 @@ pub fn top_solo_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     with_cards_col(&leading, content_in)
 }
 
-/// Return the team top-list widths: Place|Entry|Laps|[Total]|Cards|Hand.
+/// Return the team top-list widths: Place|Entry|Laps|`[Total]`|Cards|Hand.
 #[must_use]
 pub fn team_top_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     let mut leading = vec![PLACE_COL_WIDE_IN, TEAM_ENTRY_COL_WIDE_IN, LAPS_COL_WIDE_IN];
@@ -264,7 +264,7 @@ pub fn team_top_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     with_cards_col(&leading, content_in)
 }
 
-/// Return the solo field widths: Place|Plate|Entry|Type|Laps|[times]|Hand.
+/// Return the solo field widths: Place|Plate|Entry|Type|Laps|`[times]`|Hand.
 #[must_use]
 pub fn field_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     let mut widths = vec![
@@ -283,7 +283,7 @@ pub fn field_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     widths
 }
 
-/// Return the team field widths: Place|Entry|Laps|[times]|Cards|Hand.
+/// Return the team field widths: Place|Entry|Laps|`[times]`|Cards|Hand.
 #[must_use]
 pub fn team_field_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     let mut leading = vec![PLACE_COL_IN, TEAM_ENTRY_COL_IN, LAPS_COL_IN];
@@ -294,7 +294,7 @@ pub fn team_field_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     with_cards_col(&leading, content_in)
 }
 
-/// Return the solo laps-board widths: #|Plate|Entry|Laps|[Total].
+/// Return the solo laps-board widths: #|Plate|Entry|Laps|`[Total]`.
 #[must_use]
 pub fn laps_solo_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     let mut widths = vec![PLACE_COL_IN, PLATE_COL_IN, LAPS_BOARD_LAPS_IN];
@@ -306,7 +306,7 @@ pub fn laps_solo_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     widths
 }
 
-/// Return the team laps-board widths: #|Entry|Laps|[Total].
+/// Return the team laps-board widths: #|Entry|Laps|`[Total]`.
 #[must_use]
 pub fn laps_team_widths(content_in: f32, show_times: bool) -> Vec<f32> {
     let mut widths = vec![PLACE_COL_IN, LAPS_BOARD_LAPS_IN];

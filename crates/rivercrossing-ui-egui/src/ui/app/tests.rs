@@ -295,7 +295,7 @@ fn test_app_close_request_closes_after_the_quit_is_confirmed() {
 #[test]
 fn test_app_close_request_closes_at_the_quit_deadline() {
     // Arrange
-    let (app, _directory) = headless_app(Some(Duration::from_secs(60)));
+    let (app, _directory) = headless_app(Some(Duration::from_mins(1)));
 
     // Act
     let decision = app.borrow_mut().close_requested();
@@ -554,7 +554,7 @@ fn test_app_logic_emits_no_close_before_the_deadline() {
 #[test]
 fn test_app_logic_emits_no_close_when_the_quit_deadline_is_in_the_future() {
     // Arrange
-    let (app, _directory) = headless_app(Some(Duration::from_secs(3600)));
+    let (app, _directory) = headless_app(Some(Duration::from_hours(1)));
     let ctx = Context::default();
 
     // Act
@@ -591,7 +591,7 @@ fn test_app_new_tolerates_a_duration_too_large_for_the_clock() {
 #[test]
 fn test_app_tick_requests_a_frame_at_the_deadline() {
     // Arrange
-    let (app, _directory) = headless_app(Some(Duration::from_secs(60)));
+    let (app, _directory) = headless_app(Some(Duration::from_mins(1)));
     let now = std::time::Instant::now();
 
     // Act
@@ -1348,7 +1348,7 @@ fn test_tick_keeps_the_hourly_deadline_without_a_live_ride() {
         "the next hour is ahead: {delay:?}"
     );
     assert!(
-        delay <= Duration::from_secs(3_600),
+        delay <= Duration::from_hours(1),
         "the next hour is within one hour: {delay:?}"
     );
 }
@@ -1677,7 +1677,7 @@ fn test_editing_a_running_ride_leaves_it_running() -> Result<(), Box<dyn std::er
     let guard = app.borrow();
     let ride = guard.state.ride.as_ref().ok_or("the ride is loaded")?;
     assert_eq!(ride.engine.state(), RideStatus::Running);
-    assert_eq!(ride.engine.config().lap_km, 9.5);
+    assert!((ride.engine.config().lap_km - 9.5).abs() < f64::EPSILON);
     Ok(())
 }
 

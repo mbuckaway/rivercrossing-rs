@@ -3,7 +3,7 @@
 //! Unit tests for the `Store`: open, the ride library, the config writes,
 //! duplication, the delete guard and the session bookkeeping.
 //!
-//! Every test drives a real SQLite file in a `TempDir`. The store's own
+//! Every test drives a real `SQLite` file in a `TempDir`. The store's own
 //! connection is used for the raw seeds that the oracle tests also write
 //! directly, such as a RUNNING status or a heartbeat.
 
@@ -569,7 +569,7 @@ fn test_store_open_refuses_a_newer_schema() {
     ));
 }
 
-/// A store error whose text names a transient SQLite open condition.
+/// A store error whose text names a transient `SQLite` open condition.
 fn transient_open_error() -> StoreError {
     StoreError::Io(std::io::Error::other("disk I/O error"))
 }

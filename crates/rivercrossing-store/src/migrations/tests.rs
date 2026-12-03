@@ -313,7 +313,7 @@ const V2_ENTRY_COLUMNS: [&str; 12] = [
 
 /// Write a released-build v1 database file, then *seed*'s rows.
 ///
-/// Foreign keys are turned off first: the bundled SQLite builds with
+/// Foreign keys are turned off first: the bundled `SQLite` builds with
 /// `SQLITE_DEFAULT_FOREIGN_KEYS=1`, while the v1 writer left them off, and
 /// the orphan fixture depends on that.
 fn write_v1_file(path: &Path, seed: &[&str]) -> Result<(), Box<dyn Error>> {

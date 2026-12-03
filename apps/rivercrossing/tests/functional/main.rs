@@ -23,7 +23,7 @@ const QUIT_AFTER_MS: &str = "750";
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The longest the test waits for the window to close and the process to exit.
-const EXIT_TIMEOUT: Duration = Duration::from_secs(60);
+const EXIT_TIMEOUT: Duration = Duration::from_mins(1);
 
 /// The exit-wait poll interval.
 const POLL_INTERVAL: Duration = Duration::from_millis(100);

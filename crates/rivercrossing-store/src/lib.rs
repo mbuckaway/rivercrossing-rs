@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! SQLite persistence for `RiverCrossing`: the schema and its frozen
+//! `SQLite` persistence for `RiverCrossing`: the schema and its frozen
 //! migrations, the `Store` over rides, rosters and the event log, the session
 //! bookkeeping that the resume dialog reads, and the backup primitives.
 //!

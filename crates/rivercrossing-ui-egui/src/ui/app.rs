@@ -55,7 +55,7 @@ use super::worker::{StoreCommand, StoreReply, StoreWorker};
 pub struct AppPaths {
     /// The settings file, Python-schema compatible.
     pub settings: PathBuf,
-    /// The SQLite database.
+    /// The `SQLite` database.
     pub db: PathBuf,
     /// The directory the launch log writes into.
     pub log_dir: PathBuf,

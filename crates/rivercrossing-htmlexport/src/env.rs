@@ -6,9 +6,9 @@
 //! sheet, auto-escapes as `HTML` everywhere, refuses an undefined name, and
 //! installs the two oracle extras: a `MarkupSafe`-compatible formatter and the
 //! `racejson` filter that keeps a record from closing its own `<script>`
-//! element. [`page_context`] maps the typed [`RacePayload`] and [`Sections`] to
-//! the template names the page reads; [`wordpress_page_context`],
-//! [`poster_context`] and [`wordpress_poster_context`] map them to the two
+//! element. `page_context` maps the typed [`RacePayload`] and [`Sections`] to
+//! the template names the page reads; `wordpress_page_context`,
+//! `poster_context` and `wordpress_poster_context` map them to the two
 //! `WordPress` fragments and the poster, which inline the scoped stylesheet or
 //! carry the poster's own plan instead.
 

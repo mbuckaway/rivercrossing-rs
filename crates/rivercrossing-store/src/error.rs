@@ -44,7 +44,7 @@ pub enum StoreError {
         from: u32,
         /// The version the migration targeted.
         to: u32,
-        /// The SQLite failure that aborted the step.
+        /// The `SQLite` failure that aborted the step.
         cause: rusqlite::Error,
     },
     /// A migration left foreign key violations behind.
@@ -175,7 +175,7 @@ pub enum StoreError {
         /// The backup path that holds no file.
         path: PathBuf,
     },
-    /// SQLite reported a failure.
+    /// `SQLite` reported a failure.
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
     /// The file system reported a failure.

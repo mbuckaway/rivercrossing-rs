@@ -11,6 +11,18 @@ use rivercrossing_store::AppSettings;
 
 use super::{first_run_placement, seeded_store, spec_with_store};
 
+/// The tolerance for a window size, position or scale, in points.
+const POINT_EPSILON: f32 = f32::EPSILON;
+
+/// Assert that each component of *actual* is within `POINT_EPSILON` of *expected*.
+fn assert_points_close(actual: [f32; 2], expected: [f32; 2]) {
+    assert!(
+        (actual[0] - expected[0]).abs() < POINT_EPSILON
+            && (actual[1] - expected[1]).abs() < POINT_EPSILON,
+        "{actual:?} is not within {POINT_EPSILON} of {expected:?}"
+    );
+}
+
 /// Return the spec over an in-memory placement store, so the tests touch no user file.
 fn memory_spec() -> craft::ui::shell::app::AppSpec {
     spec_with_store(Arc::new(Mutex::new(Store::in_memory())))
@@ -40,7 +52,7 @@ fn test_spec_default_size_given_the_design_reads_the_console_minimum() {
     let size = memory_spec().defaults.size;
 
     // Assert
-    assert_eq!(size, [1100.0, 780.0]);
+    assert_points_close(size, [1100.0, 780.0]);
 }
 
 #[test]
@@ -49,7 +61,7 @@ fn test_spec_min_size_given_the_design_reads_the_console_minimum() {
     let min = memory_spec().defaults.min;
 
     // Assert
-    assert_eq!(min, [1100.0, 780.0]);
+    assert_points_close(min, [1100.0, 780.0]);
 }
 
 #[test]
@@ -98,9 +110,9 @@ fn test_first_run_placement_uses_the_settings_geometry() {
     // Assert
     let placement = placement.expect("a sized rectangle yields a placement");
     assert_eq!(placement.position_px, Some([100, 200]));
-    assert_eq!(placement.normal.pos, [100.0, 200.0]);
-    assert_eq!(placement.normal.size, [1100.0, 780.0]);
-    assert_eq!(placement.scale, 1.0);
+    assert_points_close(placement.normal.pos, [100.0, 200.0]);
+    assert_points_close(placement.normal.size, [1100.0, 780.0]);
+    assert!((placement.scale - 1.0).abs() < POINT_EPSILON);
 }
 
 #[test]

@@ -3,7 +3,7 @@
 //! The results page, poster and `WordPress` fragment renderers.
 //!
 //! [`render`] maps an [`ExportInput`] to the shared payload and renders the
-//! page; [`render_page`] renders an already-built [`RacePayload`], recomputing
+//! page; `render_page` renders an already-built [`RacePayload`], recomputing
 //! the per-kind laps boards from the placed standings when it is given them and
 //! otherwise keeping the payload's own plan. [`render_wordpress`] renders that
 //! same plan as a `WordPress` content fragment, while [`render_poster`] and
