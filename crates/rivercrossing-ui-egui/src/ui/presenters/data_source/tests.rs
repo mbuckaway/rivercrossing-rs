@@ -13,9 +13,9 @@ use rivercrossing_store::Store;
 use rstest::rstest;
 
 use super::{
-    FeedRow, StopLight, card_text, clock_fraction, clock_seconds, counters, current_lap, feed_rows,
-    filter_rows, format_duration, is_miss, lap_time_at, review_rows, status_text, stop_light_mode,
-    time_text, total_time_at,
+    FeedRow, StopLight, card_text, clock_fraction, clock_seconds, counters, current_lap, feed_head,
+    feed_rows, filter_rows, format_duration, is_miss, lap_time_at, review_rows, rider_rows,
+    status_text, stop_light_mode, time_text, total_time_at,
 };
 
 /// The ride name every fixture uses.
@@ -326,6 +326,131 @@ fn test_feed_rows_are_newest_first_and_include_misses() -> Result<(), String> {
     Ok(())
 }
 
+/// Return the plate and lap of the row that [`feed_rows`] puts first.
+fn feed_first(engine: &RideEngine<Roster, SystemClock>, roster: &Roster) -> Option<(String, u32)> {
+    feed_rows(engine, roster)
+        .first()
+        .map(|row| (row.plate.clone(), row.lap))
+}
+
+#[test]
+fn test_feed_head_given_no_crossings_returns_none() -> Result<(), String> {
+    // Arrange: a running ride with neither a crossing nor a miss.
+    let roster = solo_roster()?;
+    let config = fixture_config(1, false)?;
+    let engine = running_engine(&config, &roster)?;
+
+    // Act
+    let head = feed_head(&engine, &roster);
+
+    // Assert
+    assert_eq!(head, None);
+    assert_eq!(head, feed_first(&engine, &roster));
+    Ok(())
+}
+
+#[test]
+fn test_feed_head_given_crossings_only_returns_the_newest_lap() -> Result<(), String> {
+    // Arrange
+    let roster = solo_roster()?;
+    let config = fixture_config(1, false)?;
+    let mut engine = running_engine(&config, &roster)?;
+    let start = engine.actual_start().ok_or("the ride never started")?;
+    let _ = engine.record_crossing(PLATE, Some(shifted(start, 100)?));
+    let _ = engine.record_crossing(PLATE, Some(shifted(start, 200)?));
+
+    // Act
+    let head = feed_head(&engine, &roster);
+
+    // Assert
+    assert_eq!(head, Some((PLATE.to_owned(), 2)));
+    assert_eq!(head, feed_first(&engine, &roster));
+    Ok(())
+}
+
+#[test]
+fn test_feed_head_given_only_a_miss_returns_the_miss() -> Result<(), String> {
+    // Arrange: a running ride with no crossing, only a pending miss.
+    let roster = solo_roster()?;
+    let config = fixture_config(1, false)?;
+    let mut engine = running_engine(&config, &roster)?;
+    let start = engine.actual_start().ok_or("the ride never started")?;
+    engine
+        .record_miss(shifted(start, 100)?, "missed number")
+        .map_err(|error| error.to_string())?;
+
+    // Act
+    let head = feed_head(&engine, &roster);
+
+    // Assert
+    assert_eq!(head, Some(("-".to_owned(), 0)));
+    assert_eq!(head, feed_first(&engine, &roster));
+    Ok(())
+}
+
+#[test]
+fn test_feed_head_given_a_newer_miss_returns_the_miss() -> Result<(), String> {
+    // Arrange: the miss lands after every crossing.
+    let roster = solo_roster()?;
+    let config = fixture_config(1, false)?;
+    let mut engine = running_engine(&config, &roster)?;
+    let start = engine.actual_start().ok_or("the ride never started")?;
+    let _ = engine.record_crossing(PLATE, Some(shifted(start, 100)?));
+    engine
+        .record_miss(shifted(start, 200)?, "missed number")
+        .map_err(|error| error.to_string())?;
+
+    // Act
+    let head = feed_head(&engine, &roster);
+
+    // Assert
+    assert_eq!(head, Some(("-".to_owned(), 0)));
+    assert_eq!(head, feed_first(&engine, &roster));
+    Ok(())
+}
+
+#[test]
+fn test_feed_head_given_an_older_miss_returns_the_newest_crossing() -> Result<(), String> {
+    // Arrange: the miss lands before the only crossing.
+    let roster = solo_roster()?;
+    let config = fixture_config(1, false)?;
+    let mut engine = running_engine(&config, &roster)?;
+    let start = engine.actual_start().ok_or("the ride never started")?;
+    let _ = engine.record_crossing(PLATE, Some(shifted(start, 100)?));
+    engine
+        .record_miss(shifted(start, 50)?, "missed number")
+        .map_err(|error| error.to_string())?;
+
+    // Act
+    let head = feed_head(&engine, &roster);
+
+    // Assert
+    assert_eq!(head, Some((PLATE.to_owned(), 1)));
+    assert_eq!(head, feed_first(&engine, &roster));
+    Ok(())
+}
+
+#[test]
+fn test_feed_head_given_a_tied_miss_returns_the_miss() -> Result<(), String> {
+    // Arrange: the miss shares the newest crossing's instant, and the feed sorts it first.
+    let roster = solo_roster()?;
+    let config = fixture_config(1, false)?;
+    let mut engine = running_engine(&config, &roster)?;
+    let start = engine.actual_start().ok_or("the ride never started")?;
+    let _ = engine.record_crossing(PLATE, Some(shifted(start, 100)?));
+    engine
+        .record_miss(shifted(start, 100)?, "missed number")
+        .map_err(|error| error.to_string())?;
+
+    // Act
+    let head = feed_head(&engine, &roster);
+
+    // Assert
+    assert_eq!(head, Some(("-".to_owned(), 0)));
+    assert_eq!(head, feed_first(&engine, &roster));
+    Ok(())
+}
+
 #[test]
 fn test_feed_rows_flag_a_short_lap() -> Result<(), String> {
     // Arrange
@@ -357,6 +482,60 @@ fn test_feed_rows_flag_a_short_lap() -> Result<(), String> {
     );
     assert_eq!(rows.first().map(|row| row.lap_time), Some(50.0));
     assert_eq!(rows.first().and_then(|row| row.card.clone()), dealt);
+    Ok(())
+}
+
+// ------------------------------------------------------ rider rows
+
+#[test]
+fn test_rider_rows_count_each_entrys_crossings_once() -> Result<(), String> {
+    // Arrange: the solo entry crosses twice and the team once, which each team rider carries.
+    let roster = mixed_roster()?;
+    let config = fixture_config(1, false)?;
+    let mut engine = running_engine(&config, &roster)?;
+    let start = engine.actual_start().ok_or("the ride never started")?;
+    let _ = engine.record_crossing(PLATE, Some(shifted(start, 100)?));
+    let _ = engine.record_crossing(PLATE, Some(shifted(start, 200)?));
+    let _ = engine.record_crossing("201", Some(shifted(start, 100)?));
+
+    // Act
+    let rows = rider_rows(&engine, &roster);
+
+    // Assert
+    let summary: Vec<(String, String, u32)> = rows
+        .iter()
+        .map(|row| (row.plate.clone(), row.name.clone(), row.laps))
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            (PLATE.to_owned(), "Ada Lovelace".to_owned(), 2),
+            ("201".to_owned(), "Grace Hopper".to_owned(), 1),
+            ("202".to_owned(), "Alan Turing".to_owned(), 1),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn test_rider_rows_given_no_crossings_report_zero_laps() -> Result<(), String> {
+    // Arrange: a running ride whose first entry has not crossed.
+    let roster = mixed_roster()?;
+    let config = fixture_config(1, false)?;
+    let engine = running_engine(&config, &roster)?;
+
+    // Act
+    let rows = rider_rows(&engine, &roster);
+
+    // Assert: the solo rider falls back to the entry's plate and carries no laps.
+    assert_eq!(
+        rows.first(),
+        Some(&super::RiderRow {
+            plate: PLATE.to_owned(),
+            name: "Ada Lovelace".to_owned(),
+            laps: 0,
+        })
+    );
     Ok(())
 }
 

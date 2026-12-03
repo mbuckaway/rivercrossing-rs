@@ -34,7 +34,7 @@ use craft::ui::style::{DataColor, UiTokens};
 use craft::ui::table::Table;
 use craft::ui::tabs::{Tab, TabStrip};
 use craft::ui::text::TextField;
-use rivercrossing_ride::{RideStatus, RosterView};
+use rivercrossing_ride::RideStatus;
 
 use super::dialogs::tab_pick;
 use super::menu;
@@ -46,7 +46,7 @@ use crate::ui::action::id::{
 use crate::ui::layout;
 use crate::ui::presenters::console as labels;
 use crate::ui::presenters::data_source::{
-    self, Counters, FeedRow, ReviewRow, StopLight, format_duration,
+    self, Counters, FeedRow, ReviewRow, RiderRow, StopLight, format_duration,
 };
 use crate::ui::state::{AppState, ConsoleTab};
 use crate::ui::table_fit::{FitColumn, TableFit, fitted_table};
@@ -825,16 +825,12 @@ fn run_buttons(ui: &mut Ui, state: &mut AppState, gate: GateState) {
 /// Return the last-crossing line's text.
 fn last_crossing(state: &AppState) -> String {
     match &state.ride {
-        Some(ride) => data_source::feed_rows(&ride.engine, &ride.roster)
-            .first()
-            .map_or_else(|| NO_CROSSINGS.to_owned(), last_crossing_text),
+        Some(ride) => data_source::feed_head(&ride.engine, &ride.roster).map_or_else(
+            || NO_CROSSINGS.to_owned(),
+            |(plate, lap)| format!("Last: {plate} lap {lap}"),
+        ),
         None => NO_CROSSINGS.to_owned(),
     }
-}
-
-/// Return one feed row's summary text.
-fn last_crossing_text(row: &FeedRow) -> String {
-    format!("Last: {} lap {}", row.plate, row.lap)
 }
 
 // ------------------------------------------------------------------- the docks
@@ -1132,7 +1128,7 @@ fn tab_title(key: u8) -> &'static str {
     reason = "the layout nests one builder closure per container, which the egui builder API requires"
 )]
 fn riders_tab(ui: &mut Ui, state: &mut AppState) {
-    let rows = rider_rows(state);
+    let rows = state.take_console_rider_rows();
     let mut selection = Selection::<usize>::default();
     ui.push_id(RIDERS_TABLE, |ui| {
         let columns = rider_columns();
@@ -1164,51 +1160,14 @@ fn riders_tab(ui: &mut Ui, state: &mut AppState) {
             },
         );
     });
-    if let Some(key) = selection.lead
-        && let Some(rider) = rows.get(key)
-    {
-        state.open_rider_at(&rider.plate);
+    let picked_plate = selection
+        .lead
+        .and_then(|key| rows.get(key))
+        .map(|rider| rider.plate.clone());
+    state.restore_console_rider_rows(rows);
+    if let Some(plate) = picked_plate {
+        state.open_rider_at(&plate);
     }
-}
-
-/// One live roster row.
-struct RiderRow {
-    /// The rider's resolved plate.
-    plate: String,
-    /// The rider's full name.
-    name: String,
-    /// The laps the rider's entry has crossed, as the design's review table shows them.
-    laps: u32,
-}
-
-/// Return the live roster's flattened rows.
-fn rider_rows(state: &AppState) -> Vec<RiderRow> {
-    let Some(ride) = &state.ride else {
-        return Vec::new();
-    };
-    // Each entry's laps: its crossings, counted once for every rider of the entry.
-    let mut laps: std::collections::HashMap<&rivercrossing_ride::EntryId, u32> =
-        std::collections::HashMap::new();
-    for crossing in ride.engine.crossings() {
-        *laps.entry(&crossing.entry_id).or_default() += 1;
-    }
-    let mut rows = Vec::new();
-    for entry in RosterView::entries(&ride.roster) {
-        let entry_laps = laps.get(&entry.id).copied().unwrap_or(0);
-        for rider in &entry.riders {
-            let plate = rider
-                .plate
-                .clone()
-                .filter(|plate| !plate.is_empty())
-                .unwrap_or_else(|| entry.plate.clone());
-            rows.push(RiderRow {
-                plate,
-                name: rider.full_name.clone(),
-                laps: entry_laps,
-            });
-        }
-    }
-    rows
 }
 
 /// Return the roster table's columns.

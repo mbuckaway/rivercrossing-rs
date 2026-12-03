@@ -16,7 +16,7 @@ use rivercrossing_ride::{
 use rivercrossing_roster::roster::Roster;
 use rivercrossing_roster::types::Rider;
 
-use super::{DELETE_NOTICE, PLATE_NOTICE, editor_body, form_body, selection_at};
+use super::{DELETE_NOTICE, PLATE_NOTICE, editor_body, form_body};
 use crate::ui::presenters::riders::RiderRow;
 use crate::ui::state::{AppState, LoadedRide, RiderEditorRow, RiderSelection};
 
@@ -439,6 +439,18 @@ fn test_form_shows_the_plate_notice() {
 
 // -------------------------------------------------------------- the selection
 
+/// Return whether the row at *index* is the selected record.
+fn selection_at(state: &AppState, index: usize) -> bool {
+    let Some(selection) = state.rider_editor.selected.as_ref() else {
+        return false;
+    };
+    state
+        .rider_editor
+        .rows
+        .get(index)
+        .is_some_and(|row| selection.entry == row.entry && selection.rider_index == row.rider_index)
+}
+
 #[test]
 fn test_selection_at_given_no_selection_returns_false() {
     // Arrange: the editor holds a row but nothing is selected.
@@ -487,4 +499,55 @@ fn test_selection_at_given_another_row_returns_false() {
 
     // Assert
     assert!(!chosen);
+}
+
+// ------------------------------------------------------- the filtered table
+
+#[test]
+fn test_the_editor_table_keeps_every_filtered_row_of_a_multi_page_roster() {
+    // Arrange: 12 riders, every other one on team Alpha.
+    let state = Rc::new(RefCell::new(AppState::blank()));
+    {
+        let mut app = state.borrow_mut();
+        let teams = ["Alpha", "Bravo"];
+        app.rider_editor.rows = (0..12)
+            .map(|index| {
+                row(
+                    &format!("{index:03}"),
+                    &format!("Rider {index}"),
+                    teams.get(index % 2).copied().unwrap_or("Alpha"),
+                    index,
+                )
+            })
+            .collect();
+        app.rider_editor.search = "alpha".to_owned();
+    }
+
+    // Act
+    let (visible, labels) = {
+        let mut app = state.borrow_mut();
+        let visible = app.rider_editor.visible().to_vec();
+        let labels: Vec<String> = app
+            .rider_editor
+            .take_table()
+            .rows
+            .iter()
+            .map(|row| row.label.clone())
+            .collect();
+        (visible, labels)
+    };
+
+    // Assert: the filter keeps the Alpha half, and the table keeps every one of them.
+    assert_eq!(visible, vec![0, 2, 4, 6, 8, 10]);
+    assert_eq!(
+        labels,
+        vec![
+            "Rider 0".to_owned(),
+            "Rider 2".to_owned(),
+            "Rider 4".to_owned(),
+            "Rider 6".to_owned(),
+            "Rider 8".to_owned(),
+            "Rider 10".to_owned(),
+        ]
+    );
 }

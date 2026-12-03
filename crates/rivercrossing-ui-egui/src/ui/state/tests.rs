@@ -1065,6 +1065,109 @@ fn test_submit_plate_without_a_ride_is_inert() {
     assert_eq!(state.plate, PLATE);
 }
 
+// -------------------------------------------------- the console rider rows
+
+#[test]
+fn test_console_rider_rows_refresh_after_a_recorded_crossing() -> Result<(), String> {
+    // Arrange: a running ride whose rider has not crossed.
+    let mut state = empty_state();
+    state.ride = loaded_ride(RidePhase::Running)?;
+    let before = state.console_rider_rows().first().map(|row| row.laps);
+    state.plate = PLATE.to_owned();
+
+    // Act
+    state.submit_plate();
+
+    // Assert: the cached row picks up the new lap.
+    assert_eq!(before, Some(0));
+    assert_eq!(
+        state.console_rider_rows().first().map(|row| row.laps),
+        Some(1)
+    );
+    Ok(())
+}
+
+#[test]
+fn test_console_rider_rows_refresh_after_an_undo() -> Result<(), String> {
+    // Arrange: one recorded crossing.
+    let mut state = empty_state();
+    state.ride = loaded_ride(RidePhase::Running)?;
+    state.plate = PLATE.to_owned();
+    state.submit_plate();
+    let before = state.console_rider_rows().first().map(|row| row.laps);
+
+    // Act
+    state.undo_crossing();
+
+    // Assert: the cached row drops the undone lap.
+    assert_eq!(before, Some(1));
+    assert_eq!(
+        state.console_rider_rows().first().map(|row| row.laps),
+        Some(0)
+    );
+    Ok(())
+}
+
+#[test]
+fn test_console_rider_rows_refresh_after_a_roster_edit() -> Result<(), String> {
+    // Arrange: the rows are built, then the selected rider is renamed.
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    state.open_rider_editor();
+    select_rider(&mut state, "k-grace", 0);
+    let before = state
+        .console_rider_rows()
+        .first()
+        .map(|row| row.name.clone());
+    state.open_edit_rider();
+    state
+        .dialogs
+        .set_field("first_name_input", "Augusta")
+        .map_err(|_| "the name field".to_owned())?;
+
+    // Act
+    state.submit_edit_rider()?;
+
+    // Assert
+    assert_eq!(before, Some("Ada Lovelace".to_owned()));
+    assert!(
+        state
+            .console_rider_rows()
+            .iter()
+            .any(|row| row.name == "Augusta Hopper"),
+        "the renamed rider shows in the rebuilt rows"
+    );
+    Ok(())
+}
+
+#[test]
+fn test_console_rider_rows_can_be_moved_out_and_put_back() -> Result<(), String> {
+    // Arrange
+    let mut state = empty_state();
+    state.ride = loaded_ride(RidePhase::Running)?;
+
+    // Act
+    let rows = state.take_console_rider_rows();
+    let moved = rows.len();
+    state.restore_console_rider_rows(rows);
+
+    // Assert: the same rows are still served after the view puts them back.
+    assert_eq!(moved, 1);
+    assert_eq!(state.console_rider_rows().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn test_console_rider_rows_given_no_ride_are_empty() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let rows = state.console_rider_rows();
+
+    // Assert
+    assert_eq!(rows.len(), 0);
+}
+
 // ------------------------------------------------------------- lifecycle
 
 #[test]
@@ -1670,7 +1773,63 @@ fn test_the_rider_editor_visible_rows_follow_the_search() -> Result<(), String> 
 
     // Assert
     assert_eq!(visible.len(), 2);
-    assert_eq!(visible, vec![2, 3]);
+    assert_eq!(visible.to_vec(), vec![2, 3]);
+    Ok(())
+}
+
+#[test]
+fn test_the_rider_editor_table_follows_the_search() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    state.open_rider_editor();
+    state.rider_editor.search = "alpha".to_owned();
+
+    // Act
+    let labels: Vec<String> = state
+        .rider_editor
+        .take_table()
+        .rows
+        .iter()
+        .map(|row| row.label.clone())
+        .collect();
+
+    // Assert
+    assert_eq!(labels, vec!["Alan Turing", "Barbara Liskov"]);
+    Ok(())
+}
+
+#[test]
+fn test_the_rider_editor_table_refreshes_after_an_edit() -> Result<(), String> {
+    // Arrange: build the filtered table, then rename the selected rider.
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    state.open_rider_editor();
+    select_rider(&mut state, "k-grace", 0);
+    let before = state
+        .rider_editor
+        .take_table()
+        .rows
+        .iter()
+        .any(|row| row.label == "Grace Hopper");
+    state.open_edit_rider();
+    state
+        .dialogs
+        .set_field("first_name_input", "Augusta")
+        .map_err(|_| "the name field".to_owned())?;
+
+    // Act
+    state.submit_edit_rider()?;
+
+    // Assert
+    let table = state.rider_editor.take_table();
+    assert!(before, "the first table held the old name");
+    assert!(
+        table.rows.iter().any(|row| row.label == "Augusta Hopper"),
+        "the rebuilt table holds the new name"
+    );
+    assert!(
+        !table.rows.iter().any(|row| row.label == "Grace Hopper"),
+        "the old name is gone"
+    );
     Ok(())
 }
 

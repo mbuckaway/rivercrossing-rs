@@ -26,6 +26,10 @@ use rivercrossing_standings::rank::rank_by_kind;
 use rivercrossing_standings::{LIVE_TIEBREAK_ORDER, Placed, StandingsError, ZeroLapMode};
 
 use super::data_source::card_text;
+use crate::ui::table_data::{
+    BEST5, DRAW, HAND, KIND, LAP, NAME, PLACE, PLATE, TOTAL, TableData, TableRow,
+};
+use crate::ui::table_fit::FitColumn;
 
 #[cfg(test)]
 mod tests;
@@ -213,6 +217,106 @@ fn draw_text(placed: &Placed) -> String {
         .as_ref()
         .map(rivercrossing_cards::Card::code)
         .unwrap_or_default()
+}
+
+/// Return the Teams pane's rows as a table, keeping the window's existing columns.
+#[must_use]
+pub(crate) fn team_standings(rows: &[StandingsRowModel]) -> TableData {
+    TableData {
+        fit: vec![
+            FitColumn::new(PLACE, "Place", 60.0),
+            FitColumn::new(PLATE, "Plate", 50.0),
+            FitColumn::new(NAME, "Entry", 160.0).weight(1.0),
+            FitColumn::new(KIND, "Type", 60.0),
+            FitColumn::new(LAP, "Laps", 50.0),
+            FitColumn::new(HAND, "Hand", 210.0),
+            FitColumn::new(BEST5, "Best 5", 160.0),
+            FitColumn::new(TOTAL, "Total", 80.0),
+        ],
+        rows: rows.iter().map(team_row).collect(),
+    }
+}
+
+/// Return one Teams row.
+fn team_row(row: &StandingsRowModel) -> TableRow {
+    TableRow {
+        label: row.name.clone(),
+        // The label carries the entry's name into its column.
+        cells: vec![
+            (PLACE, place_text(row)),
+            (PLATE, row.plate.clone()),
+            (KIND, kind_text(row).to_owned()),
+            (LAP, row.laps.to_string()),
+            (HAND, row.hand.clone()),
+            (BEST5, row.best5.clone()),
+            (TOTAL, duration_text(row.total_time)),
+        ],
+        ..TableRow::default()
+    }
+}
+
+/// Return the Solo pane's rows as a table: its own columns, without the Teams pane's constant Type
+/// and with the tie-break Draw beside the hand.
+#[must_use]
+pub(crate) fn solo_standings(rows: &[StandingsRowModel]) -> TableData {
+    TableData {
+        fit: vec![
+            FitColumn::new(PLACE, "Place", 60.0),
+            FitColumn::new(PLATE, "Plate", 50.0),
+            FitColumn::new(NAME, "Entry", 160.0).weight(1.0),
+            FitColumn::new(LAP, "Laps", 50.0),
+            FitColumn::new(HAND, "Hand", 210.0),
+            FitColumn::new(BEST5, "Best 5", 160.0),
+            FitColumn::new(DRAW, "Draw", 60.0),
+            FitColumn::new(TOTAL, "Total", 80.0),
+        ],
+        rows: rows
+            .iter()
+            .map(|row| TableRow {
+                label: row.name.clone(),
+                cells: vec![
+                    (PLACE, place_text(row)),
+                    (PLATE, row.plate.clone()),
+                    (LAP, row.laps.to_string()),
+                    (HAND, row.hand.clone()),
+                    (BEST5, row.best5.clone()),
+                    (DRAW, row.draw.clone()),
+                    (TOTAL, duration_text(row.total_time)),
+                ],
+                ..TableRow::default()
+            })
+            .collect(),
+    }
+}
+
+/// Return the Place cell: the number, or the DNS marker.
+fn place_text(row: &StandingsRowModel) -> String {
+    row.place
+        .map_or_else(|| "DNS".to_owned(), |place| place.to_string())
+}
+
+/// Return the Type cell.
+fn kind_text(row: &StandingsRowModel) -> &'static str {
+    match row.kind {
+        SnapshotKind::Team => "Team",
+        SnapshotKind::Solo => "Solo",
+    }
+}
+
+/// Return *seconds* as `H:MM:SS`, zero when no crossing credited a time.
+fn duration_text(seconds: f64) -> String {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the board shows whole seconds of a non-negative ride clock"
+    )]
+    let whole = seconds.max(0.0) as u64;
+    format!(
+        "{}:{:02}:{:02}",
+        whole / 3600,
+        whole % 3600 / 60,
+        whole % 60
+    )
 }
 
 /// Return whether a correction landed at or after `export_watermark`.
