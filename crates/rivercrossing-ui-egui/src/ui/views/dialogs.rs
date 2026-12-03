@@ -707,7 +707,7 @@ fn small_look(tokens: &UiTokens, variant: Variant, state: SmallState) -> SmallLo
 #[expect(
     clippy::too_many_arguments,
     clippy::too_many_lines,
-    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order and one screen's widget order reads top to bottom in a single function"
+    reason = "the pill takes its label, variant and enabled flag, three independent paint inputs; a struct would only rename them and one screen's widget order reads top to bottom in a single function"
 )]
 pub(crate) fn small_button(
     ui: &mut Ui,
@@ -1063,6 +1063,38 @@ fn iso_date_field_sized(
     }
 }
 
+/// How a stacked number field steps and writes its value back.
+#[derive(Clone, Copy)]
+enum NumberKind {
+    /// Whole numbers: a 1.0 step and a snapped typed value, written back with no decimals.
+    Whole,
+    /// Decimals: a 0.1 step, written back with one decimal.
+    Decimal,
+}
+
+impl NumberKind {
+    /// Return the step one arrow or wheel notch applies.
+    const fn step(self) -> f64 {
+        match self {
+            Self::Whole => 1.0,
+            Self::Decimal => 0.1,
+        }
+    }
+
+    /// Return the digits written back after the decimal point.
+    const fn decimals(self) -> usize {
+        match self {
+            Self::Whole => 0,
+            Self::Decimal => 1,
+        }
+    }
+
+    /// Return whether a typed value snaps to the step.
+    const fn snaps_typed(self) -> bool {
+        matches!(self, Self::Whole)
+    }
+}
+
 /// Show one whole-number field bound to a dialog's field, written back as a plain integer.
 #[expect(
     clippy::too_many_arguments,
@@ -1076,28 +1108,7 @@ pub(crate) fn stack_whole_field(
     default: f64,
     range: std::ops::RangeInclusive<f64>,
 ) {
-    let stored = state.dialogs.field(id).unwrap_or_default().to_owned();
-    let mut value = Some(stored.trim().parse().unwrap_or(default));
-    ui.push_id(id, |ui| {
-        field_caption(ui, label);
-        // A narrow cell: the design's numeric inputs are a tenth of a column wide, not the column.
-        let cell = craft::egui::vec2(NUMBER_FIELD_WIDTH, ui.spacing().interact_size.y);
-        let _ = ui.allocate_ui_with_layout(
-            cell,
-            craft::egui::Layout::top_down(craft::egui::Align::Min),
-            |ui| {
-                let _ = NumberField::new(label, Bind::bound(&mut value))
-                    .range(range)
-                    .step(1.0)
-                    .snap_typed(true)
-                    .show(ui);
-            },
-        );
-    });
-    let text = value.map_or_else(String::new, |number| format!("{number:.0}"));
-    if text != stored {
-        let _ = state.dialogs.set_field(id, text);
-    }
+    stack_number_field(ui, state, id, label, default, range, NumberKind::Whole);
 }
 
 /// Show one decimal field bound to a dialog's field, written back with one decimal.
@@ -1113,10 +1124,28 @@ pub(crate) fn stack_decimal_field(
     default: f64,
     range: std::ops::RangeInclusive<f64>,
 ) {
+    stack_number_field(ui, state, id, label, default, range, NumberKind::Decimal);
+}
+
+/// Show one number field bound to a dialog's field, stepped and written back as *kind* says.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+)]
+fn stack_number_field(
+    ui: &mut Ui,
+    state: &mut AppState,
+    id: &'static str,
+    label: &'static str,
+    default: f64,
+    range: std::ops::RangeInclusive<f64>,
+    kind: NumberKind,
+) {
     let stored = state.dialogs.field(id).unwrap_or_default().to_owned();
     let mut value = Some(stored.trim().parse().unwrap_or(default));
     ui.push_id(id, |ui| {
         field_caption(ui, label);
+        // A narrow cell: the design's numeric inputs are a tenth of a column wide, not the column.
         let cell = craft::egui::vec2(NUMBER_FIELD_WIDTH, ui.spacing().interact_size.y);
         let _ = ui.allocate_ui_with_layout(
             cell,
@@ -1124,12 +1153,14 @@ pub(crate) fn stack_decimal_field(
             |ui| {
                 let _ = NumberField::new(label, Bind::bound(&mut value))
                     .range(range)
-                    .step(0.1)
+                    .step(kind.step())
+                    .snap_typed(kind.snaps_typed())
                     .show(ui);
             },
         );
     });
-    let text = value.map_or_else(String::new, |number| format!("{number:.1}"));
+    let decimals = kind.decimals();
+    let text = value.map_or_else(String::new, |number| format!("{number:.decimals$}"));
     if text != stored {
         let _ = state.dialogs.set_field(id, text);
     }
@@ -1344,7 +1375,7 @@ pub(crate) fn radio_group(
 /// Show a notice under a frozen id.
 #[expect(
     clippy::too_many_arguments,
-    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+    reason = "the notice takes its frozen id, its tone and the message it shows, three independent inputs"
 )]
 pub(crate) fn notice(ui: &mut Ui, id: &'static str, tone: Tone, message: impl Into<String>) {
     ui.push_id(id, |ui| {
@@ -1355,7 +1386,7 @@ pub(crate) fn notice(ui: &mut Ui, id: &'static str, tone: Tone, message: impl In
 /// Show a read-only value under a frozen id, after its caption.
 #[expect(
     clippy::too_many_arguments,
-    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+    reason = "the stat row takes its frozen id, its caption and the value it shows under it, three independent inputs"
 )]
 pub(crate) fn value(
     ui: &mut Ui,

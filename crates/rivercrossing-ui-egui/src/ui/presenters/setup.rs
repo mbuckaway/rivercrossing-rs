@@ -34,6 +34,18 @@ pub(crate) const DEFAULT_JOKERS_PER_DECK: u32 = 1;
 /// The oracle's default largest team (R-12).
 pub(crate) const DEFAULT_TEAM_SIZE: u32 = 4;
 
+/// The largest team the setup spinner offers: `RideConfig::new`'s hard limit (R-12).
+pub(crate) const TEAM_SIZE_MAX: i32 = 10;
+
+/// The smallest team the setup spinner offers: `RideConfig::new`'s minimum (R-12).
+pub(crate) const TEAM_SIZE_MIN: i32 = 2;
+
+/// The most jokers per deck the setup spinner offers: `RideConfig::new`'s hard limit.
+pub(crate) const JOKERS_MAX: i32 = 10;
+
+/// The fewest jokers per deck the setup spinner offers.
+pub(crate) const JOKERS_MIN: i32 = 0;
+
 /// The `cap_choice` item that stores no cap.
 pub(crate) const CAP_DISABLED: &str = "Disabled";
 

@@ -304,12 +304,13 @@ pub(crate) fn feed_rows(engine: &RideEngine<Roster, SystemClock>, roster: &Roste
 /// The match is a case-insensitive substring search, and a blank search keeps
 /// every row. The survivors keep the feed's newest-first order.
 #[must_use]
-pub(crate) fn filter_rows(rows: &[FeedRow], search: &str) -> Vec<FeedRow> {
+pub(crate) fn filter_rows(rows: Vec<FeedRow>, search: &str) -> Vec<FeedRow> {
     let needle = search.trim().to_lowercase();
     if needle.is_empty() {
-        return rows.to_vec();
+        // A blank search keeps every row, so the built feed moves through without a copy.
+        return rows;
     }
-    rows.iter()
+    rows.into_iter()
         .filter(|row| {
             row.plate.to_lowercase().contains(&needle)
                 || row.name.to_lowercase().contains(&needle)
@@ -320,7 +321,6 @@ pub(crate) fn filter_rows(rows: &[FeedRow], search: &str) -> Vec<FeedRow> {
                     .to_lowercase()
                     .contains(&needle)
         })
-        .cloned()
         .collect()
 }
 

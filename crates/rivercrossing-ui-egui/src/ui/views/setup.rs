@@ -26,7 +26,7 @@ use super::dialogs::{
 use crate::ui::logo::PREVIEW_SIDE;
 use crate::ui::presenters::setup::{
     CAP_DISABLED, CAP_MAX, CAP_MIN, DEFAULT_DECKS, DEFAULT_JOKERS_PER_DECK, DEFAULT_LAP_KM,
-    DEFAULT_TEAM_SIZE,
+    DEFAULT_TEAM_SIZE, JOKERS_MAX, JOKERS_MIN, TEAM_SIZE_MAX, TEAM_SIZE_MIN,
 };
 use crate::ui::state::AppState;
 
@@ -129,7 +129,7 @@ fn format_group(ui: &mut Ui, state: &mut AppState) {
             "team_size_spin",
             "Team size",
             f64::from(DEFAULT_TEAM_SIZE),
-            2.0..=9.0,
+            f64::from(TEAM_SIZE_MIN)..=f64::from(TEAM_SIZE_MAX),
         );
         plate_model_radio(third, state);
     });
@@ -148,7 +148,7 @@ fn format_group(ui: &mut Ui, state: &mut AppState) {
             "jokers_spin",
             "Jokers",
             f64::from(DEFAULT_JOKERS_PER_DECK),
-            0.0..=9.0,
+            f64::from(JOKERS_MIN)..=f64::from(JOKERS_MAX),
         );
         jokers_radio(third, state);
     });
@@ -411,7 +411,7 @@ fn infobar(ui: &mut Ui, state: &AppState) {
 /// kind; the frozen ids remain the widgets' ids.
 #[expect(
     clippy::too_many_arguments,
-    reason = "a view helper takes the `Ui`, the state and the frozen ids it paints; a parameter struct would separate the values from the widget order"
+    reason = "the radio pair takes its group name, the picked value and both choices' id and label, four independent inputs"
 )]
 fn radio_pair(
     ui: &mut Ui,

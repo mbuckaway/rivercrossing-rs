@@ -9,7 +9,7 @@ use craft::egui::{Rect, Vec2};
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::testing::Fixture;
 
-use super::form_body;
+use super::{form_body, interval_range};
 use crate::ui::state::AppState;
 
 /// Return a state with the simulator dialog open, so its frozen fields can be written.
@@ -119,4 +119,15 @@ fn test_simulation_given_a_refusal_shows_the_infobar() {
 
     // Assert
     assert!(shown, "the simulator infobar shows the refusal");
+}
+
+#[test]
+fn test_interval_range_given_the_simulator_bounds_matches_them() {
+    // Arrange: the simulator validates the interval against its own named window.
+
+    // Act
+    let range = interval_range();
+
+    // Assert: the simulator's documented 1..=240 minute window.
+    assert_eq!((*range.start(), *range.end()), (1.0, 240.0));
 }

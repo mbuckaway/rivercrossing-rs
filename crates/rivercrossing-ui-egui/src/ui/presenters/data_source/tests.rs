@@ -370,11 +370,11 @@ fn test_filter_rows_matches_plate_name_and_card_case_insensitively() {
     ];
 
     // Act
-    let by_plate = filter_rows(&rows, "10");
-    let by_name = filter_rows(&rows, "ada");
-    let by_card = filter_rows(&rows, "9h");
-    let blank = filter_rows(&rows, "   ");
-    let missing = filter_rows(&rows, "zzz");
+    let by_plate = filter_rows(rows.clone(), "10");
+    let by_name = filter_rows(rows.clone(), "ada");
+    let by_card = filter_rows(rows.clone(), "9h");
+    let missing = filter_rows(rows.clone(), "zzz");
+    let blank = filter_rows(rows.clone(), "   ");
 
     // Assert
     assert_eq!(by_plate, vec![rows[0].clone()]);

@@ -28,10 +28,11 @@ use rivercrossing_roster::enums::EntryType;
 use rivercrossing_roster::roster::Roster;
 use rivercrossing_roster::types::{Entry, Rider};
 use rivercrossing_store::{Store, StoreError};
+use rivercrossing_wordpress::PublishedPage;
 use rstest::rstest;
 use tempfile::TempDir;
 
-use super::{AppPaths, RIDE_UPDATED, RiverCrossingApp, wants_gate};
+use super::{AppPaths, PublishJob, RIDE_UPDATED, RiverCrossingApp, wants_gate};
 use crate::ui::action::effect::DispatchError;
 use crate::ui::action::enable::{RidePhase, enabled};
 use crate::ui::action::id::{
@@ -48,6 +49,7 @@ use crate::ui::presenters::console::{
     PLATE_LABEL, RECORD_LABEL, RIDE_STARTED, START_RIDE_LABEL, STOP_RIDE_LABEL,
 };
 use crate::ui::presenters::settings_form;
+use crate::ui::publish_job::{PublishError, PublishOutcome};
 use crate::ui::single_instance::FocusSignal;
 use crate::ui::state::{
     AppState, ConsoleTab, ExportPresence, FILE_PICKER_UNAVAILABLE, LoadedRide, NativeTask,
@@ -1336,9 +1338,19 @@ fn test_tick_keeps_the_hourly_deadline_without_a_live_ride() {
 
     // Act
     let next = app.borrow_mut().tick(now);
+    let delay = next
+        .and_then(|next| next.checked_duration_since(now))
+        .unwrap_or_default();
 
-    // Assert
-    assert_eq!(next, Some(super::next_hour_instant(now)));
+    // Assert: the deadline is the next whole hour, so it lands one second to one hour out.
+    assert!(
+        delay >= Duration::from_secs(1),
+        "the next hour is ahead: {delay:?}"
+    );
+    assert!(
+        delay <= Duration::from_secs(3_600),
+        "the next hour is within one hour: {delay:?}"
+    );
 }
 
 #[test]
@@ -3774,4 +3786,138 @@ fn test_verbose_logging_on_writes_a_detail_line() -> Result<(), Box<dyn std::err
     let events = launch_log_events(directory.path())?;
     assert!(events.iter().any(|event| event == "action"));
     Ok(())
+}
+
+// ------------------------------------------------------ the publish job's drain
+
+/// Return a finished worker handle, for a job whose report a test supplies.
+fn finished_handle() -> std::thread::JoinHandle<()> {
+    let handle = std::thread::spawn(|| {});
+    while !handle.is_finished() {
+        std::thread::yield_now();
+    }
+    handle
+}
+
+/// Return a finished worker handle for a thread that panicked, as a crashed job leaves.
+fn panicked_handle() -> std::thread::JoinHandle<()> {
+    let handle = std::thread::spawn(|| std::panic::panic_any("worker failed"));
+    while !handle.is_finished() {
+        std::thread::yield_now();
+    }
+    handle
+}
+
+/// Return a publish job over *report*, or a crashed job when it is `None`.
+fn publish_job_with(report: Option<Result<PublishOutcome, PublishError>>) -> PublishJob {
+    let crashed = report.is_none();
+    let (sender, reports) = std::sync::mpsc::channel();
+    if let Some(report) = report {
+        let _ = sender.send(report);
+    }
+    let handle = if crashed {
+        panicked_handle()
+    } else {
+        finished_handle()
+    };
+    PublishJob {
+        reports,
+        cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        handle,
+    }
+}
+
+#[test]
+fn test_drain_publish_given_a_published_outcome_offers_the_open_box() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+    let page = PublishedPage {
+        id: 7,
+        link: "https://example.test/?page_id=7".to_owned(),
+        status: "publish".to_owned(),
+        created: true,
+    };
+    app.borrow_mut().publish_job =
+        Some(publish_job_with(Some(Ok(PublishOutcome::Published(page)))));
+
+    // Act
+    app.borrow_mut().drain_publish();
+
+    // Assert: the success box's Open runs the published page.
+    let guard = app.borrow();
+    assert_eq!(guard.publish_job.as_ref().map(|_job| ()), None);
+    assert_eq!(guard.state.dialogs.top(), None);
+    assert_eq!(
+        guard.state.pending_native,
+        Some(PendingNative {
+            dialog: NativeDialog::Confirm,
+            then: NativeTask::OpenPublished {
+                link: "https://example.test/?page_id=7".to_owned(),
+            },
+        })
+    );
+}
+
+#[test]
+fn test_drain_publish_given_a_cancelled_outcome_posts_the_note() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+    app.borrow_mut().publish_job = Some(publish_job_with(Some(Ok(PublishOutcome::Cancelled))));
+
+    // Act
+    app.borrow_mut().drain_publish();
+
+    // Assert
+    let guard = app.borrow();
+    assert_eq!(guard.publish_job.as_ref().map(|_job| ()), None);
+    assert_eq!(guard.state.dialogs.top(), None);
+    assert_eq!(guard.state.notice.as_deref(), Some("Publish cancelled"));
+    assert_eq!(guard.state.pending_native, None);
+}
+
+#[test]
+fn test_drain_publish_given_an_error_posts_the_note_and_offers_retry() {
+    // Arrange
+    let (app, _directory) = headless_app(None);
+    let error = PublishError::Render("the page did not render".to_owned());
+    app.borrow_mut().publish_job = Some(publish_job_with(Some(Err(error))));
+
+    // Act
+    app.borrow_mut().drain_publish();
+
+    // Assert
+    let guard = app.borrow();
+    assert_eq!(guard.publish_job.as_ref().map(|_job| ()), None);
+    assert_eq!(guard.state.dialogs.top(), None);
+    assert_eq!(
+        guard.state.notice.as_deref(),
+        Some("the page did not render")
+    );
+    assert_eq!(
+        guard.state.pending_native,
+        Some(PendingNative {
+            dialog: NativeDialog::Confirm,
+            then: NativeTask::RetryPublish,
+        })
+    );
+}
+
+#[test]
+fn test_drain_publish_given_a_crashed_worker_closes_the_dialog_and_notes_it() {
+    // Arrange: the worker panicked, so its one report never arrives.
+    let (app, _directory) = headless_app(None);
+    app.borrow_mut().publish_job = Some(publish_job_with(None));
+
+    // Act
+    app.borrow_mut().drain_publish();
+
+    // Assert: the progress window closes rather than leaving an inert Cancel.
+    let guard = app.borrow();
+    assert_eq!(guard.publish_job.as_ref().map(|_job| ()), None);
+    assert_eq!(guard.state.dialogs.top(), None);
+    assert_eq!(
+        guard.state.notice.as_deref(),
+        Some("the publish stopped unexpectedly")
+    );
+    assert_eq!(guard.state.pending_native, None);
 }

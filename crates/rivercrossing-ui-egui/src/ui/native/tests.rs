@@ -9,6 +9,7 @@ use std::rc::Rc;
 use craft::dialogs::{
     Answer, FileDialog, Message, MessageButtons, MessageLevel, MessageResult, Request, Wake,
 };
+use rstest::rstest;
 
 use super::{NativeDialogs, accepts};
 use crate::ui::action::spec::{CommandId, NativeDialog};
@@ -114,19 +115,21 @@ fn test_an_error_box_offers_one_button() {
     ));
 }
 
-#[test]
-fn test_accepts_reads_every_button() {
-    // Act and assert
-    assert!(accepts(&Answer::Message(MessageResult::Ok)));
-    assert!(accepts(&Answer::Message(MessageResult::Yes)));
-    assert!(accepts(&Answer::Message(MessageResult::Custom(
-        "Open".to_owned()
-    ))));
-    assert!(!accepts(&Answer::Message(MessageResult::Cancel)));
-    assert!(!accepts(&Answer::Message(MessageResult::No)));
-    assert!(!accepts(&Answer::Cancelled));
-    assert!(!accepts(&Answer::Paths(Vec::new())));
-    assert!(!accepts(&Answer::Unavailable("no portal".to_owned())));
+#[rstest]
+#[case(Answer::Message(MessageResult::Ok), true)]
+#[case(Answer::Message(MessageResult::Yes), true)]
+#[case(Answer::Message(MessageResult::Custom("Open".to_owned())), true)]
+#[case(Answer::Message(MessageResult::Cancel), false)]
+#[case(Answer::Message(MessageResult::No), false)]
+#[case(Answer::Cancelled, false)]
+#[case(Answer::Paths(Vec::new()), false)]
+#[case(Answer::Unavailable("no portal".to_owned()), false)]
+fn test_accepts_given_an_answer_reads_its_button(#[case] answer: Answer, #[case] wanted: bool) {
+    // Act
+    let accepted = accepts(&answer);
+
+    // Assert
+    assert_eq!(accepted, wanted);
 }
 
 #[test]
@@ -153,68 +156,57 @@ fn task(then: NativeTask) -> PendingNative {
     }
 }
 
-#[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "the test is one table of the button rules, kept together so a reader sees them all"
+#[rstest]
+#[case(
+    task(NativeTask::Command(CommandId::AppQuit)),
+    Answer::Message(MessageResult::Ok),
+    Some(NativeTask::Command(CommandId::AppQuit))
 )]
-fn test_accepted_task_reads_the_stock_and_publish_buttons() {
-    // Arrange
-    let quit = task(NativeTask::Command(CommandId::AppQuit));
-    let open = task(NativeTask::OpenPublished {
-        link: "https://example.test/?page_id=7".to_owned(),
-    });
-    let retry = task(NativeTask::RetryPublish);
+#[case(
+    task(NativeTask::Command(CommandId::AppQuit)),
+    Answer::Message(MessageResult::Cancel),
+    None
+)]
+#[case(
+    task(NativeTask::OpenPublished { link: "https://example.test/?page_id=7".to_owned() }),
+    Answer::Message(MessageResult::Custom("Open".to_owned())),
+    Some(NativeTask::OpenPublished { link: "https://example.test/?page_id=7".to_owned() })
+)]
+#[case(
+    task(NativeTask::OpenPublished { link: "https://example.test/?page_id=7".to_owned() }),
+    Answer::Message(MessageResult::Ok),
+    None
+)]
+#[case(
+    task(NativeTask::RetryPublish),
+    Answer::Message(MessageResult::Custom("Retry".to_owned())),
+    Some(NativeTask::RetryPublish)
+)]
+#[case(
+    task(NativeTask::RetryPublish),
+    Answer::Message(MessageResult::Custom("Cancel".to_owned())),
+    None
+)]
+#[case(
+    task(NativeTask::RetryPublish),
+    Answer::Message(MessageResult::Ok),
+    Some(NativeTask::RetryPublish)
+)]
+#[case(
+    task(NativeTask::ExportFile { kind: crate::ui::state::exports::ExportKind::Html }),
+    Answer::Paths(vec![std::path::PathBuf::from("/tmp/results.html")]),
+    None
+)]
+fn test_accepted_task_given_an_answer_returns_the_task_it_runs(
+    #[case] pending: PendingNative,
+    #[case] answer: Answer,
+    #[case] expected: Option<NativeTask>,
+) {
+    // Act
+    let accepted = super::accepted_task(&pending, &answer);
 
-    // Act and assert
-    assert_eq!(
-        super::accepted_task(&quit, &Answer::Message(MessageResult::Ok)),
-        Some(NativeTask::Command(CommandId::AppQuit))
-    );
-    assert_eq!(
-        super::accepted_task(&quit, &Answer::Message(MessageResult::Cancel)),
-        None
-    );
-    assert_eq!(
-        super::accepted_task(
-            &open,
-            &Answer::Message(MessageResult::Custom("Open".to_owned()))
-        ),
-        Some(NativeTask::OpenPublished {
-            link: "https://example.test/?page_id=7".to_owned(),
-        })
-    );
-    assert_eq!(
-        super::accepted_task(&open, &Answer::Message(MessageResult::Ok)),
-        None
-    );
-    assert_eq!(
-        super::accepted_task(
-            &retry,
-            &Answer::Message(MessageResult::Custom("Retry".to_owned()))
-        ),
-        Some(NativeTask::RetryPublish)
-    );
-    assert_eq!(
-        super::accepted_task(
-            &retry,
-            &Answer::Message(MessageResult::Custom("Cancel".to_owned()))
-        ),
-        None
-    );
-    assert_eq!(
-        super::accepted_task(&retry, &Answer::Message(MessageResult::Ok)),
-        Some(NativeTask::RetryPublish)
-    );
-    assert_eq!(
-        super::accepted_task(
-            &task(NativeTask::ExportFile {
-                kind: crate::ui::state::exports::ExportKind::Html,
-            }),
-            &Answer::Paths(vec![std::path::PathBuf::from("/tmp/results.html")]),
-        ),
-        None
-    );
+    // Assert
+    assert_eq!(accepted, expected);
 }
 
 #[test]

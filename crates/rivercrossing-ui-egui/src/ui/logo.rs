@@ -67,6 +67,12 @@ impl LogoTextures {
             .insert(path.to_path_buf(), (modified, handle.clone()));
         Some(handle)
     }
+
+    /// Return how many logo files the cache holds (tests).
+    #[cfg(test)]
+    pub(crate) fn cached_count(&self) -> usize {
+        self.loaded.borrow().len()
+    }
 }
 
 /// Decode the PNG at *path* into a colour image, or `None` when it cannot be read.
@@ -85,11 +91,14 @@ fn decode(path: &Path) -> Option<ColorImage> {
     }
     let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     let mut reader = decoder.read_info().ok()?;
-    let mut buffer = vec![0; reader.output_buffer_size()];
-    let info = reader.next_frame(&mut buffer).ok()?;
-    if info.width > MAX_SIDE || info.height > MAX_SIDE {
+    // The header's declared size decides the decoded frame's allocation, so it is checked
+    // before the buffer is sized: a corrupt header cannot ask for a frame the tile refuses.
+    let header = reader.info();
+    if !within_side_limit(header.width, header.height) {
         return None;
     }
+    let mut buffer = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buffer).ok()?;
     // A palette or grey image still arrives as RGBA once the reader expands it.
     let data = buffer.get(..info.buffer_size())?;
     let rgba = match info.color_type {
@@ -107,6 +116,11 @@ fn decode(path: &Path) -> Option<ColorImage> {
         usize::try_from(info.height).ok()?,
     ];
     Some(ColorImage::from_rgba_unmultiplied(size, &rgba))
+}
+
+/// Return whether a *width* by *height* image fits the tile's side limit.
+fn within_side_limit(width: u32, height: u32) -> bool {
+    width <= MAX_SIDE && height <= MAX_SIDE
 }
 
 #[cfg(test)]

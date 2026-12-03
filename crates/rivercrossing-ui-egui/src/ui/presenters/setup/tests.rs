@@ -3,12 +3,12 @@
 //! Unit tests for the ride-setup parsing and validation.
 
 use pretty_assertions::assert_eq;
-use rivercrossing_ride::{EntryMode, PlateModel, RideConfigParams};
+use rivercrossing_ride::{EntryMode, PlateModel, RideConfig, RideConfigParams, RideError};
 use rstest::rstest;
 
 use super::{
-    SetupDefaults, defaults, format_duration, format_min_lap, params_from_fields, parse_duration,
-    parse_min_lap, validated_config,
+    JOKERS_MAX, JOKERS_MIN, SetupDefaults, TEAM_SIZE_MAX, TEAM_SIZE_MIN, defaults, format_duration,
+    format_min_lap, params_from_fields, parse_duration, parse_min_lap, validated_config,
 };
 
 /// Return a setup form whose only faults are the blank text fields.
@@ -602,4 +602,123 @@ fn fields_with_tiebreak(stored: Option<&str>) -> std::collections::BTreeMap<Stri
         fields.insert("tiebreak_list".to_owned(), stored.to_owned());
     }
     fields
+}
+
+// ------------------------------------------------- the spinner bounds
+
+#[test]
+fn test_team_size_max_given_the_domain_hard_limit_is_accepted() {
+    // Arrange: the setup spinner's range must reach the limit `RideConfig::new` accepts.
+    let params = RideConfigParams {
+        max_team_size: TEAM_SIZE_MAX,
+        ..RideConfigParams::default()
+    };
+
+    // Act
+    let accepted = RideConfig::new(params);
+
+    // Assert
+    assert_eq!(
+        accepted.map(|config| config.max_team_size),
+        Ok(TEAM_SIZE_MAX.unsigned_abs())
+    );
+}
+
+#[test]
+fn test_team_size_min_given_the_domain_minimum_is_accepted() {
+    // Arrange
+    let params = RideConfigParams {
+        max_team_size: TEAM_SIZE_MIN,
+        ..RideConfigParams::default()
+    };
+
+    // Act
+    let accepted = RideConfig::new(params);
+
+    // Assert
+    assert_eq!(
+        accepted.map(|config| config.max_team_size),
+        Ok(TEAM_SIZE_MIN.unsigned_abs())
+    );
+}
+
+#[test]
+fn test_team_size_given_one_above_the_spinner_max_is_refused() {
+    // Arrange
+    let params = RideConfigParams {
+        max_team_size: TEAM_SIZE_MAX + 1,
+        ..RideConfigParams::default()
+    };
+
+    // Act
+    let accepted = RideConfig::new(params);
+
+    // Assert
+    assert!(matches!(accepted, Err(RideError::Config { .. })));
+}
+
+#[test]
+fn test_team_size_given_one_below_the_spinner_min_is_refused() {
+    // Arrange
+    let params = RideConfigParams {
+        max_team_size: TEAM_SIZE_MIN - 1,
+        ..RideConfigParams::default()
+    };
+
+    // Act
+    let accepted = RideConfig::new(params);
+
+    // Assert
+    assert!(matches!(accepted, Err(RideError::Config { .. })));
+}
+
+#[test]
+fn test_jokers_max_given_the_domain_hard_limit_is_accepted() {
+    // Arrange
+    let params = RideConfigParams {
+        jokers_per_deck: JOKERS_MAX,
+        ..RideConfigParams::default()
+    };
+
+    // Act
+    let accepted = RideConfig::new(params);
+
+    // Assert
+    assert_eq!(
+        accepted.map(|config| config.jokers_per_deck),
+        Ok(JOKERS_MAX.unsigned_abs())
+    );
+}
+
+#[test]
+fn test_jokers_min_given_the_spinner_floor_is_accepted() {
+    // Arrange
+    let params = RideConfigParams {
+        jokers_per_deck: JOKERS_MIN,
+        ..RideConfigParams::default()
+    };
+
+    // Act
+    let accepted = RideConfig::new(params);
+
+    // Assert
+    assert_eq!(
+        accepted.map(|config| config.jokers_per_deck),
+        Ok(JOKERS_MIN.unsigned_abs())
+    );
+}
+
+#[test]
+fn test_jokers_given_one_above_the_spinner_max_is_refused() {
+    // Arrange
+    let params = RideConfigParams {
+        jokers_per_deck: JOKERS_MAX + 1,
+        ..RideConfigParams::default()
+    };
+
+    // Act
+    let accepted = RideConfig::new(params);
+
+    // Assert
+    assert!(matches!(accepted, Err(RideError::Config { .. })));
 }
