@@ -13,8 +13,7 @@ use rivercrossing_ride::{
 };
 use rivercrossing_roster::roster::Roster;
 use rivercrossing_roster::types::{AuditEvent, Rider};
-use rivercrossing_store::session::SessionState;
-use rivercrossing_store::{AuditRow, PreviousSession, RideRow, Store, StoreError};
+use rivercrossing_store::{AuditRow, PreviousSession, RideRow, SessionState, Store, StoreError};
 use serde_json::json;
 use tempfile::TempDir;
 

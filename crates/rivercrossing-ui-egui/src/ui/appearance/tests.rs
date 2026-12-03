@@ -4,7 +4,7 @@
 
 use craft::theme::{ContrastChoice, ModeChoice, Size, TextSize};
 use pretty_assertions::assert_eq;
-use rivercrossing_store::settings::{AppSettings, default_settings};
+use rivercrossing_store::{AppSettings, default_settings};
 
 use super::{contrast, density, mode, root_env, text_size, theme};
 

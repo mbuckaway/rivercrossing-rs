@@ -10,16 +10,16 @@
 
 #![forbid(unsafe_code)]
 
-pub mod backup;
-pub mod engine_load;
-pub mod error;
-pub mod migrations;
-pub mod paths;
-pub mod row;
-pub mod schema;
-pub mod session;
-pub mod settings;
-pub mod store;
+mod backup;
+mod engine_load;
+mod error;
+mod migrations;
+mod paths;
+mod row;
+mod schema;
+mod session;
+mod settings;
+mod store;
 
 pub use backup::{DEFAULT_KEEP, HourlyBackup, restore, run, schedule_hourly};
 pub use error::StoreError;

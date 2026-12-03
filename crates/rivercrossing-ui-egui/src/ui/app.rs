@@ -404,7 +404,7 @@ impl RiverCrossingApp {
             entries: u32::try_from(ride.roster.entries().len()).unwrap_or(0),
         };
         let session = rivercrossing_store::PreviousSession {
-            state: rivercrossing_store::session::SessionState::RunningAtExit,
+            state: rivercrossing_store::SessionState::RunningAtExit,
             ride_id: Some(ride.ride_id),
             ended_at: Some(time::OffsetDateTime::UNIX_EPOCH),
         };

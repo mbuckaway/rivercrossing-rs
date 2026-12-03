@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Unit tests for the reconstruction helpers: the payload instant, the
-//! lifecycle map, the action spelling and the tie-break order.
+//! lifecycle map, the action spelling, the tie-break order and the logo file.
 //!
 //! The helpers that read a database are driven through `Store` in
-//! `store/tests.rs`; these tests keep the pure conversions in one place.
+//! `store/tests.rs`; these tests keep the pure conversions and the logo file in
+//! one place.
 
 use pretty_assertions::assert_eq;
 use rivercrossing_ride::{EventAction, RideStatus, TieBreak, Timestamp};
@@ -12,7 +13,9 @@ use rstest::rstest;
 use serde_json::{Value, json};
 use time::{Date, Month, OffsetDateTime, Time};
 
-use super::{action_text, event_timestamp, lifecycle_status, parse_tiebreak_order};
+use super::{
+    action_text, event_timestamp, lifecycle_status, materialize_logo, parse_tiebreak_order,
+};
 use crate::error::StoreError;
 
 /// Return the fixture instant, 20 September 2026 at 10:02 UTC.
@@ -230,6 +233,48 @@ fn test_engine_load_tiebreak_order_rejects_an_invalid_order(#[case] stored: &str
         result,
         Err(StoreError::TiebreakOrder { ride_id: 7, stored: ref text }) if text == stored
     ));
+}
+
+#[test]
+fn test_engine_load_materialize_logo_replaces_a_planted_link_without_touching_its_target()
+-> Result<(), Box<dyn std::error::Error>> {
+    // Arrange
+    let ride_id = i64::MAX - 1;
+    let stable = std::env::temp_dir().join(format!("rivercrossing-ride-{ride_id}.png"));
+    let victim = std::env::temp_dir().join(format!("rivercrossing-victim-{ride_id}.txt"));
+    std::fs::write(&victim, b"do not touch")?;
+    drop(std::fs::remove_file(&stable));
+    std::fs::hard_link(&victim, &stable)?;
+
+    // Act
+    let written = materialize_logo(ride_id, Some(b"logo-bytes"))?;
+
+    // Assert
+    assert_eq!(written, Some(stable.clone()));
+    assert_eq!(std::fs::read(&victim)?, b"do not touch");
+    assert_eq!(std::fs::read(&stable)?, b"logo-bytes");
+    drop(std::fs::remove_file(&stable));
+    drop(std::fs::remove_file(&victim));
+    Ok(())
+}
+
+#[test]
+fn test_engine_load_materialize_logo_given_a_directory_at_the_stable_path_returns_io_error()
+-> Result<(), Box<dyn std::error::Error>> {
+    // Arrange
+    let ride_id = i64::MAX - 2;
+    let stable = std::env::temp_dir().join(format!("rivercrossing-ride-{ride_id}.png"));
+    drop(std::fs::remove_file(&stable));
+    drop(std::fs::remove_dir(&stable));
+    std::fs::create_dir(&stable)?;
+
+    // Act
+    let result = materialize_logo(ride_id, Some(b"logo-bytes"));
+
+    // Assert
+    assert!(matches!(result, Err(StoreError::Io(_))));
+    drop(std::fs::remove_dir(&stable));
+    Ok(())
 }
 
 #[test]

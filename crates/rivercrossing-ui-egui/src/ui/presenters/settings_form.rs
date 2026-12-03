@@ -10,7 +10,7 @@
 //! control for carries through unchanged.
 
 use craft::theme::Variants;
-use rivercrossing_store::settings::AppSettings;
+use rivercrossing_store::AppSettings;
 
 #[cfg(test)]
 mod tests;

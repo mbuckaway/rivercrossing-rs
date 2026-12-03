@@ -28,7 +28,7 @@ use rivercrossing_pdfexport::report::{PdfInput, render as report};
 use rivercrossing_ride::{RideConfig, RideEngine, SystemClock};
 use rivercrossing_roster::enums::EntryType;
 use rivercrossing_roster::roster::Roster;
-use rivercrossing_store::settings::AppSettings;
+use rivercrossing_store::AppSettings;
 use time::OffsetDateTime;
 
 use super::results::ranked_sections;

@@ -7,7 +7,7 @@ use craft::behavior::placement::Placement;
 use craft::egui;
 use craft::ui::shell::app::native_options;
 use craft::window::restore::{MAIN, Store};
-use rivercrossing_store::settings::AppSettings;
+use rivercrossing_store::AppSettings;
 
 use super::{first_run_placement, seeded_store, spec_with_store};
 

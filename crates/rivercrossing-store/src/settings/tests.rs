@@ -56,7 +56,7 @@ fn non_default_settings() -> AppSettings {
         publish_all_cards: false,
         wp_url: "https://example.test".to_owned(),
         wp_username: "ada".to_owned(),
-        wp_password: "secret".to_owned(),
+        wp_password: "secret".to_owned().into(),
         wp_parent: "1234".to_owned(),
         wp_status: "publish".to_owned(),
         wp_kind: "podium".to_owned(),
@@ -206,7 +206,7 @@ fn test_settings_defaults_match_the_python_table() {
         publish_all_cards: true,
         wp_url: String::new(),
         wp_username: String::new(),
-        wp_password: String::new(),
+        wp_password: String::new().into(),
         wp_parent: String::new(),
         wp_status: "draft".to_owned(),
         wp_kind: "full".to_owned(),
@@ -573,6 +573,24 @@ fn test_save_settings_writes_atomically_and_creates_parents()
         ),
         (Some(32), true, true, false)
     );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn test_save_settings_given_a_stored_password_writes_an_owner_only_file()
+-> Result<(), Box<dyn std::error::Error>> {
+    // Arrange
+    use std::os::unix::fs::PermissionsExt as _;
+    let directory = TempDir::new()?;
+    let path = directory.path().join("settings.json");
+
+    // Act
+    save_settings(&non_default_settings(), &path)?;
+
+    // Assert
+    let mode = std::fs::metadata(&path)?.permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
     Ok(())
 }
 

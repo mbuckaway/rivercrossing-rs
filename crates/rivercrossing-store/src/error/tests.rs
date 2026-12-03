@@ -21,8 +21,7 @@ fn test_error_schema_version_mismatch_renders_the_oracle_message() {
 
     assert_eq!(
         error.to_string(),
-        "Database schema version 4 does not match this build's schema version 3. \
-         Rename or delete the database file to continue."
+        "database schema version 4 is newer than this build's schema version 3"
     );
 }
 
@@ -41,7 +40,7 @@ fn test_error_migration_renders_the_versions_and_the_source() {
     let rendered = StoreError::Migration {
         from: 1,
         to: 2,
-        source,
+        cause: source,
     }
     .to_string();
 
@@ -104,7 +103,7 @@ fn test_error_tiebreak_order_renders_the_stored_value() {
 #[test]
 fn test_error_invalid_config_renders_the_source() {
     let error = StoreError::InvalidConfig {
-        source: RideError::UnknownPlate {
+        cause: RideError::UnknownPlate {
             plate: "12".to_owned(),
         },
     };
@@ -115,7 +114,7 @@ fn test_error_invalid_config_renders_the_source() {
 #[test]
 fn test_error_invalid_shoe_renders_the_source() {
     let error = StoreError::InvalidShoe {
-        source: CardsError::ShoeEmpty,
+        cause: CardsError::ShoeEmpty,
     };
 
     assert_eq!(error.to_string(), "invalid shoe: shoe is empty");
@@ -166,7 +165,7 @@ fn test_error_replay_renders_a_decoded_payload_failure() {
 #[test]
 fn test_error_invalid_roster_renders_the_source() {
     let error = StoreError::InvalidRoster {
-        source: RosterError::TeamSize {
+        cause: RosterError::TeamSize {
             message: "max_team_size must be between 2 and 10, got 1".to_owned(),
         },
     };
@@ -175,6 +174,44 @@ fn test_error_invalid_roster_renders_the_source() {
         error.to_string(),
         "invalid roster: max_team_size must be between 2 and 10, got 1"
     );
+}
+
+#[test]
+fn test_error_wrapped_causes_render_once_and_expose_no_separate_source() {
+    // Act
+    use std::error::Error as _;
+
+    let sources = [
+        StoreError::Migration {
+            from: 1,
+            to: 2,
+            cause: rusqlite::Error::InvalidQuery,
+        }
+        .source()
+        .map(ToString::to_string),
+        StoreError::InvalidConfig {
+            cause: RideError::UnknownPlate {
+                plate: "12".to_owned(),
+            },
+        }
+        .source()
+        .map(ToString::to_string),
+        StoreError::InvalidShoe {
+            cause: CardsError::ShoeEmpty,
+        }
+        .source()
+        .map(ToString::to_string),
+        StoreError::InvalidRoster {
+            cause: RosterError::TeamSize {
+                message: "x".to_owned(),
+            },
+        }
+        .source()
+        .map(ToString::to_string),
+    ];
+
+    // Assert
+    assert_eq!(sources, [None, None, None, None]);
 }
 
 #[test]

@@ -2692,8 +2692,7 @@ fn test_a_roster_mutation_drains_its_audit_rows_and_saves() -> Result<(), String
 // ------------------------------------------------- lifecycle & system
 
 use rivercrossing_ride::RideStatus;
-use rivercrossing_store::session::SessionState;
-use rivercrossing_store::{AuditRow, PreviousSession, RideRow};
+use rivercrossing_store::{AuditRow, PreviousSession, RideRow, SessionState};
 
 /// Return a stored ride row.
 fn ride_row(id: i64, name: &str, status: RideStatus) -> RideRow {

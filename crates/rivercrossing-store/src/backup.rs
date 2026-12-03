@@ -241,12 +241,13 @@ fn sync_file(path: &Path) -> Result<(), StoreError> {
 
 /// Delete all but the newest *keep* backup files in *directory*.
 fn prune(directory: &Path, keep: usize) -> Result<(), StoreError> {
+    let extension = OsStr::new(BACKUP_SUFFIX.trim_start_matches('.'));
     let mut names = Vec::new();
     for entry in std::fs::read_dir(directory)? {
         let path = entry?.path();
         if path
             .extension()
-            .is_some_and(|extension| extension == OsStr::new("db"))
+            .is_some_and(|candidate| candidate == extension)
         {
             names.push(path);
         }

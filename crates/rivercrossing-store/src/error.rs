@@ -16,11 +16,11 @@ mod tests;
 /// `Debug` is derived. `PartialEq` is not, because [`std::io::Error`] is not
 /// comparable; a test matches on the variant or on [`std::string::ToString`].
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum StoreError {
     /// The database's stamped schema version is newer than this build's.
     #[error(
-        "Database schema version {current} does not match this build's schema \
-         version {supported}. Rename or delete the database file to continue."
+        "database schema version {current} is newer than this build's schema version {supported}"
     )]
     SchemaVersionMismatch {
         /// The version the database's ledger holds.
@@ -35,14 +35,17 @@ pub enum StoreError {
         version: u32,
     },
     /// A migration step failed.
-    #[error("schema migration from version {from} to version {to} failed: {source}")]
+    ///
+    /// The cause is rendered through `Display` alone; a field named `cause`
+    /// keeps thiserror from also exposing it as the error's source.
+    #[error("schema migration from version {from} to version {to} failed: {cause}")]
     Migration {
         /// The version the migration started from.
         from: u32,
         /// The version the migration targeted.
         to: u32,
         /// The SQLite failure that aborted the step.
-        source: rusqlite::Error,
+        cause: rusqlite::Error,
     },
     /// A migration left foreign key violations behind.
     #[error("v1 -> v2 schema migration left foreign key violations in {tables}")]
@@ -81,32 +84,39 @@ pub enum StoreError {
         stored: String,
     },
     /// A stored ride row does not build a valid config.
-    #[error("invalid ride config: {source}")]
+    ///
+    /// The cause is rendered through `Display` alone, so a chain walker does
+    /// not print it twice.
+    #[error("invalid ride config: {cause}")]
     InvalidConfig {
         /// The config error.
-        source: RideError,
+        cause: RideError,
     },
     /// A stored deck count and joker count do not build a valid shoe.
-    #[error("invalid shoe: {source}")]
+    ///
+    /// The cause is rendered through `Display` alone.
+    #[error("invalid shoe: {cause}")]
     InvalidShoe {
         /// The shoe error.
-        source: CardsError,
+        cause: CardsError,
     },
     /// A stored number does not fit the field's type.
     #[error("{field} value {value} exceeds the maximum {max}")]
     OutOfRange {
         /// The field that holds the number.
         field: &'static str,
-        /// The stored number.
-        value: i64,
+        /// The stored or supplied number, as read.
+        value: i128,
         /// The largest value the field accepts.
         max: u32,
     },
     /// A stored roster row does not build a valid roster.
-    #[error("invalid roster: {source}")]
+    ///
+    /// The cause is rendered through `Display` alone.
+    #[error("invalid roster: {cause}")]
     InvalidRoster {
         /// The roster error.
-        source: RosterError,
+        cause: RosterError,
     },
     /// An audit row does not replay.
     #[error("cannot replay audit row {row_id} for ride {ride_id}: {detail}")]

@@ -423,8 +423,8 @@ fn test_schema_a_newer_version_is_refused_with_the_exact_message(#[case] stored:
     )
     .expect("the ledger row seeds");
     let expected = format!(
-        "Database schema version {stored} does not match this build's schema \
-         version {SCHEMA_VERSION}. Rename or delete the database file to continue."
+        "database schema version {stored} is newer than this build's schema version \
+         {SCHEMA_VERSION}"
     );
 
     let error = match ensure_schema(&mut conn) {

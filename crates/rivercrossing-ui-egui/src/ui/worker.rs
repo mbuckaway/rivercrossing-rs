@@ -10,8 +10,7 @@ use std::thread::{self, JoinHandle};
 use rivercrossing_ride::{Event, RideConfig, RideEngine, SystemClock};
 use rivercrossing_roster::roster::Roster;
 use rivercrossing_roster::types::AuditEvent;
-use rivercrossing_store::session::PreviousSession;
-use rivercrossing_store::{AuditRow, RideRow, Store, StoreError};
+use rivercrossing_store::{AuditRow, PreviousSession, RideRow, Store, StoreError};
 
 use crate::ui::presenters::export_input::{self, PdfOptions};
 use crate::ui::state::exports::{ExportJob, ExportKind};

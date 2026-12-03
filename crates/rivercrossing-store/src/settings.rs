@@ -9,9 +9,11 @@
 //! save creates the parent directory, writes a sibling temporary file and
 //! renames it over the target.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
+use zeroize::Zeroizing;
 
 use crate::error::StoreError;
 
@@ -59,14 +61,19 @@ const MIN_AVG_SPEED_KMH: f64 = 1.0;
 /// The suffix of the temporary file a save renames over the target.
 const TEMP_SUFFIX: &str = ".tmp";
 
+/// The mode a saved settings file carries where the platform has permission bits.
+#[cfg(unix)]
+const SETTINGS_FILE_MODE: u32 = 0o600;
+
 /// The text that `Debug` prints in place of a stored Application Password.
 const REDACTED_PASSWORD: &str = "<redacted>";
 
 /// The settings dialog's fields, persisted schema-compatibly with Python.
 ///
 /// The settings file stores `wp_password` in the clear, exactly as the Python
-/// app did, because the file is the product's persistence contract. `Debug`
-/// redacts the field, so a log line never prints the Application Password.
+/// app did, because the file is the product's persistence contract. The value
+/// is held in a [`Zeroizing`] buffer, so every copy wipes itself when it drops,
+/// and `Debug` redacts the field.
 #[expect(
     clippy::struct_excessive_bools,
     reason = "mirrors the Python settings table, one named field per stored preference"
@@ -127,8 +134,8 @@ pub struct AppSettings {
     pub wp_url: String,
     /// The `WordPress` REST user name.
     pub wp_username: String,
-    /// The `WordPress` REST password.
-    pub wp_password: String,
+    /// The `WordPress` REST password, wiped from memory when the value drops.
+    pub wp_password: Zeroizing<String>,
     /// The `WordPress` parent page id.
     pub wp_parent: String,
     /// The `WordPress` post status a published result lands as.
@@ -221,7 +228,7 @@ pub fn default_settings() -> AppSettings {
         publish_all_cards: true,
         wp_url: String::new(),
         wp_username: String::new(),
-        wp_password: String::new(),
+        wp_password: Zeroizing::default(),
         wp_parent: String::new(),
         wp_status: "draft".to_owned(),
         wp_kind: "full".to_owned(),
@@ -283,9 +290,21 @@ pub fn save_settings(settings: &AppSettings, path: &Path) -> Result<(), StoreErr
     std::fs::create_dir_all(parent)?;
     let text = serde_json::to_string_pretty(&payload(settings))?;
     let temp_path = temp_path(path);
-    std::fs::write(&temp_path, format!("{text}\n"))?;
+    create_private_file(&temp_path)?.write_all(format!("{text}\n").as_bytes())?;
     std::fs::rename(&temp_path, path)?;
     Ok(())
+}
+
+/// Create *path* for writing, owner-only where the platform has permission bits.
+fn create_private_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(SETTINGS_FILE_MODE);
+    }
+    options.open(path)
 }
 
 /// Build the JSON payload that [`save_settings`] writes.
@@ -318,7 +337,7 @@ fn payload(settings: &AppSettings) -> Value {
         "publish_all_cards": settings.publish_all_cards,
         "wp_url": settings.wp_url,
         "wp_username": settings.wp_username,
-        "wp_password": settings.wp_password,
+        "wp_password": settings.wp_password.as_str(),
         "wp_parent": settings.wp_parent,
         "wp_status": settings.wp_status,
         "wp_kind": settings.wp_kind,
@@ -367,7 +386,10 @@ fn from_mapping(raw: &Map<String, Value>) -> AppSettings {
         publish_all_cards: bool_or(raw.get("publish_all_cards"), defaults.publish_all_cards),
         wp_url: string_or(raw.get("wp_url"), &defaults.wp_url),
         wp_username: string_or(raw.get("wp_username"), &defaults.wp_username),
-        wp_password: string_or(raw.get("wp_password"), &defaults.wp_password),
+        wp_password: Zeroizing::new(string_or(
+            raw.get("wp_password"),
+            defaults.wp_password.as_str(),
+        )),
         wp_parent: string_or(raw.get("wp_parent"), &defaults.wp_parent),
         wp_status: whitelist_or(raw.get("wp_status"), &WP_STATUSES, &defaults.wp_status),
         wp_kind: whitelist_or(raw.get("wp_kind"), &WP_KINDS, &defaults.wp_kind),

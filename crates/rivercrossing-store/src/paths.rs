@@ -49,7 +49,7 @@ pub(crate) fn default_db_path_for(os: &str, env: &dyn Fn(&str) -> Option<String>
     };
     directory.map_or_else(
         || PathBuf::from("rides.db"),
-        |directory| directory.join("RiverCrossing").join("rides.db"),
+        |directory| directory.join(APP_DIRECTORY).join("rides.db"),
     )
 }
 

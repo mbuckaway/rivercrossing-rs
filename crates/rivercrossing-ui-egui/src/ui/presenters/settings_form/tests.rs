@@ -9,7 +9,7 @@
 
 use craft::theme::Variants;
 use pretty_assertions::assert_eq;
-use rivercrossing_store::settings::{AppSettings, default_settings};
+use rivercrossing_store::{AppSettings, default_settings};
 use rstest::rstest;
 
 use super::{
@@ -54,7 +54,7 @@ fn decorated_settings() -> AppSettings {
         publish_all_cards: false,
         wp_url: "https://blog.example.com".to_owned(),
         wp_username: "race-ops".to_owned(),
-        wp_password: "example-value".to_owned(),
+        wp_password: "example-value".to_owned().into(),
         wp_parent: "2026 Results".to_owned(),
         wp_status: "publish".to_owned(),
         wp_kind: "podium".to_owned(),

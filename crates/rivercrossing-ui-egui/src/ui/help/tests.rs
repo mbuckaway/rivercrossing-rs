@@ -63,7 +63,7 @@ fn test_write_user_guide_writes_the_embedded_page_under_the_config_dir() -> Resu
     // Arrange: the per-user directory shape that `config_dir_for` builds on macOS.
     let home = tempfile::tempdir().map_err(|error| error.to_string())?;
     let home_text = home.path().display().to_string();
-    let config = rivercrossing_store::paths::config_dir_for("macos", &|name| {
+    let config = rivercrossing_store::config_dir_for("macos", &|name| {
         (name == "HOME").then(|| home_text.clone())
     });
 

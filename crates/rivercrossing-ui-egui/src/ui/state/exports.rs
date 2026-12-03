@@ -355,7 +355,7 @@ impl AppState {
             ("wp_kind_choice", kind_label),
             ("wp_url_input", self.settings.wp_url.clone()),
             ("wp_username_input", self.settings.wp_username.clone()),
-            ("wp_password_input", self.settings.wp_password.clone()),
+            ("wp_password_input", self.settings.wp_password.to_string()),
             ("wp_title_input", title),
             ("wp_slug_input", slug),
             ("wp_parent_input", self.settings.wp_parent.clone()),
@@ -398,7 +398,7 @@ impl AppState {
         self.publish_errors = None;
         self.settings.wp_url.clone_from(&form.base_url);
         self.settings.wp_username.clone_from(&form.username);
-        self.settings.wp_password.clone_from(&form.password);
+        self.settings.wp_password = form.password.clone().into();
         self.settings.wp_parent.clone_from(&form.parent);
         self.settings.wp_status.clone_from(&form.status);
         self.settings.wp_kind.clone_from(&form.kind);

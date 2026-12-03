@@ -241,7 +241,7 @@ fn create_schema(conn: &mut Connection) -> Result<(), StoreError> {
 /// a missing file fails on the first attempt. The predicate takes the error
 /// text, so a unit test drives it without a real I/O fault.
 #[must_use]
-pub fn is_transient_open_error(text: &str) -> bool {
+pub(crate) fn is_transient_open_error(text: &str) -> bool {
     TRANSIENT_OPEN_ERRORS
         .iter()
         .any(|needle| text.contains(needle))

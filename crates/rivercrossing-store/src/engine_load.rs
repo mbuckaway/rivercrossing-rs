@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 use std::fs::OpenOptions;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use rivercrossing_cards::Shoe;
@@ -24,6 +24,7 @@ use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 use time::PrimitiveDateTime;
 use time::format_description::well_known::Iso8601;
+use uuid::Uuid;
 
 use crate::error::StoreError;
 use crate::row::{event_date_from_str, instant_from_epoch, ride_status_from_str};
@@ -66,6 +67,10 @@ const RIDER_SQL: &str = "SELECT first_name, last_name, plate, sex, sort_order FR
 /// One ride's audit rows, in append order.
 const REPLAY_SQL: &str = "SELECT id, action, payload_json FROM audit WHERE ride_id = ?1 \
      ORDER BY id";
+
+/// The mode a materialised logo file carries where the platform has permission bits.
+#[cfg(unix)]
+const LOGO_FILE_MODE: u32 = 0o600;
 
 #[cfg(test)]
 mod tests;
@@ -150,7 +155,7 @@ pub(crate) fn load_engine(
 pub(crate) fn load_roster(conn: &Connection, ride_id: i64) -> Result<Roster, StoreError> {
     let (mode, plate_model, max_team_size, seed, status) = read_roster_shape(conn, ride_id)?;
     let mut roster = Roster::new(mode, max_team_size, plate_model, Some(seed))
-        .map_err(|source| StoreError::InvalidRoster { source })?;
+        .map_err(|cause| StoreError::InvalidRoster { cause })?;
     let data_keys = audit_data_keys(conn, ride_id)?;
     let (live, retired) = read_entries(conn, ride_id, &data_keys)?;
     roster.load_entries(live);
@@ -192,7 +197,7 @@ fn load_config(conn: &Connection, ride_id: i64) -> Result<LoadedConfig, StoreErr
         logo_path,
         hold_short_laps: record.hold_short_laps != 0,
     };
-    let config = RideConfig::new(params).map_err(|source| StoreError::InvalidConfig { source })?;
+    let config = RideConfig::new(params).map_err(|cause| StoreError::InvalidConfig { cause })?;
     Ok(LoadedConfig {
         config,
         seed,
@@ -213,7 +218,7 @@ fn build_shoe(loaded: &LoadedConfig) -> Result<Shoe, StoreError> {
         loaded.seed,
         loaded.config.jokers_mode,
     )
-    .map_err(|source| StoreError::InvalidShoe { source })
+    .map_err(|cause| StoreError::InvalidShoe { cause })
 }
 
 /// Replay one ride's audit rows onto *engine*, oldest first.
@@ -230,8 +235,16 @@ fn replay(
     ride_id: i64,
     engine: &mut RideEngine<Roster, SystemClock>,
 ) -> Result<(), StoreError> {
-    let stored = read_replay_rows(conn, ride_id)?;
-    for (row_id, action_text, payload_json) in stored {
+    let mut statement = conn.prepare(REPLAY_SQL)?;
+    let rows = statement.query_map([ride_id], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    for row in rows {
+        let (row_id, action_text, payload_json) = row?;
         let Some(action) = parse_event_action(&action_text) else {
             continue;
         };
@@ -249,26 +262,6 @@ fn replay(
         })?;
     }
     Ok(())
-}
-
-/// Read every audit row that replay may apply, in append order.
-fn read_replay_rows(
-    conn: &Connection,
-    ride_id: i64,
-) -> Result<Vec<(i64, String, String)>, StoreError> {
-    let mut statement = conn.prepare(REPLAY_SQL)?;
-    let rows = statement.query_map([ride_id], |row| {
-        Ok((
-            row.get::<_, i64>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, String>(2)?,
-        ))
-    })?;
-    let mut stored = Vec::new();
-    for row in rows {
-        stored.push(row?);
-    }
-    Ok(stored)
 }
 
 /// Read a stored action spelling, or `None` when the ride does not know it.
@@ -482,12 +475,12 @@ fn restored_entry(
     let kind = EntryType::from_str(&stored.kind).map_err(|_| StoreError::InvalidRow {
         table: "entry",
         column: "type",
-        stored: stored.kind.clone(),
+        stored: stored.kind,
     })?;
     let status = EntryStatus::from_str(&stored.status).map_err(|_| StoreError::InvalidRow {
         table: "entry",
         column: "status",
-        stored: stored.status.clone(),
+        stored: stored.status,
     })?;
     let mut entry = Entry::restored(stored.key, stored.plate, stored.display_name, kind, riders);
     entry.status = status;
@@ -564,7 +557,7 @@ fn seed_from_i64(value: i64) -> Result<u64, StoreError> {
 fn u8_count(field: &'static str, value: i64) -> Result<u8, StoreError> {
     u8::try_from(value).map_err(|_| StoreError::OutOfRange {
         field,
-        value,
+        value: i128::from(value),
         max: u32::from(u8::MAX),
     })
 }
@@ -573,7 +566,7 @@ fn u8_count(field: &'static str, value: i64) -> Result<u8, StoreError> {
 fn u32_count(field: &'static str, value: i64) -> Result<u32, StoreError> {
     u32::try_from(value).map_err(|_| StoreError::OutOfRange {
         field,
-        value,
+        value: i128::from(value),
         max: u32::MAX,
     })
 }
@@ -582,7 +575,7 @@ fn u32_count(field: &'static str, value: i64) -> Result<u32, StoreError> {
 fn i32_count(field: &'static str, value: i64) -> Result<i32, StoreError> {
     i32::try_from(value).map_err(|_| StoreError::OutOfRange {
         field,
-        value,
+        value: i128::from(value),
         max: 2_147_483_647,
     })
 }
@@ -595,7 +588,7 @@ fn max_cards_from(value: Option<i64>) -> Result<Option<u32>, StoreError> {
             .map(Some)
             .map_err(|_| StoreError::OutOfRange {
                 field: "max_cards",
-                value,
+                value: i128::from(value),
                 max: u32::MAX,
             }),
     }
@@ -603,23 +596,45 @@ fn max_cards_from(value: Option<i64>) -> Result<Option<u32>, StoreError> {
 
 /// Write one ride's logo bytes to its stable temporary file and return its path.
 ///
-/// The path depends only on the ride, so each load overwrites the same file
-/// instead of leaving one temporary image per load behind. A failed write
-/// deletes the partial file.
+/// The path depends only on the ride, so each load replaces the same file
+/// instead of leaving one temporary image per load behind. The bytes land in a
+/// fresh private file that is renamed over the stable path, so a file or
+/// symlink planted at that path is replaced, never followed.
 fn materialize_logo(ride_id: i64, bytes: Option<&[u8]>) -> Result<Option<PathBuf>, StoreError> {
     let Some(bytes) = bytes.filter(|bytes| !bytes.is_empty()) else {
         return Ok(None);
     };
     let path = std::env::temp_dir().join(format!("rivercrossing-ride-{ride_id}.png"));
-    let mut file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(true)
-        .open(&path)?;
-    if let Err(error) = file.write_all(bytes) {
-        drop(file);
-        drop(std::fs::remove_file(&path));
-        return Err(error.into());
-    }
+    write_logo_file(&path, bytes)?;
     Ok(Some(path))
+}
+
+/// Write *bytes* to a fresh private file beside *path*, then rename it over *path*.
+///
+/// The fresh name and the rename keep another local user from steering the
+/// write through a planted file or symlink.
+fn write_logo_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let temporary = temporary_sibling(path);
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(LOGO_FILE_MODE);
+    }
+    let mut file = options.open(&temporary)?;
+    let written = file.write_all(bytes);
+    drop(file);
+    let outcome = written.and_then(|()| std::fs::rename(&temporary, path));
+    if outcome.is_err() {
+        drop(std::fs::remove_file(&temporary));
+    }
+    outcome
+}
+
+/// Return an unguessable sibling name for *path*.
+fn temporary_sibling(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(format!(".{}.part", Uuid::new_v4()));
+    PathBuf::from(name)
 }

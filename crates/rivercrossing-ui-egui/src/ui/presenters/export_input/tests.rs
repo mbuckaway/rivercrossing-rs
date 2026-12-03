@@ -20,8 +20,7 @@ use rivercrossing_ride::{
 };
 use rivercrossing_roster::roster::{Roster, TeamFields};
 use rivercrossing_roster::types::Rider;
-use rivercrossing_store::Store;
-use rivercrossing_store::settings::{AppSettings, default_settings};
+use rivercrossing_store::{AppSettings, Store, default_settings};
 use rstest::rstest;
 use serde_json::json;
 use time::{Date, Month, OffsetDateTime, Time};

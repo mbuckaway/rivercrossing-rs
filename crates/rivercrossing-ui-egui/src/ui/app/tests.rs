@@ -632,7 +632,7 @@ fn test_app_frame_input_maps_every_appearance_axis() -> Result<(), Box<dyn std::
     // Arrange
     let directory = tempfile::tempdir()?;
     let paths = paths_in(&directory);
-    let settings = rivercrossing_store::settings::AppSettings {
+    let settings = rivercrossing_store::AppSettings {
         appearance: "light".to_owned(),
         contrast: "high".to_owned(),
         density: "comfortable".to_owned(),

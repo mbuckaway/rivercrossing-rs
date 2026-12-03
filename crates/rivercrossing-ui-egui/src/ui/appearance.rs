@@ -7,7 +7,7 @@
 
 use craft::theme::{ContrastChoice, ModeChoice, Size, TextSize, ThemeId};
 use craft::ui::runtime::env::RootEnv;
-use rivercrossing_store::settings::AppSettings;
+use rivercrossing_store::AppSettings;
 
 #[cfg(test)]
 mod tests;

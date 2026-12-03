@@ -14,8 +14,9 @@ use rivercrossing_ride::{
 use rivercrossing_roster::enums::EntryType;
 use rivercrossing_roster::roster::Roster;
 use rivercrossing_roster::types::Rider;
-use rivercrossing_store::settings::AppSettings;
-use rivercrossing_store::{AuditRow, PreviousSession, RideRow, SessionState, StoreError};
+use rivercrossing_store::{
+    AppSettings, AuditRow, PreviousSession, RideRow, SessionState, StoreError,
+};
 use uuid::Uuid;
 
 use time::{Date, OffsetDateTime, Time};
