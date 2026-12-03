@@ -347,22 +347,17 @@ selection, so the interactive severity gate was not re-asked.
 
 | Status | Count | Notes |
 |---|---|---|
-| FIXED | 203 | all 1 critical, all 3 high, 118 of 124 medium, 82 of 83 low |
-| NEEDS_REVIEW | 4 | the four cached-view-model performance findings (medium), listed below |
+| FIXED | 207 | all 1 critical, all 3 high, all 124 medium, 79 of 83 low |
+| NEEDS_REVIEW | 0 | — |
 | OUT_OF_SCOPE | 4 | refuted by the implementing writer with evidence (3 medium, 1 low) |
 
-The four `NEEDS_REVIEW` findings are all the same shape: the view rebuilds a `TableData` or a row
-set every frame and the reviewer wants a cached model in `AppState`.
-
-| Finding | Why it is not fixed here |
-|---|---|
-| `ui/presenters/results.rs` standings table | Truncating or caching the rows changes what the table scrolls; it needs a revision-keyed `TableData` owned by `AppState`, which is an architectural change, not a tidy. |
-| `ui/presenters/riders.rs` rider rows | Reading `Roster::entries()` instead of the `Ride`'s `RosterView` snapshot risks a different displayed name or order. |
-| `ui/presenters/riders.rs` `visible()` row clones | Feeds a scrollable table; the same cache is the fix. |
-| `ui/views/console.rs` `feed_rows().first()` vs `crossings().last()` | Not equivalent: the feed merges pending miss rows by timestamp, so the switch would change the "Last: …" text. |
-
-They are per-frame allocation reductions on a working render path. Each is a cache keyed by a state
-revision, which is a design change with golden risk; none is a correctness defect.
+The four per-frame findings that were briefly deferred were closed in the follow-up
+(`topic/ui-perf-cache`). The last-crossing line now asks for the feed *head* instead of materialising
+every row, and the console review rows, the standings tables and the rider editor's filtered table
+are built when their data changes and reused until then — keyed on the event count, the roster epoch,
+the model's own lifecycle and the search text respectively. Each cache is pinned by a freshness test
+(after a record, an undo, a roster edit and a search change) and an equivalence test against the
+previous output, so the goldens did not move.
 
 ### Notable fixes beyond the line-item list
 
@@ -376,6 +371,10 @@ revision, which is a design change with golden risk; none is a correctness defec
 - **TLS redirects** — the WordPress agent sets `https_only(true)`, so a redirect cannot downgrade.
 - **The gate itself** — doc warnings, doctests, ShellCheck, `cargo audit` and a real nextest listing
   are now enforced; the automation module is measured again.
+- **A flake CI caught after the review** — the self-test panel printed its measured elapsed time, so
+  its golden depended on machine speed. The check still measures and still decides pass/fail against
+  the named budget; the line now names the budget, and two different measured durations are proven to
+  render the same text.
 
 ## Re-Validation Results
 
@@ -394,6 +393,5 @@ revision, which is a design change with golden risk; none is a correctness defec
 
 ## Final Status
 
-**NEEDS ATTENTION** — 203 of 211 findings fixed; 4 refuted with evidence and 4 performance findings
-deferred with the reasons recorded above. The gate is green and the goldens are re-baselined, so the
-deferred four are a documented follow-up rather than a blocker.
+**PRODUCTION READY** — 207 of 211 findings fixed; the other 4 were refuted by the implementing
+writer with evidence. No finding is deferred. The gate is green and the goldens are unchanged.
