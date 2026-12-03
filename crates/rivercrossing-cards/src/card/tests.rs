@@ -235,3 +235,62 @@ fn test_card_invalid_suit_deserialisation_is_an_error() {
         Err(serde_json::error::Category::Data)
     );
 }
+
+#[test]
+fn test_card_display_renders_the_code() {
+    // Arrange
+    let card = Card::parse("10C").expect("10C is a card code");
+
+    // Act
+    let text = card.to_string();
+
+    // Assert
+    assert_eq!(text, "10C");
+}
+
+#[test]
+fn test_card_display_renders_a_joker() {
+    // Act
+    let text = Card::Joker.to_string();
+
+    // Assert
+    assert_eq!(text, "JK");
+}
+
+#[test]
+fn test_card_from_str_parses_a_code() {
+    // Act
+    let card = "AS".parse::<Card>();
+
+    // Assert
+    assert_eq!(
+        card,
+        Ok(Card::Natural {
+            rank: Rank::Ace,
+            suit: Suit::Spades
+        })
+    );
+}
+
+#[test]
+fn test_card_from_str_parses_a_joker() {
+    // Act
+    let card = "JK".parse::<Card>();
+
+    // Assert
+    assert_eq!(card, Ok(Card::Joker));
+}
+
+#[test]
+fn test_card_from_str_rejects_an_unknown_code() {
+    // Act
+    let result = "XX".parse::<Card>();
+
+    // Assert
+    assert_eq!(
+        result,
+        Err(CardsError::InvalidCode {
+            code: "XX".to_owned()
+        })
+    );
+}

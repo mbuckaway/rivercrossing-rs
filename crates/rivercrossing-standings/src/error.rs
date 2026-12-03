@@ -9,6 +9,7 @@ use rivercrossing_hands::HandClass;
 /// Each message keeps the Python oracle's wording, so an operator reads the
 /// same sentence in the port as in the Python app.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum StandingsError {
     /// A stored tie-break spelling names no criterion.
     #[error("unknown tie-break spelling: '{spelling}'")]

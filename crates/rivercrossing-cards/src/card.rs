@@ -238,6 +238,20 @@ impl Card {
     }
 }
 
+impl std::fmt::Display for Card {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.code())
+    }
+}
+
+impl std::str::FromStr for Card {
+    type Err = CardsError;
+
+    fn from_str(code: &str) -> Result<Self, Self::Err> {
+        Self::parse(code)
+    }
+}
+
 impl TryFrom<String> for Card {
     type Error = CardsError;
 

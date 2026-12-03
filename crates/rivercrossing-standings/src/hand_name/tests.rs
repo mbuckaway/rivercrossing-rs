@@ -11,8 +11,8 @@ use rivercrossing_cards::Card;
 use rivercrossing_hands::{EvaluatedHand, HandClass, best_hand};
 
 use super::{
-    RANK_WORD, full_house_label, hand_name, highest_count_rank, kicker_label, straight_label,
-    two_pair_label, word,
+    RANK_WORD, full_house_label, group_label, hand_name, highest_count_rank, kicker_label,
+    straight_label, two_pair_label, word,
 };
 use crate::error::StandingsError;
 
@@ -251,12 +251,143 @@ fn test_hand_name_highest_count_rank_breaks_a_count_tie_to_the_higher_rank() {
 }
 
 #[test]
-fn test_hand_name_rank_word_lookup_has_no_word_past_ace() {
+fn test_hand_name_rank_word_past_ace_returns_malformed_hand() {
     // Act
-    let looked_up = word(&RANK_WORD, 15);
+    let looked_up = word(&RANK_WORD, 15, HandClass::HighCard);
 
     // Assert
-    assert_eq!(looked_up, "");
+    assert_eq!(
+        looked_up,
+        Err(StandingsError::MalformedHand {
+            class: HandClass::HighCard,
+        })
+    );
+}
+
+#[test]
+fn test_hand_name_rank_word_below_two_returns_malformed_hand() {
+    // Act
+    let looked_up = word(&RANK_WORD, 1, HandClass::HighCard);
+
+    // Assert
+    assert_eq!(
+        looked_up,
+        Err(StandingsError::MalformedHand {
+            class: HandClass::HighCard,
+        })
+    );
+}
+
+#[test]
+fn test_hand_name_group_label_out_of_range_rank_returns_malformed_hand() {
+    // Act
+    let outcome = group_label("Pair", HandClass::Pair, &[15, 15]);
+
+    // Assert
+    assert_eq!(
+        outcome,
+        Err(StandingsError::MalformedHand {
+            class: HandClass::Pair,
+        })
+    );
+}
+
+#[test]
+fn test_hand_name_two_pair_label_out_of_range_high_rank_returns_malformed_hand() {
+    // Act
+    let outcome = two_pair_label(&[15, 15, 3, 3, 2]);
+
+    // Assert
+    assert_eq!(
+        outcome,
+        Err(StandingsError::MalformedHand {
+            class: HandClass::TwoPair,
+        })
+    );
+}
+
+#[test]
+fn test_hand_name_two_pair_label_out_of_range_low_rank_returns_malformed_hand() {
+    // Act
+    let outcome = two_pair_label(&[10, 10, 1, 1, 5]);
+
+    // Assert
+    assert_eq!(
+        outcome,
+        Err(StandingsError::MalformedHand {
+            class: HandClass::TwoPair,
+        })
+    );
+}
+
+#[test]
+fn test_hand_name_full_house_label_out_of_range_trips_rank_returns_malformed_hand() {
+    // Act
+    let outcome = full_house_label(&[15, 15, 15, 7, 7]);
+
+    // Assert
+    assert_eq!(
+        outcome,
+        Err(StandingsError::MalformedHand {
+            class: HandClass::FullHouse,
+        })
+    );
+}
+
+#[test]
+fn test_hand_name_full_house_label_out_of_range_pair_rank_returns_malformed_hand() {
+    // Act
+    let outcome = full_house_label(&[7, 7, 7, 1, 1]);
+
+    // Assert
+    assert_eq!(
+        outcome,
+        Err(StandingsError::MalformedHand {
+            class: HandClass::FullHouse,
+        })
+    );
+}
+
+#[test]
+fn test_hand_name_straight_label_out_of_range_high_rank_returns_malformed_hand() {
+    // Act
+    let outcome = straight_label(HandClass::Straight, &[15, 14, 13, 12, 11]);
+
+    // Assert
+    assert_eq!(
+        outcome,
+        Err(StandingsError::MalformedHand {
+            class: HandClass::Straight,
+        })
+    );
+}
+
+#[test]
+fn test_hand_name_kicker_label_out_of_range_rank_returns_malformed_hand() {
+    // Act
+    let outcome = kicker_label(HandClass::HighCard, &[15]);
+
+    // Assert
+    assert_eq!(
+        outcome,
+        Err(StandingsError::MalformedHand {
+            class: HandClass::HighCard,
+        })
+    );
+}
+
+#[test]
+fn test_hand_name_flush_label_out_of_range_rank_returns_malformed_hand() {
+    // Act
+    let outcome = kicker_label(HandClass::Flush, &[15]);
+
+    // Assert
+    assert_eq!(
+        outcome,
+        Err(StandingsError::MalformedHand {
+            class: HandClass::Flush,
+        })
+    );
 }
 
 #[test]
@@ -304,7 +435,7 @@ fn test_hand_name_straight_flush_label_without_a_rank_returns_malformed_hand() {
 #[test]
 fn test_hand_name_high_card_label_without_a_rank_returns_malformed_hand() {
     // Act
-    let outcome = kicker_label(HandClass::HighCard, "", &[]);
+    let outcome = kicker_label(HandClass::HighCard, &[]);
 
     // Assert
     assert_eq!(
@@ -318,7 +449,7 @@ fn test_hand_name_high_card_label_without_a_rank_returns_malformed_hand() {
 #[test]
 fn test_hand_name_flush_label_without_a_rank_returns_malformed_hand() {
     // Act
-    let outcome = kicker_label(HandClass::Flush, " high", &[]);
+    let outcome = kicker_label(HandClass::Flush, &[]);
 
     // Assert
     assert_eq!(

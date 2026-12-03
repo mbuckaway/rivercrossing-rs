@@ -13,9 +13,9 @@ use rivercrossing_cards::{Card, Rank, Suit};
 
 use crate::class::HandClass;
 use crate::eval::{
-    EvaluatedHand, HAND_SIZE, RANKS, STRAIGHT_WINDOWS, SUITS, cycle_cards, cycle_suits,
-    evaluate_cards, natural_rank, natural_suit, partial_hand, rank_from_value, rank_value,
-    window_contains, window_values, with_fill,
+    EvaluatedHand, HAND_SIZE, RANK_SLOT_COUNT, STRAIGHT_WINDOWS, cycle_cards, cycle_suits,
+    evaluate_cards, natural_rank, natural_suit, partial_hand, rank_value, window_contains,
+    window_values, with_fill,
 };
 
 /// The group shapes of a rank-count candidate, largest group first.
@@ -86,6 +86,7 @@ fn rank_key(hand: &EvaluatedHand, joker_count: usize) -> (HandClass, &[u8], Reve
 
 /// Return one candidate hand per reachable shape, in the oracle's order.
 fn candidate_hands(naturals: &[Card], jokers: &[Card]) -> Vec<EvaluatedHand> {
+    let pool = NaturalPool::new(naturals);
     let straight_flush = straight_flush_candidate(naturals, jokers);
     let flush = flush_candidate(naturals, jokers);
     let straight = straight_candidate(naturals, jokers);
@@ -96,7 +97,7 @@ fn candidate_hands(naturals: &[Card], jokers: &[Card]) -> Vec<EvaluatedHand> {
         .chain(
             SHAPES
                 .iter()
-                .filter_map(|shape| grouped_candidate(naturals, jokers, shape)),
+                .filter_map(|shape| grouped_candidate(&pool, jokers, shape)),
         )
         .collect()
 }
@@ -105,7 +106,7 @@ fn candidate_hands(naturals: &[Card], jokers: &[Card]) -> Vec<EvaluatedHand> {
 fn straight_flush_candidate(naturals: &[Card], jokers: &[Card]) -> Option<EvaluatedHand> {
     let need = HAND_SIZE.saturating_sub(jokers.len());
     let mut best: Option<(u8, Suit)> = None;
-    for suit in SUITS {
+    for suit in Suit::ALL {
         let present = suited_values(naturals, suit);
         for high in STRAIGHT_WINDOWS {
             let in_window = present
@@ -138,7 +139,11 @@ fn straight_flush_candidate(naturals: &[Card], jokers: &[Card]) -> Option<Evalua
     let missing = missing_values(&window, &covered);
     let played: Vec<Card> = missing
         .iter()
-        .filter_map(|value| rank_from_value(*value).map(|rank| Card::Natural { rank, suit }))
+        .filter_map(|value| {
+            Rank::from_u8(*value)
+                .ok()
+                .map(|rank| Card::Natural { rank, suit })
+        })
         .collect();
     Some(evaluate_candidate(&chosen, &played, jokers))
 }
@@ -147,7 +152,7 @@ fn straight_flush_candidate(naturals: &[Card], jokers: &[Card]) -> Option<Evalua
 fn flush_candidate(naturals: &[Card], jokers: &[Card]) -> Option<EvaluatedHand> {
     let need = HAND_SIZE.saturating_sub(jokers.len());
     let mut best: Option<(Suit, Vec<Card>)> = None;
-    for suit in SUITS {
+    for suit in Suit::ALL {
         let mut suited: Vec<Card> = naturals
             .iter()
             .filter(|card| natural_suit(card) == Some(suit))
@@ -201,7 +206,9 @@ fn straight_candidate(naturals: &[Card], jokers: &[Card]) -> Option<EvaluatedHan
             .iter()
             .zip(cycle_suits(missing.len()))
             .filter_map(|(value, suit)| {
-                rank_from_value(*value).map(|rank| Card::Natural { rank, suit })
+                Rank::from_u8(*value)
+                    .ok()
+                    .map(|rank| Card::Natural { rank, suit })
             })
             .collect();
         return Some(evaluate_candidate(&chosen, &played, jokers));
@@ -209,24 +216,40 @@ fn straight_candidate(naturals: &[Card], jokers: &[Card]) -> Option<EvaluatedHan
     None
 }
 
+/// The rank counts and rank groups of a natural pool.
+///
+/// Every shape of one candidate pass reads the same facts, so they are
+/// computed once per pass instead of once per shape.
+struct NaturalPool {
+    counts: [usize; RANK_SLOT_COUNT],
+    groups: Vec<(Rank, Vec<Card>)>,
+}
+
+impl NaturalPool {
+    /// Read the pool's rank facts.
+    fn new(naturals: &[Card]) -> Self {
+        Self {
+            counts: count_by_rank(naturals),
+            groups: group_naturals(naturals),
+        }
+    }
+}
+
 /// Return the best five-card hand shaped like `group_sizes`, if any.
 fn grouped_candidate(
-    naturals: &[Card],
+    pool: &NaturalPool,
     jokers: &[Card],
     group_sizes: &[usize],
 ) -> Option<EvaluatedHand> {
-    let counts = count_by_rank(naturals);
     let slots = rank_slots(group_sizes);
-    let assignment = greedy_rank_assignment(&counts, &slots, jokers.len())?;
+    let assignment = greedy_rank_assignment(&pool.counts, &slots, jokers.len())?;
     let spent: usize = assignment.iter().map(|entry| entry.jokers_used).sum();
     let assignment = spend_leftover_jokers(&assignment, jokers.len().saturating_sub(spent));
-    let groups = group_naturals(naturals);
     let mut chosen: Vec<Card> = Vec::new();
     let mut played: Vec<Card> = Vec::new();
     for entry in &assignment {
-        let available = cards_of(&groups, entry.rank);
-        let take = available.get(..entry.naturals_used).unwrap_or(available);
-        chosen.extend_from_slice(take);
+        let available = cards_of(&pool.groups, entry.rank);
+        chosen.extend(available.iter().take(entry.naturals_used).cloned());
         played.extend(cycle_cards(entry.rank, entry.jokers_used));
     }
     Some(evaluate_candidate(&chosen, &played, jokers))
@@ -245,7 +268,7 @@ fn rank_slots(group_sizes: &[usize]) -> Vec<usize> {
 
 /// Return one assignment per slot, or `None` when the jokers cannot fill them.
 fn greedy_rank_assignment(
-    counts: &[usize; 15],
+    counts: &[usize; RANK_SLOT_COUNT],
     slots: &[usize],
     joker_count: usize,
 ) -> Option<Vec<RankAssignment>> {
@@ -253,7 +276,7 @@ fn greedy_rank_assignment(
     let mut jokers_left = joker_count;
     let mut assignment = Vec::with_capacity(slots.len());
     for &size in slots {
-        let found = RANKS
+        let found = Rank::ALL
             .iter()
             .rev()
             .filter(|rank| !used.contains(rank))
@@ -291,8 +314,8 @@ fn spend_leftover_jokers(assignment: &[RankAssignment], leftover: usize) -> Vec<
 }
 
 /// Return the count of each rank among the naturals.
-fn count_by_rank(naturals: &[Card]) -> [usize; 15] {
-    let mut counts: [usize; 15] = [0; 15];
+fn count_by_rank(naturals: &[Card]) -> [usize; RANK_SLOT_COUNT] {
+    let mut counts: [usize; RANK_SLOT_COUNT] = [0; RANK_SLOT_COUNT];
     for card in naturals {
         if let Some(rank) = natural_rank(card)
             && let Some(slot) = counts.get_mut(usize::from(rank.value()))
@@ -304,7 +327,7 @@ fn count_by_rank(naturals: &[Card]) -> [usize; 15] {
 }
 
 /// Return the count of one rank.
-fn count_of(counts: &[usize; 15], rank: Rank) -> usize {
+fn count_of(counts: &[usize; RANK_SLOT_COUNT], rank: Rank) -> usize {
     counts.get(usize::from(rank.value())).copied().unwrap_or(0)
 }
 

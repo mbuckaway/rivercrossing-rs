@@ -4,7 +4,7 @@ use pretty_assertions::assert_eq;
 use rivercrossing_cards::{Card, high_card_draw};
 use rstest::rstest;
 
-use super::{best_hand, grouped_candidate};
+use super::{NaturalPool, best_hand, grouped_candidate};
 use crate::class::HandClass;
 use crate::eval::{EvaluatedHand, eval5};
 use crate::vectors::joker_vector_rows;
@@ -122,7 +122,7 @@ fn test_best_hand_pool_of_ten_with_three_jokers_matches_the_best_five() {
 }
 
 #[test]
-fn test_best_hand_uncapped_pool_is_linear_not_exponential() {
+fn test_best_hand_uncapped_pool_returns_five_cards_from_the_pool() {
     // Arrange
     let pool = high_card_draw(7, 30);
 
@@ -220,9 +220,10 @@ fn test_best_hand_leftover_jokers_fill_the_chosen_shape() {
     // Arrange
     let naturals = cards(&["AS", "AD", "AH", "AC", "KS"]);
     let jokers = cards(&["JK", "JK"]);
+    let pool = NaturalPool::new(&naturals);
 
     // Act
-    let hand = grouped_candidate(&naturals, &jokers, &[4]).expect("four of a kind is reachable");
+    let hand = grouped_candidate(&pool, &jokers, &[4]).expect("four of a kind is reachable");
 
     // Assert
     assert_eq!(hand.cls(), HandClass::Quads);

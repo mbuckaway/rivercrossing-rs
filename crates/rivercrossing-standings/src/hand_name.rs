@@ -58,7 +58,8 @@ const RANK_PLURAL: [&str; RANK_COUNT] = [
 ///
 /// Return [`StandingsError::EmptyHand`] when the hand holds no cards, and
 /// [`StandingsError::MalformedHand`] when a full house, two pair, straight or
-/// flush name arrives without the rank values its class needs.
+/// flush name arrives without the rank values its class needs, or when a rank
+/// value falls outside two to ace.
 pub fn hand_name(hand: &EvaluatedHand) -> Result<String, StandingsError> {
     let ranks = effective_ranks(hand);
     if ranks.is_empty() {
@@ -70,16 +71,16 @@ pub fn hand_name(hand: &EvaluatedHand) -> Result<String, StandingsError> {
 /// Return the name that *cls* gives a hand whose played ranks are *ranks*.
 fn name_by_class(cls: HandClass, ranks: &[u8]) -> Result<String, StandingsError> {
     match cls {
-        HandClass::Pair => Ok(group_label("Pair", ranks)),
-        HandClass::Trips => Ok(group_label("Three of a Kind", ranks)),
-        HandClass::Quads => Ok(group_label("Four of a Kind", ranks)),
-        HandClass::FiveOfAKind => Ok(group_label("Five of a Kind", ranks)),
+        HandClass::Pair => group_label("Pair", HandClass::Pair, ranks),
+        HandClass::Trips => group_label("Three of a Kind", HandClass::Trips, ranks),
+        HandClass::Quads => group_label("Four of a Kind", HandClass::Quads, ranks),
+        HandClass::FiveOfAKind => group_label("Five of a Kind", HandClass::FiveOfAKind, ranks),
         HandClass::TwoPair => two_pair_label(ranks),
         HandClass::FullHouse => full_house_label(ranks),
         HandClass::Straight => straight_label(HandClass::Straight, ranks),
         HandClass::StraightFlush => straight_label(HandClass::StraightFlush, ranks),
-        HandClass::HighCard => kicker_label(HandClass::HighCard, "", ranks),
-        HandClass::Flush => kicker_label(HandClass::Flush, " high", ranks),
+        HandClass::HighCard => kicker_label(HandClass::HighCard, ranks),
+        HandClass::Flush => kicker_label(HandClass::Flush, ranks),
         HandClass::RoyalFlush => Ok("Royal Flush".to_owned()),
     }
 }
@@ -103,8 +104,9 @@ fn rank_of_card(card: &Card) -> Option<u8> {
 }
 
 /// Return a same-rank group class's name from its label and the rank's plural.
-fn group_label(label: &str, ranks: &[u8]) -> String {
-    format!("{label}{DASH}{}", rank_plural(highest_count_rank(ranks)))
+fn group_label(label: &str, class: HandClass, ranks: &[u8]) -> Result<String, StandingsError> {
+    let plural = rank_plural(highest_count_rank(ranks), class)?;
+    Ok(format!("{label}{DASH}{plural}"))
 }
 
 /// Return a two-pair name, the higher pair first.
@@ -120,11 +122,9 @@ fn two_pair_label(ranks: &[u8]) -> Result<String, StandingsError> {
     }
     let high = pairs.iter().copied().fold(u8::MIN, u8::max);
     let low = pairs.iter().copied().fold(u8::MAX, u8::min);
-    Ok(format!(
-        "Two Pair{DASH}{} & {}",
-        rank_plural(high),
-        rank_plural(low)
-    ))
+    let high_word = rank_plural(high, HandClass::TwoPair)?;
+    let low_word = rank_plural(low, HandClass::TwoPair)?;
+    Ok(format!("Two Pair{DASH}{high_word} & {low_word}"))
 }
 
 /// Return a full house's name, its trips over its pair.
@@ -140,11 +140,9 @@ pub(crate) fn full_house_label(ranks: &[u8]) -> Result<String, StandingsError> {
             class: HandClass::FullHouse,
         });
     };
-    Ok(format!(
-        "Full House{DASH}{} over {}",
-        rank_plural(trips),
-        rank_plural(pair)
-    ))
+    let trips_word = rank_plural(trips, HandClass::FullHouse)?;
+    let pair_word = rank_plural(pair, HandClass::FullHouse)?;
+    Ok(format!("Full House{DASH}{trips_word} over {pair_word}"))
 }
 
 /// Return a straight or straight-flush name, its high card named.
@@ -159,7 +157,8 @@ fn straight_label(cls: HandClass, ranks: &[u8]) -> Result<String, StandingsError
     } else {
         "Straight"
     };
-    Ok(format!("{base}{DASH}{} high", rank_word(high)))
+    let high_word = rank_word(high, cls)?;
+    Ok(format!("{base}{DASH}{high_word} high"))
 }
 
 /// Return the high card that a straight plays; the wheel plays five high.
@@ -171,20 +170,20 @@ fn straight_high(ranks: &[u8]) -> Option<u8> {
     distinct.iter().copied().max()
 }
 
-/// Return a high-card or flush name: the top rank, plus *suffix* when the
-/// class adds ` high`.
+/// Return a high-card or flush name: the top rank, plus ` high` for a flush.
 ///
 /// A class with no rank values is a hands bug, so it is refused.
-fn kicker_label(cls: HandClass, suffix: &str, ranks: &[u8]) -> Result<String, StandingsError> {
+fn kicker_label(cls: HandClass, ranks: &[u8]) -> Result<String, StandingsError> {
     let Some(high) = ranks.iter().copied().max() else {
         return Err(StandingsError::MalformedHand { class: cls });
     };
-    let base = if cls == HandClass::Flush {
-        "Flush"
+    let (base, suffix) = if cls == HandClass::Flush {
+        ("Flush", " high")
     } else {
-        "High Card"
+        ("High Card", "")
     };
-    Ok(format!("{base}{DASH}{}{suffix}", rank_word(high)))
+    let high_word = rank_word(high, cls)?;
+    Ok(format!("{base}{DASH}{high_word}{suffix}"))
 }
 
 /// Return the rank that *ranks* holds most often; a count tie takes the higher
@@ -229,22 +228,29 @@ fn count_of(ranks: &[u8], rank: u8) -> usize {
 }
 
 /// Return the singular word of a rank value.
-fn rank_word(value: u8) -> &'static str {
-    word(&RANK_WORD, value)
+fn rank_word(value: u8, class: HandClass) -> Result<&'static str, StandingsError> {
+    word(&RANK_WORD, value, class)
 }
 
 /// Return the plural word of a rank value.
-fn rank_plural(value: u8) -> &'static str {
-    word(&RANK_PLURAL, value)
+fn rank_plural(value: u8, class: HandClass) -> Result<&'static str, StandingsError> {
+    word(&RANK_PLURAL, value, class)
 }
 
-/// Return *value*'s word from *table*, or an empty word when it names no rank.
+/// Return *value*'s word from *table*.
 ///
-/// Only a [`Card::Natural`] rank reaches here, so a value outside two to ace
-/// cannot arrive; the empty word keeps a bad value from panicking.
-fn word(table: &'static [&'static str; RANK_COUNT], value: u8) -> &'static str {
-    let index = usize::from(value.saturating_sub(LOWEST_RANK));
-    table.get(index).copied().unwrap_or_default()
+/// # Errors
+///
+/// Return [`StandingsError::MalformedHand`] when *value* names no rank.
+fn word(
+    table: &'static [&'static str; RANK_COUNT],
+    value: u8,
+    class: HandClass,
+) -> Result<&'static str, StandingsError> {
+    let offset = value.checked_sub(LOWEST_RANK).map(usize::from);
+    offset
+        .and_then(|index| table.get(index).copied())
+        .ok_or(StandingsError::MalformedHand { class })
 }
 
 #[cfg(test)]

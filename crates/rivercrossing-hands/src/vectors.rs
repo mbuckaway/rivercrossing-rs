@@ -43,6 +43,7 @@ const RANK_NAMES: [(&str, Rank); 13] = [
 
 /// A vector table could not be parsed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum VectorParseError {
     /// A row holds fewer fields than its column needs.
     #[error("line {line} has {count} fields")]

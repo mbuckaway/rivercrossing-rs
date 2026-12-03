@@ -17,7 +17,7 @@ use rivercrossing_cards::{Card, Rank, Suit};
 use crate::best::best_hand;
 use crate::class::HandClass;
 use crate::compare::compare;
-use crate::eval::{EvaluatedHand, HAND_SIZE, eval5};
+use crate::eval::{EvaluatedHand, HAND_SIZE, HIGHEST_RANK_VALUE, LOWEST_RANK_VALUE, eval5};
 use crate::vectors::{
     JokerVectorRow, RankSweepRow, VectorParseError, joker_vector_rows, rank_sweep_rows,
 };
@@ -461,7 +461,7 @@ pub(crate) fn seeded_compare_sample() -> Vec<EvaluatedHand> {
 
 /// Return the 52 natural cards, rank-major then suit order.
 fn natural_deck() -> Vec<Card> {
-    (2..=14)
+    (LOWEST_RANK_VALUE..=HIGHEST_RANK_VALUE)
         .filter_map(|value| Rank::from_u8(value).ok())
         .flat_map(|rank| {
             [Suit::Clubs, Suit::Diamonds, Suit::Hearts, Suit::Spades]

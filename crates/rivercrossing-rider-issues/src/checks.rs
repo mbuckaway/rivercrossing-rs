@@ -55,7 +55,7 @@ fn missing_name_issues(roster: &Roster) -> Vec<RiderIssue<'_>> {
     let mut issues = Vec::new();
     for entry in roster.entries() {
         for rider in &entry.riders {
-            if rider.full_name().is_empty() {
+            if !rider_has_name(rider) {
                 issues.push(RiderIssue {
                     entry,
                     rider: Some(rider),
@@ -66,6 +66,11 @@ fn missing_name_issues(roster: &Roster) -> Vec<RiderIssue<'_>> {
         }
     }
     issues
+}
+
+/// Return whether *rider* holds a non-blank first or last name.
+fn rider_has_name(rider: &Rider) -> bool {
+    !(rider.first_name.trim().is_empty() && rider.last_name.trim().is_empty())
 }
 
 /// Return one missing-number issue per pooled rider whose plate is blank.
@@ -100,17 +105,16 @@ fn duplicate_name_issues(roster: &Roster) -> Vec<RiderIssue<'_>> {
     let mut issues = Vec::new();
     for entry in roster.entries() {
         for rider in &entry.riders {
-            let full_name = rider.full_name();
-            if full_name.is_empty() {
+            let key = rider_name_key(&rider.first_name, &rider.last_name);
+            if key.is_empty() {
                 continue;
             }
-            let key = rider_name_key(&rider.first_name, &rider.last_name);
             if !seen.insert(key) {
                 issues.push(RiderIssue {
                     entry,
                     rider: Some(rider),
                     kind: IssueKind::DuplicateName,
-                    message: format!("duplicate rider name {full_name}"),
+                    message: format!("duplicate rider name {}", rider.full_name()),
                 });
             }
         }
