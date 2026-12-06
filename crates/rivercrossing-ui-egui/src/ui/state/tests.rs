@@ -32,7 +32,9 @@ use crate::ui::action::id::{
     MI_UNDO_CROSSING, WX_ID_ABOUT, WX_ID_EXIT,
 };
 use crate::ui::action::spec::{CheckKind, CommandId, NativeDialog, Target};
+use crate::ui::dialogs::id;
 use crate::ui::dialogs::stack::DialogError;
+use crate::ui::dialogs::stack::DialogTransition;
 use crate::ui::dialogs::stack::Focus;
 use crate::ui::presenters::console::RIDE_STARTED;
 use crate::ui::presenters::publish_wordpress::{PublishForm, PublishKind};
@@ -5665,4 +5667,339 @@ fn test_build_export_stamps_the_generated_footer() -> Result<(), String> {
     // Assert
     assert!(input.generated.starts_with("Generated "));
     Ok(())
+}
+
+// ------------------------------------ rider-editor model and dispatch table
+
+#[test]
+fn test_rider_editor_row_at_given_a_filtered_search_returns_the_grace_row() -> Result<(), String> {
+    // Arrange: the search keeps only Grace, so position 0 is her source row.
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    state.open_rider_editor();
+    state.rider_editor.search = "grace".to_owned();
+
+    // Act
+    let name = state
+        .rider_editor
+        .row_at(0)
+        .map(|row| row.row.name.as_str());
+
+    // Assert
+    assert_eq!(name, Some("Grace Hopper"));
+    Ok(())
+}
+
+#[test]
+fn test_rider_editor_selected_position_given_a_teammate_returns_its_row() -> Result<(), String> {
+    // Arrange: Alpha's second rider is source row 3, after its first rider at row 2.
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    state.open_rider_editor();
+    select_rider(&mut state, "k-alpha", 1);
+
+    // Act
+    let position = state.rider_editor.selected_position();
+
+    // Assert
+    assert_eq!(position, Some(3));
+    Ok(())
+}
+
+#[test]
+fn test_rider_editor_selected_position_given_the_middle_rider_returns_its_row() -> Result<(), String>
+{
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    state.open_rider_editor();
+    select_rider(&mut state, "k-grace", 0);
+
+    // Act
+    let position = state.rider_editor.selected_position();
+
+    // Assert
+    assert_eq!(position, Some(1));
+    Ok(())
+}
+
+#[test]
+fn test_rider_editor_selected_position_given_the_first_rider_returns_its_row() -> Result<(), String>
+{
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    state.open_rider_editor();
+    select_rider(&mut state, "k-ada", 0);
+
+    // Act
+    let position = state.rider_editor.selected_position();
+
+    // Assert
+    assert_eq!(position, Some(0));
+    Ok(())
+}
+
+#[test]
+fn test_rider_editor_visible_rebuilds_when_the_search_changes() -> Result<(), String> {
+    // Arrange: read once with the empty search, so the model caches every row.
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    state.open_rider_editor();
+    let unfiltered = state.rider_editor.visible().to_vec();
+
+    // Act
+    state.rider_editor.search = "alpha".to_owned();
+    let visible = state.rider_editor.visible().to_vec();
+
+    // Assert
+    assert_eq!(unfiltered, vec![0, 1, 2, 3, 4]);
+    assert_eq!(visible, vec![2, 3]);
+    Ok(())
+}
+
+#[test]
+fn test_take_dispatched_actions_returns_the_dispatched_id() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.act(MI_BACKUP_NOW);
+
+    // Assert
+    assert_eq!(result, Ok(Target::Command(CommandId::BackupNow)));
+    assert_eq!(state.take_dispatched_actions(), vec!["mi_backup_now"]);
+}
+
+#[test]
+fn test_take_dialog_transitions_records_the_new_ride_dialog_opening() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.act(MI_NEW_RIDE);
+
+    // Assert
+    assert_eq!(result, Ok(Target::Window("ride_setup_dlg")));
+    assert_eq!(
+        state.take_dialog_transitions(),
+        vec![DialogTransition {
+            id: "ride_setup_dlg",
+            opened: true,
+        }]
+    );
+}
+
+// ------------------------------------------------- open_window dialog arms
+
+#[test]
+fn test_open_window_given_rider_issues_refreshes_the_rows() -> Result<(), String> {
+    // Arrange: the roster holds the Lone Wolf team of one.
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+
+    // Act
+    let result = state
+        .open_window(id::RIDER_ISSUES_DLG)
+        .map_err(|error| format!("{error:?}"));
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(state.rider_issues.rows.len(), 1);
+    assert_eq!(
+        state.rider_issues.rows.first().map(|row| row.kind),
+        Some(rider_issues::IssueKind::TeamOfOne)
+    );
+    Ok(())
+}
+
+#[test]
+fn test_open_window_given_ride_library_clears_the_selection_and_asks_for_rows() {
+    // Arrange
+    let mut state = empty_state();
+    state.library.selected = Some(2);
+    state.library.delete_message = Some("stale delete".to_owned());
+    state.library.delete_id = Some(9);
+
+    // Act
+    let result = state.open_window(id::RIDE_LIBRARY_DLG);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(state.library.selected, None);
+    assert_eq!(state.library.delete_message, None);
+    assert_eq!(state.library.delete_id, None);
+    assert!(matches!(
+        state.pending_store.last(),
+        Some(StoreCommand::Rides)
+    ));
+}
+
+#[test]
+fn test_open_window_given_audit_without_a_ride_opens_nothing() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.open_window(id::AUDIT_DLG);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(state.dialogs.top().map(|dialog| dialog.id), None);
+    assert_eq!(state.notice, Some("Open a ride first".to_owned()));
+}
+
+#[test]
+fn test_open_window_given_selftest_runs_the_suite() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.open_window(id::SELFTEST_DLG);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert!(
+        state
+            .selftest_lines
+            .iter()
+            .any(|line| line.contains("PASS")),
+        "the report holds a PASS line: {:?}",
+        state.selftest_lines
+    );
+}
+
+#[test]
+fn test_open_window_given_edit_crossing_opens_the_add_form() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.open_window(id::EDIT_CROSSING_DLG);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert!(state.correction.add, "the dialog adds a crossing");
+    assert_eq!(state.correction.entry, None);
+    assert_eq!(state.correction.seq, None);
+    assert_eq!(state.dialogs.field("plate_input"), Some(""));
+}
+
+#[test]
+fn test_open_window_given_manual_deal_seeds_the_form() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.open_window(id::MANUAL_DEAL_DLG);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(state.dialogs.field("plate_input"), Some(""));
+    assert_eq!(state.dialogs.field("reason_input"), Some(""));
+}
+
+#[test]
+fn test_open_window_given_dnf_clears_the_entry_and_seeds_the_form() {
+    // Arrange: a stale Entry value proves the arm resets it.
+    let mut state = empty_state();
+    state.correction_entry = "Ada Lovelace".to_owned();
+
+    // Act
+    let result = state.open_window(id::DNF_CONFIRM_DLG);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(state.correction_entry, "");
+    assert_eq!(state.dialogs.field("plate_input"), Some(""));
+}
+
+#[test]
+fn test_open_window_given_set_start_seeds_the_time_picker() -> Result<(), String> {
+    // Arrange: a running ride has an actual start to render.
+    let mut state = empty_state();
+    state.ride = loaded_ride(RidePhase::Running)?;
+    let expected = state
+        .ride
+        .as_ref()
+        .and_then(|ride| ride.engine.actual_start())
+        .map(|at| format!("{:02}:{:02}:{:02}", at.hour(), at.minute(), at.second()))
+        .ok_or_else(|| "the running ride has a start".to_owned())?;
+
+    // Act
+    let result = state.open_window(id::SET_START_DLG);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        state.dialogs.field("start_time_picker"),
+        Some(expected.as_str())
+    );
+    Ok(())
+}
+
+#[test]
+fn test_open_window_given_void_card_without_a_crossing_opens_nothing() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.open_window(id::VOID_CARD_CONFIRM_DLG);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(state.dialogs.top().map(|dialog| dialog.id), None);
+}
+
+#[test]
+fn test_open_window_given_crossing_number_without_a_crossing_opens_nothing() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let result = state.open_window(id::CROSSING_NUMBER_DLG);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(state.dialogs.top().map(|dialog| dialog.id), None);
+}
+
+#[test]
+fn test_open_window_given_results_refreshes_the_model() -> Result<(), String> {
+    // Arrange
+    let mut state = empty_state();
+    state.ride = loaded_ride(RidePhase::Draft)?;
+
+    // Act
+    let result = state.open_window(id::RESULTS_DLG);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert!(state.results.model.is_some());
+    Ok(())
+}
+
+#[test]
+fn test_open_window_given_publish_seeds_the_site_url() {
+    // Arrange
+    let mut state = empty_state();
+    state.settings.wp_url = "https://wp.example".to_owned();
+
+    // Act
+    let result = state.open_window(id::PUBLISH_WORDPRESS_DLG);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        state.dialogs.field("wp_url_input"),
+        Some("https://wp.example")
+    );
+}
+
+#[test]
+fn test_open_window_given_simulation_seeds_the_rider_count() {
+    // Arrange
+    let mut state = empty_state();
+    state.settings.sim_riders = 7;
+
+    // Act
+    let result = state.open_window(id::SIMULATION_DLG);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(state.dialogs.field("riders_spin"), Some("7"));
 }
