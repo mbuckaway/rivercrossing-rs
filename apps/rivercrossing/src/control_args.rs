@@ -141,7 +141,12 @@ pub fn help_exit() -> ! {
     std::process::exit(0)
 }
 
+/// Write the server-token notice to `writer`.
+pub fn notice_to(writer: &mut impl std::io::Write, options: &ControlOptions, token: &str) {
+    writeln!(writer, "{}", options.token_notice(token)).ok();
+}
+
 /// Print the server-token notice to stderr, so a generated token is discoverable.
 pub fn notice(options: &ControlOptions, token: &str) {
-    writeln!(std::io::stderr(), "{}", options.token_notice(token)).ok();
+    notice_to(&mut std::io::stderr(), options, token);
 }
