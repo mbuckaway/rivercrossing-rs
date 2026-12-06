@@ -140,6 +140,30 @@ fn test_rider_issues_given_blank_name_parts_reports_missing_name(
     assert_eq!(issue.rider.map(Rider::full_name), Some(String::new()));
 }
 
+#[rstest]
+#[case("", "Roy")]
+#[case("Alex", "")]
+#[case("   ", "Roy")]
+#[case("Alex", "\t")]
+fn test_rider_issues_given_one_populated_name_part_reports_no_missing_name(
+    #[case] first: &str,
+    #[case] last: &str,
+) {
+    // Arrange
+    let mut roster = pooled_roster();
+    roster.load_entries(vec![solo("k1", "1", rider(first, last, Some("1")))]);
+
+    // Act
+    let missing_names: Vec<IssueKind> = rider_issues(&roster)
+        .iter()
+        .map(|issue| issue.kind)
+        .filter(|kind| *kind == IssueKind::MissingName)
+        .collect();
+
+    // Assert
+    assert_eq!(missing_names, Vec::<IssueKind>::new());
+}
+
 // ---------------------------------------------------------- missing number
 
 #[rstest]
