@@ -155,6 +155,29 @@ fn test_detail_is_written_when_verbose() -> Result<(), Box<dyn std::error::Error
 }
 
 #[test]
+fn test_set_verbose_given_a_quiet_log_writes_following_details()
+-> Result<(), Box<dyn std::error::Error>> {
+    // Arrange
+    let dir = tempfile::tempdir()?;
+    let (mut log, _warnings) = LaunchLog::open(dir.path(), false, epoch()?);
+
+    // Act
+    log.set_verbose(true);
+    log.detail("menu", json!({"menu": "File"}));
+
+    // Assert
+    let text = std::fs::read_to_string(log.path())?;
+    let values = parse_lines(&text)?;
+    assert!(log.is_verbose());
+    assert_eq!(values.len(), 1);
+    assert_eq!(
+        values.first().and_then(|value| value.get("event")),
+        Some(&json!("menu"))
+    );
+    Ok(())
+}
+
+#[test]
 fn test_open_prunes_to_the_newest_twenty() -> Result<(), Box<dyn std::error::Error>> {
     // Arrange
     let dir = tempfile::tempdir()?;

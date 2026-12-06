@@ -7,14 +7,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use craft::egui::{Context, UserAttentionType, ViewportCommand};
-use craft::ipc::server::{Activate, Activation, ControlSink, Frames};
+use craft::ipc::server::{Activate, Activation, ControlSink, Frames, Server};
 use craft::ipc::{Discovery, Endpoint, InstanceRecord, LinkError, RuntimeDir};
 use serde_json::Value;
 
 use super::{
     FORWARD_RETRIES, FocusSignal, Gate, Launch, NoFrames, NoSink, Raise, acquire, activate_params,
-    forward, launch_decision, live_record, log, raise_with, server_config, should_forward,
-    should_retry, wayland_session, write_log,
+    forward, launch_decision, live_record, log, raise_running, raise_with, server_config,
+    should_forward, should_retry, wayland_session, write_log,
 };
 
 fn record(app: &str, pid: u32) -> InstanceRecord {
@@ -238,6 +238,26 @@ fn test_forward_given_no_record_returns_not_ready() -> Result<(), Box<dyn std::e
 
     // Act
     let outcome = forward(&dir);
+
+    // Assert
+    assert_eq!(
+        outcome,
+        Err(LinkError::NotReady(
+            "no running window answers app.activate".to_owned()
+        ))
+    );
+    Ok(())
+}
+
+#[test]
+fn test_raise_running_given_no_record_returns_not_ready() -> Result<(), Box<dyn std::error::Error>>
+{
+    // Arrange
+    let directory = tempfile::tempdir()?;
+    let dir = RuntimeDir::at(directory.path().join("runtime"))?;
+
+    // Act
+    let outcome = raise_running(&dir);
 
     // Assert
     assert_eq!(
@@ -612,6 +632,33 @@ fn test_gate_shutdown_without_a_server_is_a_no_op() -> Result<(), Box<dyn std::e
     assert_eq!(stopped, Ok(()));
     let reopened = acquire(&path).expect("shutdown releases the lock");
     assert!(reopened.metadata()?.is_file());
+    Ok(())
+}
+
+#[test]
+fn test_gate_shutdown_with_a_server_removes_the_record_and_socket()
+-> Result<(), Box<dyn std::error::Error>> {
+    // Arrange: a real activate server publishes a record and binds a socket.
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("rivercrossing.lock");
+    let dir = RuntimeDir::at(directory.path().join("runtime"))?;
+    let signal = Arc::new(FocusSignal::new());
+    let server = Server::start(server_config(&dir, &signal))?;
+    let gate = Gate {
+        _lock: acquire(&path)?,
+        server: Some(server),
+    };
+
+    // Act
+    let stopped = gate.shutdown();
+
+    // Assert: list the directory directly, so a scan cannot reap the leftovers.
+    assert_eq!(stopped, Ok(()));
+    let mut records: Vec<String> = std::fs::read_dir(dir.path())?
+        .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
+        .collect::<Result<Vec<String>, std::io::Error>>()?;
+    records.retain(|name| name.ends_with(".json") || name.ends_with(".sock"));
+    assert_eq!(records, Vec::<String>::new());
     Ok(())
 }
 

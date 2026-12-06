@@ -368,6 +368,23 @@ fn test_path_reports_a_write_failure() {
 }
 
 #[test]
+fn test_path_reports_an_inspect_failure_when_a_parent_is_a_file() {
+    // Arrange: a regular file blocks the target's parent, so inspection fails with ENOTDIR.
+    let tree = TempTree::new();
+    let root = tree.root();
+    fs::write(root.join("blocker"), b"not a directory").expect("write the blocking file");
+
+    // Act
+    let written = write_screenshot(&root, "blocker/shot.png", b"png");
+
+    // Assert
+    assert!(
+        matches!(&written, Err(message) if message.starts_with("cannot inspect `blocker/shot.png`")),
+        "the inspect failure names the path: {written:?}"
+    );
+}
+
+#[test]
 fn test_path_write_root_is_the_current_directory_target_control() {
     // Act
     let root = write_root();
