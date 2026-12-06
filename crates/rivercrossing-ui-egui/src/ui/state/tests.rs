@@ -6003,3 +6003,533 @@ fn test_open_window_given_simulation_seeds_the_rider_count() {
     assert_eq!(result, Ok(()));
     assert_eq!(state.dialogs.field("riders_spin"), Some("7"));
 }
+
+// ------------------------------------------------ mutation-gap coverage
+
+#[test]
+fn test_persist_engine_events_from_zero_queues_each_event() -> Result<(), String> {
+    // Arrange
+    let mut state = running_with_crossing()?;
+    let ride_id = open_ride_id(&state)?;
+    let expected = state
+        .ride
+        .as_ref()
+        .map_or(0, |ride| ride.engine.events().len());
+
+    // Act
+    state.persist_engine_events(0);
+
+    // Assert
+    assert_ne!(expected, 0, "the running ride appended events");
+    let appended: Vec<i64> = state
+        .pending_store
+        .iter()
+        .filter_map(|command| match command {
+            StoreCommand::Append { id, .. } => Some(*id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(appended, vec![ride_id; expected]);
+    Ok(())
+}
+
+#[test]
+fn test_submit_top_form_add_team_adds_the_team() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    state.open_team_editor();
+    state.open_add_team();
+    state
+        .dialogs
+        .set_field("name_input", "Beta")
+        .map_err(|_| "the name field".to_owned())?;
+
+    // Act
+    let result = state.submit_top_form();
+
+    // Assert
+    assert_eq!(result, Some(Ok(())));
+    let ride = state.ride.as_ref().ok_or_else(|| "the ride".to_owned())?;
+    assert_eq!(ride.roster.entries().len(), 5);
+    assert_eq!(state.notice, Some("Team added".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn test_submit_top_form_csv_preview_imports_the_entries() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = write_csv(
+        &directory,
+        "entries.csv",
+        "Katherine,Johnson,solo,,111,,\nDorothy,Vaughan,solo,,112,,\n",
+    )?;
+    state.preview_csv(&path)?;
+
+    // Act
+    let result = state.submit_top_form();
+
+    // Assert
+    assert_eq!(result, Some(Ok(())));
+    let ride = state.ride.as_ref().ok_or_else(|| "the ride".to_owned())?;
+    assert_eq!(ride.roster.entries().len(), 6);
+    assert_eq!(state.notice, Some("Imported 2 entries".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn test_submit_top_form_delete_ride_queues_the_delete() -> Result<(), String> {
+    // Arrange
+    let mut state = empty_state();
+    state.set_library_rows(vec![ride_row(7, "Club poker night", RideStatus::Finished)]);
+    state.library.selected = Some(0);
+    assert!(state.delete_library_selected());
+    state
+        .dialogs
+        .set_field("confirm_name_input", "Club poker night")
+        .map_err(|_| "the name field".to_owned())?;
+
+    // Act
+    let result = state.submit_top_form();
+
+    // Assert
+    assert_eq!(result, Some(Ok(())));
+    assert!(matches!(
+        state.pending_store.last(),
+        Some(StoreCommand::DeleteRide {
+            id: 7,
+            allow_running: true,
+            ..
+        })
+    ));
+    Ok(())
+}
+
+#[test]
+fn test_submit_top_form_edit_crossing_add_mode_records_the_crossing() -> Result<(), String> {
+    // Arrange
+    let mut state = running_with_crossing()?;
+    state.open_add_crossing();
+    set_fields(
+        &mut state,
+        &[
+            ("plate_input", "101"),
+            ("time_picker", "10:30:00"),
+            ("reason_input", "missed at the line"),
+        ],
+    )?;
+
+    // Act
+    let result = state.submit_top_form();
+
+    // Assert
+    assert_eq!(result, Some(Ok(())));
+    assert_eq!(
+        state
+            .ride
+            .as_ref()
+            .map(|ride| ride.engine.crossings().len()),
+        Some(2)
+    );
+    assert_eq!(state.notice, Some("Crossing added".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn test_submit_top_form_manual_deal_deals_a_card() -> Result<(), String> {
+    // Arrange
+    let mut state = running_with_crossing()?;
+    state.open_manual_deal();
+    set_fields(
+        &mut state,
+        &[("plate_input", "101"), ("reason_input", "bonus")],
+    )?;
+
+    // Act
+    let result = state.submit_top_form();
+
+    // Assert
+    assert_eq!(result, Some(Ok(())));
+    assert_eq!(state.notice, Some("Card dealt".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn test_submit_top_form_dnf_marks_the_rider() -> Result<(), String> {
+    // Arrange
+    let mut state = running_with_crossing()?;
+    state.open_dnf();
+    set_fields(
+        &mut state,
+        &[("plate_input", "101"), ("reason_input", "injury")],
+    )?;
+
+    // Act
+    let result = state.submit_top_form();
+
+    // Assert
+    assert_eq!(result, Some(Ok(())));
+    assert!(state.notice.is_some_and(|notice| notice.ends_with("— DNF")));
+    Ok(())
+}
+
+#[test]
+fn test_submit_top_form_void_card_voids_the_credited_card() -> Result<(), String> {
+    // Arrange
+    let mut state = running_with_crossing()?;
+    state.open_crossing_detail(&EntryId("k-ada".to_owned()), 1);
+    state.open_void_card();
+    state
+        .dialogs
+        .set_field("reason_input", "misdeal")
+        .map_err(|_| "the reason field".to_owned())?;
+
+    // Act
+    let result = state.submit_top_form();
+
+    // Assert
+    assert_eq!(result, Some(Ok(())));
+    assert_eq!(state.notice, Some("Card voided".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn test_submit_top_form_crossing_number_reassigns_the_plate() -> Result<(), String> {
+    // Arrange
+    let mut state = running_with_crossing()?;
+    state.open_crossing_detail(&EntryId("k-ada".to_owned()), 1);
+    state.open_crossing_number();
+
+    // Act
+    let result = state.submit_top_form();
+
+    // Assert
+    assert_eq!(result, Some(Ok(())));
+    assert_eq!(state.notice, Some("Plate changed".to_owned()));
+    assert!(
+        state
+            .pending_store
+            .iter()
+            .any(|command| matches!(command, StoreCommand::Append { .. }))
+    );
+    Ok(())
+}
+
+#[test]
+fn test_submit_top_form_set_start_back_dates_the_gun() -> Result<(), String> {
+    // Arrange
+    let mut state = running_with_crossing()?;
+    state.open_set_start();
+    state
+        .dialogs
+        .set_field("start_date_picker", "2026-11-25")
+        .map_err(|_| "the date field".to_owned())?;
+    state
+        .dialogs
+        .set_field("start_time_picker", "08:00:00")
+        .map_err(|_| "the time field".to_owned())?;
+
+    // Act
+    let result = state.submit_top_form();
+
+    // Assert
+    assert_eq!(result, Some(Ok(())));
+    assert_eq!(state.notice, Some("Start time set".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn test_submit_top_form_ride_library_loads_the_selected_ride() -> Result<(), String> {
+    // Arrange
+    let mut state = empty_state();
+    state.set_library_rows(vec![ride_row(7, "GORBA EPIC 2026", RideStatus::Draft)]);
+    state.open_library();
+    state.library.selected = Some(0);
+
+    // Act
+    let result = state.submit_top_form();
+
+    // Assert
+    assert_eq!(result, Some(Ok(())));
+    assert!(matches!(
+        state.pending_store.last(),
+        Some(StoreCommand::LoadRide { id: 7 })
+    ));
+    Ok(())
+}
+
+#[test]
+fn test_submit_top_form_publish_queues_the_job() -> Result<(), String> {
+    // Arrange
+    let (_directory, mut state) = state_with_temp_settings()?;
+    state.ride = loaded_ride(RidePhase::Finished)?;
+    state.open_publish();
+    set_fields(
+        &mut state,
+        &[
+            ("wp_url_input", "https://example.test"),
+            ("wp_username_input", "organizer"),
+            ("wp_password_input", "abcd efgh"),
+        ],
+    )?;
+
+    // Act
+    let result = state.submit_top_form();
+
+    // Assert
+    assert_eq!(result, Some(Ok(())));
+    assert!(state.pending_publish.is_some());
+    assert_eq!(
+        state.dialogs.top().map(|dialog| dialog.id),
+        Some("publish_running_dlg")
+    );
+    Ok(())
+}
+
+#[test]
+fn test_submit_top_form_simulation_queues_the_run() -> Result<(), String> {
+    // Arrange
+    let (_directory, mut state) = state_with_temp_settings()?;
+    state.ride = loaded_ride(RidePhase::Draft)?;
+    state.open_simulation();
+    set_fields(&mut state, &[("laps_spin", "2"), ("interval_spin", "15")])?;
+
+    // Act
+    let result = state.submit_top_form();
+
+    // Assert
+    assert_eq!(result, Some(Ok(())));
+    assert!(state.pending_sim.is_some());
+    assert_eq!(
+        state.dialogs.top().map(|dialog| dialog.id),
+        Some("sim_running_dlg")
+    );
+    Ok(())
+}
+
+#[test]
+fn test_submit_top_form_edit_rider_edits_in_place() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    state.open_rider_editor();
+    select_rider(&mut state, "k-grace", 0);
+    state.open_edit_rider();
+    state
+        .dialogs
+        .set_field("first_name_input", "Augusta")
+        .map_err(|_| "the name field".to_owned())?;
+
+    // Act
+    let result = state.submit_top_form();
+
+    // Assert
+    assert_eq!(result, Some(Ok(())));
+    let ride = state.ride.as_ref().ok_or_else(|| "the ride".to_owned())?;
+    assert_eq!(ride.roster.entries().len(), 4);
+    let entry = ride
+        .roster
+        .entry_by_key("k-grace")
+        .ok_or_else(|| "the entry".to_owned())?;
+    assert_eq!(entry.riders[0].first_name, "Augusta");
+    assert_eq!(
+        state.rider_editor.selected,
+        Some(RiderSelection {
+            entry: EntryId("k-grace".to_owned()),
+            rider_index: 0,
+        })
+    );
+    Ok(())
+}
+
+#[test]
+fn test_submit_top_form_edit_team_renames_in_place() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    state.open_team_editor();
+    select_team(&mut state, "Alpha");
+    state.open_edit_team();
+    state
+        .dialogs
+        .set_field("name_input", "Alpha Prime")
+        .map_err(|_| "the name field".to_owned())?;
+
+    // Act
+    let result = state.submit_top_form();
+
+    // Assert
+    assert_eq!(result, Some(Ok(())));
+    let ride = state.ride.as_ref().ok_or_else(|| "the ride".to_owned())?;
+    assert_eq!(ride.roster.entries().len(), 4);
+    let names: Vec<&str> = ride
+        .roster
+        .entries()
+        .iter()
+        .map(|entry| entry.display_name.as_str())
+        .collect();
+    assert!(
+        names.contains(&"Alpha Prime"),
+        "the rename landed: {names:?}"
+    );
+    assert!(!names.contains(&"Alpha"), "the old name is gone: {names:?}");
+    Ok(())
+}
+
+#[test]
+fn test_refresh_rider_editor_keeps_a_valid_selection() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    state.open_rider_editor();
+    select_rider(&mut state, "k-grace", 0);
+
+    // Act
+    state.refresh_rider_editor();
+
+    // Assert
+    assert_eq!(
+        state.rider_editor.selected,
+        Some(RiderSelection {
+            entry: EntryId("k-grace".to_owned()),
+            rider_index: 0,
+        })
+    );
+    assert_eq!(state.rider_editor.rows.len(), 5);
+    Ok(())
+}
+
+#[test]
+fn test_refresh_rider_editor_clears_a_stale_selection() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    state.open_rider_editor();
+    select_rider(&mut state, "k-grace", 9);
+
+    // Act
+    state.refresh_rider_editor();
+
+    // Assert
+    assert_eq!(state.rider_editor.selected, None);
+    Ok(())
+}
+
+#[test]
+fn test_refresh_rider_editor_clears_an_index_equal_to_the_rider_count() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    state.open_rider_editor();
+    select_rider(&mut state, "k-grace", 1);
+
+    // Act
+    state.refresh_rider_editor();
+
+    // Assert
+    assert_eq!(state.rider_editor.selected, None);
+    Ok(())
+}
+
+#[test]
+fn test_rider_facts_names_the_team_of_a_team_rider() -> Result<(), String> {
+    // Arrange
+    let state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    let selection = RiderSelection {
+        entry: EntryId("k-alpha".to_owned()),
+        rider_index: 0,
+    };
+
+    // Act
+    let facts = state
+        .rider_facts(&selection)
+        .ok_or_else(|| "the rider facts".to_owned())?;
+
+    // Assert
+    assert_eq!(facts.team, Some("Alpha".to_owned()));
+    assert_eq!(facts.rider_plate, Some("201".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn test_submit_add_rider_keeps_the_typed_sex() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    state.open_rider_editor();
+    state.open_add_rider();
+    set_fields(
+        &mut state,
+        &[
+            ("first_name_input", "Katherine"),
+            ("last_name_input", "Johnson"),
+            ("sex_choice", "F"),
+        ],
+    )?;
+
+    // Act
+    let result = state.submit_add_rider();
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    let selected = state
+        .rider_editor
+        .selected
+        .clone()
+        .ok_or_else(|| "the new record is selected".to_owned())?;
+    let ride = state.ride.as_ref().ok_or_else(|| "the ride".to_owned())?;
+    let entry = ride
+        .roster
+        .entry_by_key(&selected.entry.0)
+        .ok_or_else(|| "the new entry".to_owned())?;
+    assert_eq!(entry.riders[selected.rider_index].sex, Some("F".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn test_rider_last_index_returns_the_last_rider_of_a_team() -> Result<(), String> {
+    // Arrange
+    let state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+
+    // Act
+    let last = state.rider_last_index(&EntryId("k-alpha".to_owned()));
+
+    // Assert
+    assert_eq!(last, 1);
+    Ok(())
+}
+
+#[test]
+fn test_csv_options_reads_the_map_unknown_sex_check() -> Result<(), String> {
+    // Arrange
+    let mut state = empty_state();
+    state
+        .dialogs
+        .open("csv_preview_dlg", None)
+        .map_err(|_| "the CSV preview dialog refuses to open".to_owned())?;
+    state
+        .dialogs
+        .set_field("map_unknown_sex_chk", "true")
+        .map_err(|_| "the option field".to_owned())?;
+
+    // Act
+    let options = state.csv_options();
+
+    // Assert
+    assert!(options.map_unknown_sex_to_male);
+    Ok(())
+}
+
+#[test]
+fn test_csv_options_defaults_both_import_options_off() {
+    // Arrange
+    let state = empty_state();
+
+    // Act
+    let options = state.csv_options();
+
+    // Assert
+    assert!(
+        !options.map_unknown_sex_to_male,
+        "an unset sex option stays off"
+    );
+    assert!(
+        !options.convert_teams_of_one_to_solo,
+        "an unset team option stays off"
+    );
+}
