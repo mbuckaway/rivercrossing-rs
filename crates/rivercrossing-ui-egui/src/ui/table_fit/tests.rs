@@ -13,8 +13,8 @@ use craft::ui::list::RowEvent;
 use craft::ui::testing::Fixture;
 
 use super::{
-    FitColumn, FitRequest, Resizes, Widths, clamped, fitted_specs, fitted_widths, label_min,
-    min_of, store_resizes, title_min,
+    FitColumn, FitRequest, Resizes, Share, Widths, clamped, fitted_specs, fitted_widths, label_min,
+    min_of, shrink, store_resizes, title_min,
 };
 use crate::ui::state::AppState;
 
@@ -469,4 +469,44 @@ fn test_store_resizes_given_no_column_event_stores_nothing() {
 
     // Assert
     assert_eq!(state.column_widths.len(), 0);
+}
+
+#[test]
+fn test_fitted_widths_given_negative_slack_shares_it_by_weight() {
+    // Arrange: the same 1:3 weights as the positive-slack test, now 200 points short.
+    let columns = [column("a", 100.0, 1.0), column("b", 300.0, 3.0)];
+    let mins = mins(&[("a", 0.0), ("b", 0.0)]);
+
+    // Act
+    let widths = fitted_widths(&FitRequest {
+        room: 200.0,
+        columns: &columns,
+        stored: None,
+        mins: &mins,
+    });
+
+    // Assert: a takes a quarter and b takes three quarters of the deficit.
+    assert_eq!(widths, vec![50.0, 150.0]);
+}
+
+#[test]
+fn test_shrink_given_deficit_at_the_tolerance_keeps_the_widths() {
+    // Arrange: one wide free elastic column, and the deficit is exactly the tolerance.
+    let columns = [column("a", 100.0, 1.0)];
+    let mut widths = [100.0_f32];
+    let floors = [0.0_f32];
+
+    // Act
+    let took = {
+        let mut share = Share {
+            widths: &mut widths,
+            columns: &columns,
+            stored: None,
+        };
+        shrink(&mut share, &floors, super::TOLERANCE)
+    };
+
+    // Assert: a deficit at the tolerance is no deficit, so nothing is taken.
+    assert!(took);
+    assert_eq!(widths, [100.0]);
 }

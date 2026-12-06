@@ -11,6 +11,7 @@ use rivercrossing_wordpress::{PublishedPage, WordPressError};
 use time::Month;
 
 use super::{MockPageWriter, PublishError, PublishOutcome, run_publish};
+use crate::ui::presenters::export_input;
 use crate::ui::presenters::publish_wordpress::{PublishForm, PublishKind, PublishStatus};
 use crate::ui::state::exports::PublishStart;
 
@@ -102,6 +103,37 @@ fn test_publish_error_display_renders_the_site_error() {
     assert_eq!(printed, "the site is down");
 }
 
+#[test]
+fn test_publish_error_source_returns_the_render_cause() {
+    // Arrange
+    let error = PublishError::Render(ExportError::Template(
+        "the page could not be rendered".to_owned(),
+    ));
+
+    // Act
+    let source = std::error::Error::source(&error).map(std::string::ToString::to_string);
+
+    // Assert
+    assert_eq!(
+        source,
+        Some("template: the page could not be rendered".to_owned())
+    );
+}
+
+#[test]
+fn test_publish_error_source_returns_the_site_cause() {
+    // Arrange
+    let error = PublishError::Site(WordPressError::Unavailable {
+        message: "the site is down".to_owned(),
+    });
+
+    // Act
+    let source = std::error::Error::source(&error).map(std::string::ToString::to_string);
+
+    // Assert
+    assert_eq!(source, Some("the site is down".to_owned()));
+}
+
 /// Return the page a publish reports.
 fn page(created: bool) -> PublishedPage {
     PublishedPage {
@@ -143,7 +175,9 @@ fn test_run_publish_given_no_existing_page_creates_it() -> Result<(), Box<dyn st
 
 #[test]
 fn test_run_publish_given_an_existing_page_updates_it() -> Result<(), Box<dyn std::error::Error>> {
-    // Arrange
+    // Arrange: a podium start publishes the podium fragment, not the full results page.
+    let start = start("podium")?;
+    let content = export_input::render_wordpress_podium(&start.input)?;
     let mut writer = MockPageWriter::new();
     writer
         .expect_find()
@@ -156,12 +190,12 @@ fn test_run_publish_given_an_existing_page_updates_it() -> Result<(), Box<dyn st
         .returning(|_, _, _| Ok(Some(7)));
     writer
         .expect_publish()
-        .withf(|_, _, draft| draft.page_id == Some(7))
+        .withf(move |_, _, draft| draft.page_id == Some(7) && draft.content == content.as_str())
         .times(1)
         .returning(|_, _, _| Ok(page(false)));
 
     // Act
-    let outcome = run_publish(&writer, &start("podium")?, &|| false)?;
+    let outcome = run_publish(&writer, &start, &|| false)?;
 
     // Assert
     assert_eq!(outcome, PublishOutcome::Published(page(false)));

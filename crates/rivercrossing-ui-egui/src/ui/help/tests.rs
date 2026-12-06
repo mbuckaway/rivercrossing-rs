@@ -2,6 +2,8 @@
 
 //! Unit tests for the bundled user guide: its content and its per-user write.
 
+use std::path::PathBuf;
+
 use super::{GuideError, LaunchError, USER_GUIDE, USER_GUIDE_FILE, write_user_guide};
 
 /// The chapter and appendix anchors the guide must carry.
@@ -127,6 +129,36 @@ fn test_write_user_guide_given_the_page_name_taken_by_a_directory_refuses()
         "unexpected message: {message}"
     );
     Ok(())
+}
+
+#[test]
+fn test_guide_error_create_source_returns_the_io_error() {
+    // Arrange
+    let error = GuideError::Create {
+        path: PathBuf::from("/tmp/user-guide"),
+        source: std::io::Error::other("denied"),
+    };
+
+    // Act
+    let source = std::error::Error::source(&error).map(std::string::ToString::to_string);
+
+    // Assert
+    assert_eq!(source, Some("denied".to_owned()));
+}
+
+#[test]
+fn test_guide_error_write_source_returns_the_io_error() {
+    // Arrange
+    let error = GuideError::Write {
+        path: PathBuf::from("/tmp/user-guide/user-guide.html"),
+        source: std::io::Error::other("disk full"),
+    };
+
+    // Act
+    let source = std::error::Error::source(&error).map(std::string::ToString::to_string);
+
+    // Assert
+    assert_eq!(source, Some("disk full".to_owned()));
 }
 
 #[test]

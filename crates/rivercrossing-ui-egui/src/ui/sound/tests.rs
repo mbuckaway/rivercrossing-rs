@@ -9,6 +9,15 @@ use rodio::Source;
 use super::{Cue, MockSoundBackend, SilentBackend, SoundBackend, SoundPlayer, decode};
 
 #[test]
+fn test_a_new_player_is_unmuted() {
+    // Act
+    let player = SoundPlayer::new(Box::new(SilentBackend));
+
+    // Assert
+    assert!(!player.is_muted());
+}
+
+#[test]
 fn test_play_forwards_the_cue_and_its_bytes() {
     // Arrange
     let mut backend = MockSoundBackend::new();
