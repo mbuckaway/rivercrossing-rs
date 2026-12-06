@@ -6533,3 +6533,426 @@ fn test_csv_options_defaults_both_import_options_off() {
         "an unset team option stays off"
     );
 }
+
+// ------------------------------------------------- mutation-gap coverage
+
+/// Return a running state whose ride holds a crossing on k-ada and then one on k-grace.
+fn running_with_two_crossings() -> Result<AppState, String> {
+    let mut state = running_with_crossing()?;
+    let at = epoch_start() + time::Duration::hours(2);
+    if let Some(ride) = state.ride.as_mut() {
+        let _ = ride.engine.record_crossing("102", Some(at));
+    }
+    Ok(state)
+}
+
+/// Return a running state whose ride holds two laps on k-ada.
+fn running_with_two_laps() -> Result<AppState, String> {
+    let mut state = running_with_crossing()?;
+    let at = epoch_start() + time::Duration::hours(2);
+    if let Some(ride) = state.ride.as_mut() {
+        let _ = ride.engine.record_crossing("101", Some(at));
+    }
+    Ok(state)
+}
+
+#[test]
+fn test_refresh_team_editor_keeps_a_valid_selection() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    state.open_team_editor();
+    select_team(&mut state, "Alpha");
+
+    // Act
+    state.refresh_team_editor();
+
+    // Assert
+    assert_eq!(
+        state.team_editor.selected,
+        Some(EntryId("k-alpha".to_owned()))
+    );
+    Ok(())
+}
+
+#[test]
+fn test_refresh_team_editor_clears_a_missing_selection() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    state.open_team_editor();
+    state.team_editor.selected = Some(EntryId("k-nope".to_owned()));
+
+    // Act
+    state.refresh_team_editor();
+
+    // Assert
+    assert_eq!(state.team_editor.selected, None);
+    Ok(())
+}
+
+#[test]
+fn test_team_members_lists_the_team_riders() -> Result<(), String> {
+    // Arrange
+    let state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+
+    // Act
+    let members = state.team_members(&EntryId("k-alpha".to_owned()));
+
+    // Assert
+    assert_eq!(
+        members,
+        Some(vec!["Alan Turing".to_owned(), "Barbara Liskov".to_owned()])
+    );
+    Ok(())
+}
+
+#[test]
+fn test_pick_team_card_reports_the_drawn_logo() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+    state.open_team_editor();
+    select_team(&mut state, "Alpha");
+    state.pick_team_card()?;
+    let drawn = state
+        .ride
+        .as_ref()
+        .and_then(|ride| ride.roster.entry_by_key("k-alpha"))
+        .and_then(|entry| entry.logo_card.clone())
+        .ok_or_else(|| "the team picked a logo".to_owned())?;
+
+    // Act
+    let logo = state.team_logo(&EntryId("k-alpha".to_owned()));
+
+    // Assert
+    assert_eq!(logo, Some(drawn.clone()));
+    assert_eq!(state.notice, Some(format!("Logo card {drawn}")));
+    Ok(())
+}
+
+#[test]
+fn test_team_logo_of_a_team_without_a_card_is_none() -> Result<(), String> {
+    // Arrange
+    let state = state_with_roster(RidePhase::Draft, &editor_roster()?)?;
+
+    // Act
+    let logo = state.team_logo(&EntryId("k-alpha".to_owned()));
+
+    // Assert
+    assert_eq!(logo, None);
+    Ok(())
+}
+
+#[test]
+fn test_refresh_rider_issues_keeps_the_first_selection() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &issues_roster()?)?;
+    state.open_rider_issues();
+    state.rider_issues.selected = Some(0);
+
+    // Act
+    state.refresh_rider_issues();
+
+    // Assert
+    assert_eq!(state.rider_issues.selected, Some(0));
+    Ok(())
+}
+
+#[test]
+fn test_actions_for_a_team_of_one_offers_the_team_editor() -> Result<(), String> {
+    // Arrange
+    let mut state = state_with_roster(RidePhase::Draft, &issues_roster()?)?;
+    state.open_rider_issues();
+    let row = state
+        .rider_issues
+        .rows
+        .first()
+        .cloned()
+        .ok_or_else(|| "the report holds an issue".to_owned())?;
+
+    // Act
+    let actions = state.actions_for(&row);
+
+    // Assert
+    assert_eq!(
+        actions,
+        Some(rider_issues::IssueActions {
+            open_editor: rider_issues::IssueEditor::Team,
+            convert_solo: true,
+            assign_plate: false,
+            renumber: false,
+        })
+    );
+    Ok(())
+}
+
+#[test]
+fn test_resume_library_clears_the_launch_and_opens_the_library() {
+    // Arrange
+    let mut state = empty_state();
+    state.launch_message = Some("Resume?".to_owned());
+    state.launch_ride_name = Some(RIDE_NAME.to_owned());
+
+    // Act
+    state.resume_library();
+
+    // Assert
+    assert_eq!(state.launch_message, None);
+    assert_eq!(state.launch_ride_name, None);
+    assert_eq!(
+        state.dialogs.top().map(|dialog| dialog.id),
+        Some("ride_library_dlg")
+    );
+    assert!(
+        state
+            .pending_store
+            .iter()
+            .any(|command| matches!(command, StoreCommand::Rides)),
+        "the library asks the store for its rows"
+    );
+}
+
+#[test]
+fn test_take_backup_announcement_is_true_for_the_first_take() {
+    // Arrange
+    let mut state = empty_state();
+    state.queue_backup();
+
+    // Act
+    let taken = state.take_backup_announcement();
+
+    // Assert
+    assert!(taken);
+    assert!(matches!(
+        state.pending_store.first(),
+        Some(StoreCommand::BackupNow)
+    ));
+}
+
+#[test]
+fn test_take_backup_announcement_is_false_for_the_second_take() {
+    // Arrange
+    let mut state = empty_state();
+    state.queue_backup();
+    let _ = state.take_backup_announcement();
+
+    // Act
+    let taken = state.take_backup_announcement();
+
+    // Assert
+    assert!(!taken);
+}
+
+#[test]
+fn test_rerun_selftest_rebuilds_a_cleared_report() {
+    // Arrange
+    let mut state = empty_state();
+    state.open_selftest();
+    state.selftest_lines.clear();
+
+    // Act
+    state.rerun_selftest();
+
+    // Assert
+    assert!(
+        state
+            .selftest_lines
+            .iter()
+            .any(|line| line.contains("PASS")),
+        "the rerun writes the report: {:?}",
+        state.selftest_lines
+    );
+}
+
+#[test]
+fn test_raise_delete_crossing_without_a_detail_is_false() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    let raised = state.raise_delete_crossing();
+
+    // Assert
+    assert!(!raised);
+    assert_eq!(state.pending_native, None);
+}
+
+#[test]
+fn test_raise_delete_crossing_queues_the_delete() -> Result<(), String> {
+    // Arrange
+    let mut state = running_with_crossing()?;
+    state.open_crossing_detail(&EntryId("k-ada".to_owned()), 1);
+
+    // Act
+    let raised = state.raise_delete_crossing();
+
+    // Assert
+    assert!(raised);
+    assert_eq!(
+        state.pending_native,
+        Some(PendingNative {
+            dialog: NativeDialog::Danger,
+            then: NativeTask::DeleteCrossing {
+                entry: EntryId("k-ada".to_owned()),
+                seq: 1,
+            },
+        })
+    );
+    Ok(())
+}
+
+#[test]
+fn test_open_manual_deal_seeds_an_empty_reason() -> Result<(), String> {
+    // Arrange
+    let mut state = running_with_crossing()?;
+
+    // Act
+    state.open_manual_deal();
+
+    // Assert
+    assert_eq!(state.dialogs.field("reason_input"), Some(""));
+    Ok(())
+}
+
+#[test]
+fn test_open_edit_crossing_seeds_the_plate_and_time() -> Result<(), String> {
+    // Arrange
+    let mut state = running_with_crossing()?;
+    state.open_crossing_detail(&EntryId("k-ada".to_owned()), 1);
+
+    // Act
+    state.open_edit_crossing();
+
+    // Assert
+    assert_eq!(state.dialogs.field("plate_input"), Some("101"));
+    assert_eq!(state.dialogs.field("time_picker"), Some("01:00:00"));
+    assert_eq!(state.dialogs.field("reason_input"), Some(""));
+    Ok(())
+}
+
+#[test]
+fn test_open_crossing_detail_matches_both_the_entry_and_the_lap() -> Result<(), String> {
+    // Arrange
+    let mut state = running_with_two_crossings()?;
+
+    // Act
+    state.open_crossing_detail(&EntryId("k-grace".to_owned()), 1);
+
+    // Assert
+    let detail = state
+        .crossing_detail
+        .as_ref()
+        .ok_or_else(|| "the detail is open".to_owned())?;
+    assert_eq!(detail.model.plate, "102");
+    assert_eq!(detail.model.time, "02:00:00");
+    Ok(())
+}
+
+#[test]
+fn test_submit_edit_crossing_refreshes_the_detail_time() -> Result<(), String> {
+    // Arrange
+    let mut state = running_with_crossing()?;
+    state.open_crossing_detail(&EntryId("k-ada".to_owned()), 1);
+    state.open_edit_crossing();
+    set_fields(
+        &mut state,
+        &[
+            ("time_picker", "02:00:00"),
+            ("reason_input", "fix the time"),
+        ],
+    )?;
+
+    // Act
+    let result = state.submit_edit_crossing();
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    assert_eq!(state.notice, Some("Crossing edited".to_owned()));
+    assert_eq!(
+        state
+            .crossing_detail
+            .as_ref()
+            .map(|detail| detail.model.time.clone()),
+        Some("02:00:00".to_owned())
+    );
+    Ok(())
+}
+
+#[test]
+fn test_delete_crossing_voids_the_older_other_entry_crossing() -> Result<(), String> {
+    // Arrange
+    let mut state = running_with_two_crossings()?;
+
+    // Act
+    let result = state.delete_crossing(&EntryId("k-ada".to_owned()), 1);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    let crossings = state
+        .ride
+        .as_ref()
+        .map(|ride| ride.engine.crossings().to_vec())
+        .ok_or_else(|| "the ride is open".to_owned())?;
+    assert_eq!(crossings.len(), 1);
+    assert_eq!(crossings[0].entry_id, EntryId("k-grace".to_owned()));
+    assert_eq!(crossings[0].seq, 1);
+    Ok(())
+}
+
+#[test]
+fn test_delete_crossing_voids_the_older_lap_of_the_same_entry() -> Result<(), String> {
+    // Arrange
+    let mut state = running_with_two_laps()?;
+
+    // Act
+    let result = state.delete_crossing(&EntryId("k-ada".to_owned()), 1);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    let crossings = state
+        .ride
+        .as_ref()
+        .map(|ride| ride.engine.crossings().to_vec())
+        .ok_or_else(|| "the ride is open".to_owned())?;
+    assert_eq!(crossings.len(), 1);
+    assert_eq!(crossings[0].seq, 1);
+    assert_eq!(
+        crossings[0].crossed_at,
+        epoch_start() + time::Duration::hours(2)
+    );
+    Ok(())
+}
+
+#[test]
+fn test_crossing_ordinal_counts_every_earlier_crossing() -> Result<(), String> {
+    // Arrange
+    let state = running_with_two_crossings()?;
+    let engine = state
+        .ride
+        .as_ref()
+        .map(|ride| &ride.engine)
+        .ok_or_else(|| "the ride is open".to_owned())?;
+
+    // Act
+    let ordinal = super::crossing_ordinal(engine, &EntryId("k-grace".to_owned()), 1);
+
+    // Assert
+    assert_eq!(ordinal, Some(2));
+    Ok(())
+}
+
+#[test]
+fn test_crossing_ordinal_of_an_absent_crossing_is_none() -> Result<(), String> {
+    // Arrange
+    let state = running_with_two_crossings()?;
+    let engine = state
+        .ride
+        .as_ref()
+        .map(|ride| &ride.engine)
+        .ok_or_else(|| "the ride is open".to_owned())?;
+
+    // Act
+    let ordinal = super::crossing_ordinal(engine, &EntryId("k-nope".to_owned()), 1);
+
+    // Assert
+    assert_eq!(ordinal, None);
+    Ok(())
+}
