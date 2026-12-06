@@ -653,6 +653,24 @@ fn test_assign_plate_given_a_stale_row_is_refused() -> Result<(), String> {
     Ok(())
 }
 
+#[test]
+fn test_assign_plate_given_a_row_with_a_changed_plate_is_refused() -> Result<(), String> {
+    // Arrange: every cell matches the reported issue except the plate.
+    let mut roster = defects()?;
+    let row = find_row(&roster, IssueKind::MissingNumber)?;
+    let stale = IssueRow {
+        plate: "999".to_owned(),
+        ..row
+    };
+
+    // Act
+    let result = assign_plate(&mut roster, &stale, "19");
+
+    // Assert
+    assert_eq!(result, Err(STALE.to_owned()));
+    Ok(())
+}
+
 // -------------------------------------------------------------- renumber
 
 #[test]

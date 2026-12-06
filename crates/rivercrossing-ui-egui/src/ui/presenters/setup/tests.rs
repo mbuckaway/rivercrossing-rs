@@ -253,6 +253,34 @@ fn test_params_from_fields_reads_every_numeric_value() -> Result<(), String> {
 }
 
 #[test]
+fn test_params_from_fields_reads_a_non_default_team_size() -> Result<(), String> {
+    // Arrange: 5 is above the dialog's default of 4.
+    let mut fields = complete_fields();
+    fields.insert("team_size_spin".to_owned(), "5".to_owned());
+
+    // Act
+    let params = params_from_fields(&fields).map_err(|errors| errors.join("; "))?;
+
+    // Assert
+    assert_eq!(params.max_team_size, 5);
+    Ok(())
+}
+
+#[test]
+fn test_params_from_fields_reads_a_non_default_joker_count() -> Result<(), String> {
+    // Arrange: 3 is above the dialog's default of 1.
+    let mut fields = complete_fields();
+    fields.insert("jokers_spin".to_owned(), "3".to_owned());
+
+    // Act
+    let params = params_from_fields(&fields).map_err(|errors| errors.join("; "))?;
+
+    // Assert
+    assert_eq!(params.jokers_per_deck, 3);
+    Ok(())
+}
+
+#[test]
 fn test_params_from_fields_defaults_the_numbers_when_absent() -> Result<(), String> {
     // Arrange
     let mut fields = complete_fields();

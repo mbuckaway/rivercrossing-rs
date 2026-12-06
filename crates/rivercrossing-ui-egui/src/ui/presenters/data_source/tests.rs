@@ -485,6 +485,48 @@ fn test_feed_rows_flag_a_short_lap() -> Result<(), String> {
     Ok(())
 }
 
+#[test]
+fn test_feed_rows_do_not_flag_a_lap_exactly_at_the_minimum() -> Result<(), String> {
+    // Arrange: the second lap is exactly the 60 s minimum.
+    let roster = solo_roster()?;
+    let config = fixture_config(60, true)?;
+    let mut engine = running_engine(&config, &roster)?;
+    let start = engine.actual_start().ok_or("the ride never started")?;
+    let _ = engine.record_crossing(PLATE, Some(shifted(start, 100)?));
+    let _ = engine.record_crossing(PLATE, Some(shifted(start, 160)?));
+
+    // Act
+    let rows = feed_rows(&engine, &roster);
+
+    // Assert
+    assert_eq!(
+        rows.first().map(|row| (row.lap, row.lap_time, row.flagged)),
+        Some((2, 60.0, false))
+    );
+    Ok(())
+}
+
+#[test]
+fn test_feed_rows_given_a_pooled_team_rider_render_its_own_cells() -> Result<(), String> {
+    // Arrange: the pooled rider 202 on Team Rocket crosses.
+    let roster = mixed_roster()?;
+    let config = fixture_config(1, false)?;
+    let mut engine = running_engine(&config, &roster)?;
+    let start = engine.actual_start().ok_or("the ride never started")?;
+    let _ = engine.record_crossing("202", Some(shifted(start, 100)?));
+
+    // Act
+    let rows = feed_rows(&engine, &roster);
+
+    // Assert
+    assert_eq!(
+        rows.first()
+            .map(|row| (row.plate.as_str(), row.team.as_str(), row.name.as_str())),
+        Some(("202", "Team Rocket", "Alan Turing"))
+    );
+    Ok(())
+}
+
 // ------------------------------------------------------ rider rows
 
 #[test]
@@ -584,6 +626,43 @@ fn test_counters_count_crossings_cards_riders_and_teams() -> Result<(), String> 
     assert_eq!(counts.riders, 3);
     assert_eq!(counts.teams, 1);
     assert_eq!(counts.shoe_remaining + 1, counts.shoe_total);
+    Ok(())
+}
+
+#[test]
+fn test_counters_given_two_teams_and_a_solo_count_two_teams() -> Result<(), String> {
+    // Arrange: one solo entry and two two-rider teams.
+    let mut roster = mixed_roster()?;
+    roster
+        .create_team_entry(TeamFields {
+            display_name: "Team Apollo",
+            riders: vec![
+                Rider {
+                    first_name: "Mae".to_owned(),
+                    last_name: "Jemison".to_owned(),
+                    plate: Some("301".to_owned()),
+                    ..Rider::default()
+                },
+                Rider {
+                    first_name: "Buzz".to_owned(),
+                    last_name: "Aldrin".to_owned(),
+                    plate: Some("302".to_owned()),
+                    ..Rider::default()
+                },
+            ],
+            plate: None,
+            logo_card: None,
+        })
+        .map_err(|error| error.to_string())?;
+    let config = fixture_config(1, false)?;
+    let engine = running_engine(&config, &roster)?;
+
+    // Act
+    let counts = counters(&engine, &roster);
+
+    // Assert
+    assert_eq!(counts.teams, 2);
+    assert_eq!(counts.riders, 5);
     Ok(())
 }
 
@@ -922,6 +1001,24 @@ fn test_clock_seconds_reads_the_live_clock_for_a_running_ride() -> Result<(), St
     assert!(
         (0.0..60.0).contains(&seconds),
         "the live clock reads {seconds}"
+    );
+    Ok(())
+}
+
+#[test]
+fn test_clock_seconds_given_a_running_ride_ignores_a_frozen_reading() -> Result<(), String> {
+    // Arrange
+    let engine = running_engine(&fixture_config(1200, true)?, &solo_roster()?)?;
+    let before = engine.elapsed().unwrap_or(0.0);
+
+    // Act
+    let seconds = clock_seconds(&engine, Some(120.0));
+    let after = engine.elapsed().unwrap_or(0.0);
+
+    // Assert: the reading is the live clock, not the frozen 120 s.
+    assert!(
+        before <= seconds && seconds <= after,
+        "the running clock reads {seconds}, outside {before}..={after}"
     );
     Ok(())
 }

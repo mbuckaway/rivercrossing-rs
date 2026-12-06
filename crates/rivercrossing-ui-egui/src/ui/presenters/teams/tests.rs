@@ -477,6 +477,23 @@ fn test_pick_card_given_a_claimed_card_draws_another() -> Result<(), String> {
 }
 
 #[test]
+fn test_pick_card_given_seeds_one_and_two_draws_two_codes() -> Result<(), String> {
+    // Arrange: two fresh rosters, each with its own empty team.
+    let mut first_roster = pooled(4)?;
+    let first_team = add_empty_team(&mut first_roster, "Alpha")?;
+    let mut second_roster = pooled(4)?;
+    let second_team = add_empty_team(&mut second_roster, "Alpha")?;
+
+    // Act
+    let first = pick_card(&mut first_roster, &first_team, 1)?;
+    let second = pick_card(&mut second_roster, &second_team, 2)?;
+
+    // Assert
+    assert_ne!(first, second);
+    Ok(())
+}
+
+#[test]
 fn test_pick_card_given_no_deck_is_refused() -> Result<(), String> {
     // Arrange
     let mut roster = without_deck()?;

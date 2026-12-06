@@ -690,6 +690,65 @@ fn test_edit_rider_on_a_locked_ride_surfaces_the_refusal() -> Result<(), String>
     Ok(())
 }
 
+#[test]
+fn test_edit_rider_given_a_solo_joining_a_full_team_succeeds() -> Result<(), String> {
+    // Arrange: the destination holds 2 riders and the ceiling is 3.
+    let mut roster = pooled(3)?;
+    let solo = add_solo(&mut roster, "Ada", "Lovelace", "101")?;
+    add_pooled_team(
+        &mut roster,
+        "Alpha",
+        &[("Grace", "Hopper", "201"), ("Alan", "Turing", "202")],
+    )?;
+    let values = form(
+        "101",
+        "Ada",
+        "Lovelace",
+        TeamChoice::Team("Alpha".to_owned()),
+    );
+
+    // Act
+    let result = edit_rider(&mut roster, &solo, 0, &values);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    Ok(())
+}
+
+#[test]
+fn test_edit_rider_given_a_pooled_team_move_writes_the_new_plate() -> Result<(), String> {
+    // Arrange: Grace moves from Alpha to Bravo with a new plate.
+    let mut roster = pooled(4)?;
+    let alpha = add_pooled_team(
+        &mut roster,
+        "Alpha",
+        &[("Grace", "Hopper", "201"), ("Alan", "Turing", "202")],
+    )?;
+    let bravo = add_pooled_team(
+        &mut roster,
+        "Bravo",
+        &[("Bo", "One", "301"), ("Cy", "Two", "302")],
+    )?;
+    let values = form(
+        "555",
+        "Grace",
+        "Hopper",
+        TeamChoice::Team("Bravo".to_owned()),
+    );
+
+    // Act
+    let result = edit_rider(&mut roster, &alpha, 0, &values);
+
+    // Assert
+    assert_eq!(result, Ok(()));
+    let moved = entry(&roster, &bravo)?
+        .riders
+        .get(2)
+        .and_then(|rider| rider.plate.clone());
+    assert_eq!(moved, Some("555".to_owned()));
+    Ok(())
+}
+
 // ---------------------------------------------------------- is live move
 
 #[test]
@@ -754,6 +813,18 @@ fn test_is_live_move_given_a_draft_engine_is_false() -> Result<(), String> {
         "Lovelace",
         TeamChoice::Team("Alpha".to_owned()),
     );
+
+    // Assert
+    assert!(!is_live_move(&engine, &values, None));
+    Ok(())
+}
+
+#[test]
+fn test_is_live_move_given_a_solo_choice_that_matches_is_false() -> Result<(), String> {
+    // Arrange: a live ride, and the solo rider keeps the solo choice.
+    let roster = solo_only_roster()?;
+    let engine = running_engine(&roster, &config(EntryMode::Mixed, PlateModel::RiderPooled)?)?;
+    let values = form("101", "Ada", "Lovelace", TeamChoice::Solo);
 
     // Assert
     assert!(!is_live_move(&engine, &values, None));
@@ -1053,6 +1124,33 @@ fn test_delete_message_given_a_multi_rider_team_names_the_team() -> Result<(), S
 
     // Assert
     assert_eq!(message, "Delete \"Alpha\" from this ride?");
+    Ok(())
+}
+
+#[test]
+fn test_delete_message_given_a_one_rider_team_names_the_rider() -> Result<(), String> {
+    // Arrange: a draft team of exactly one rider.
+    let mut roster = pooled(4)?;
+    let id = roster
+        .create_team_entry_of_one(TeamFields {
+            display_name: "Alpha",
+            riders: vec![Rider {
+                first_name: "Ada".to_owned(),
+                last_name: "Lovelace".to_owned(),
+                plate: Some("101".to_owned()),
+                ..Rider::default()
+            }],
+            plate: None,
+            logo_card: None,
+        })
+        .map_err(|error| error.to_string())?;
+    let target = entry(&roster, &id)?;
+
+    // Act
+    let message = delete_message(target);
+
+    // Assert
+    assert_eq!(message, "Delete \"Ada Lovelace\" from this ride?");
     Ok(())
 }
 
