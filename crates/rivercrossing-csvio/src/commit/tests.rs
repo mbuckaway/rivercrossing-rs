@@ -311,6 +311,33 @@ fn test_commit_relay_given_a_new_team_inserts_it_with_its_plate_and_notes() {
     );
 }
 
+#[test]
+fn test_commit_relay_given_a_plated_parsed_member_inserts_a_plateless_rider() {
+    // Arrange
+    let mut roster = roster_of(PlateModel::TeamRelay, Vec::new());
+    let mut preview = preview_on(
+        &roster,
+        &csv("Ada,One,team,Wolves,5,,\nBo,Two,team,Wolves,5,,\n"),
+    );
+    preview.entries[0].riders[0].plate = Some("9".to_owned());
+
+    // Act
+    let report = commit(&mut roster, &preview).expect("the preview commits");
+
+    // Assert
+    assert_eq!(counts(&report), (1, 0, 0, 0, 0));
+    assert_eq!(
+        roster.resolve_plate("5").map(|entry| {
+            entry
+                .riders
+                .iter()
+                .map(|rider| rider.plate.clone())
+                .collect::<Vec<_>>()
+        }),
+        Some(vec![None, None])
+    );
+}
+
 // ============================================================= relay edits
 
 #[test]
@@ -636,6 +663,88 @@ fn test_commit_pooled_given_a_member_on_another_team_moves_it_to_the_target() {
     );
 }
 
+/// Build the pooled roster whose teams own the majority-vote plates.
+fn majority_roster() -> Roster {
+    roster_of(
+        PlateModel::RiderPooled,
+        vec![
+            entry_team(
+                "a",
+                "1",
+                "Alpha",
+                vec![("Ada", "One", Some("1")), ("Bo", "Two", Some("2"))],
+            ),
+            entry_team(
+                "b",
+                "3",
+                "Beta",
+                vec![("Cy", "Three", Some("3")), ("Di", "Four", Some("4"))],
+            ),
+        ],
+    )
+}
+
+/// Return the CSV that lists Beta's member before Alpha's two members.
+fn majority_csv() -> String {
+    csv("Cy,Three,team,Beta,3,,\nAda,One,team,Beta,1,,\nBo,Two,team,Beta,2,,\n")
+}
+
+#[test]
+fn test_commit_pooled_given_a_majority_owner_moves_only_the_minority_rider() {
+    // Arrange
+    let mut roster = majority_roster();
+    let preview = preview_on(&roster, &majority_csv());
+
+    // Act
+    let report = commit(&mut roster, &preview).expect("the preview commits");
+
+    // Assert
+    assert_eq!(counts(&report), (0, 1, 1, 0, 0));
+    assert_eq!(
+        roster
+            .resolve_plate("1")
+            .map(|entry| (entry.key.0.as_str(), entry.riders.len())),
+        Some(("a", 3))
+    );
+}
+
+#[test]
+fn test_commit_pooled_given_a_majority_owner_counts_repeated_members_once() {
+    // Arrange
+    let mut roster = majority_roster();
+    let preview = preview_on(&roster, &majority_csv());
+
+    // Act
+    let report = commit(&mut roster, &preview).expect("the preview commits");
+
+    // Assert
+    assert_eq!(report.moved, 1);
+    assert_eq!(report.updated, 1);
+    assert_eq!(
+        roster.entry_by_key("b").map(|entry| entry.riders.len()),
+        Some(1)
+    );
+}
+
+#[test]
+fn test_commit_pooled_given_a_majority_owner_keeps_the_most_voted_team() {
+    // Arrange
+    let mut roster = majority_roster();
+    let preview = preview_on(&roster, &majority_csv());
+
+    // Act
+    let report = commit(&mut roster, &preview).expect("the preview commits");
+
+    // Assert
+    assert_eq!(counts(&report), (0, 1, 1, 0, 0));
+    assert_eq!(
+        roster
+            .entry_by_key("a")
+            .map(|entry| (entry.display_name.as_str(), entry.riders.len())),
+        Some(("Beta", 3))
+    );
+}
+
 #[test]
 fn test_commit_pooled_given_a_solo_member_joins_the_target_team() {
     let mut roster = roster_of(
@@ -778,6 +887,51 @@ fn test_commit_pooled_given_a_target_team_renames_it_and_updates_the_notes() {
             .map(|entry| (entry.display_name.as_str(), entry.notes.as_str())),
         Some(("Beta", "hi"))
     );
+}
+
+/// Build the pooled roster whose only pending change is a team rename.
+fn rename_only_roster() -> Roster {
+    roster_of(
+        PlateModel::RiderPooled,
+        vec![entry_team(
+            "a",
+            "1",
+            "Alpha",
+            vec![("Ada", "One", Some("1")), ("Bo", "Two", Some("2"))],
+        )],
+    )
+}
+
+/// Return the CSV that renames the target team and changes nothing else.
+fn rename_only_csv() -> String {
+    csv("Ada,One,team,Beta,1,,\nBo,Two,team,Beta,2,,\n")
+}
+
+#[test]
+fn test_commit_pooled_given_a_rename_only_change_counts_one_update() {
+    // Arrange
+    let mut roster = rename_only_roster();
+    let preview = preview_on(&roster, &rename_only_csv());
+
+    // Act
+    let report = commit(&mut roster, &preview).expect("the preview commits");
+
+    // Assert
+    assert_eq!(report.updated, 1);
+    assert_eq!(actions(&report), vec!["update_entry"]);
+}
+
+#[test]
+fn test_commit_pooled_given_a_rename_only_change_reports_one_updated_entry() {
+    // Arrange
+    let mut roster = rename_only_roster();
+    let preview = preview_on(&roster, &rename_only_csv());
+
+    // Act
+    let report = commit(&mut roster, &preview).expect("the preview commits");
+
+    // Assert
+    assert_eq!(counts(&report), (0, 1, 0, 0, 0));
 }
 
 #[test]

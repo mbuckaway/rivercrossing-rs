@@ -3,6 +3,7 @@
 //! Tests for the pure import preview.
 
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use pretty_assertions::assert_eq;
@@ -13,7 +14,8 @@ use rivercrossing_roster::types::{Entry, Rider};
 use rstest::rstest;
 
 use super::{
-    MAX_PREVIEW_BYTES, check_size, full_name, preview, preview_bytes, relay_composition_changed,
+    DataRow, MAX_PREVIEW_BYTES, check_size, converted_team_names, full_name, preview,
+    preview_bytes, relay_composition_changed,
 };
 use crate::error::CsvIoError;
 use crate::header::NO_NAME_COLUMN;
@@ -250,6 +252,16 @@ fn test_preview_given_a_plated_nameless_row_returns_missing_name() {
 #[test]
 fn test_preview_given_a_team_nameless_row_returns_missing_name() {
     let preview = run(&csv(",,team,Alpha,,,\n"));
+
+    assert_eq!(
+        preview.conflicts,
+        vec![conflict(2, ProblemCode::MissingName, "missing name")]
+    );
+}
+
+#[test]
+fn test_preview_given_a_nameless_row_with_a_plate_and_blank_type_returns_missing_name() {
+    let preview = run(&csv(",,,,5,,\n"));
 
     assert_eq!(
         preview.conflicts,
@@ -1066,6 +1078,93 @@ fn test_preview_pooled_given_a_member_owned_by_another_team_on_a_started_ride_re
     );
 }
 
+/// Build the running pooled roster whose teams own the vote plates.
+fn running_vote_roster() -> Roster {
+    roster_of(
+        PlateModel::RiderPooled,
+        RideStatus::Running,
+        vec![
+            team_entry(
+                "team-a",
+                "2",
+                vec![
+                    rider("Ada", "One", Some("2")),
+                    rider("Bo", "Two", Some("3")),
+                ],
+            ),
+            team_entry("team-b", "4", vec![rider("Ed", "Five", Some("4"))]),
+        ],
+    )
+}
+
+/// Return the CSV that lists the minority team's member first.
+fn running_vote_csv() -> String {
+    csv("Ed,Five,team,New,4,,\nAda,One,team,New,2,,\nBo,Two,team,New,3,,\n")
+}
+
+#[test]
+fn test_preview_pooled_given_a_majority_team_target_flags_the_minority_member() {
+    // Arrange
+    let preview = run_on(&running_vote_roster(), &running_vote_csv());
+
+    // Act
+    let rows = problem_rows(&preview.conflicts);
+
+    // Assert
+    assert_eq!(rows, vec![2]);
+}
+
+#[test]
+fn test_preview_pooled_given_a_majority_team_target_counts_repeated_members_once() {
+    // Arrange
+    let preview = run_on(&running_vote_roster(), &running_vote_csv());
+
+    // Act
+    let rows = problem_rows(&preview.conflicts);
+
+    // Assert
+    assert_eq!(rows, vec![2]);
+}
+
+#[test]
+fn test_preview_pooled_given_a_majority_team_target_beats_the_minority() {
+    // Arrange
+    let preview = run_on(&running_vote_roster(), &running_vote_csv());
+
+    // Act
+    let rows = problem_rows(&preview.conflicts);
+
+    // Assert
+    assert_eq!(rows, vec![2]);
+}
+
+/// Build the running pooled roster whose teams each own one vote.
+fn running_tie_roster() -> Roster {
+    roster_of(
+        PlateModel::RiderPooled,
+        RideStatus::Running,
+        vec![
+            team_entry("team-a", "2", vec![rider("Ada", "One", Some("2"))]),
+            team_entry("team-b", "4", vec![rider("Ed", "Five", Some("4"))]),
+        ],
+    )
+}
+
+#[test]
+fn test_preview_pooled_given_a_tied_team_target_keeps_the_first_seen_team() {
+    // Arrange
+    let preview = run_on(
+        &running_tie_roster(),
+        &csv("Ada,One,team,New,2,,\nEd,Five,team,New,4,,\n"),
+    );
+
+    // Act
+    let rows = problem_rows(&preview.conflicts);
+
+    // Assert
+    assert_eq!(rows, vec![3]);
+}
+
 #[test]
 fn test_preview_pooled_given_a_solo_rider_joining_a_team_on_a_started_ride_returns_blocked_reshape()
 {
@@ -1638,7 +1737,47 @@ fn test_preview_pooled_numeric_equal_plates_take_the_rosters_first_wins_pick() {
     assert_eq!(preview.entries[0].plate, "7");
 }
 
+// ==================================================== converted team names
+
+/// Build one team data row with *team_key*.
+fn team_data_row(team_key: &str) -> DataRow {
+    DataRow {
+        row: 2,
+        first_name: String::new(),
+        last_name: String::new(),
+        is_team: true,
+        team_name: team_key.to_owned(),
+        team_key: team_key.to_owned(),
+        plate: String::new(),
+        notes: String::new(),
+        sex: None,
+    }
+}
+
+#[test]
+fn test_preview_converted_team_names_given_one_single_and_one_repeated_key_returns_the_single() {
+    // Arrange
+    let rows = vec![team_data_row("a"), team_data_row("b"), team_data_row("b")];
+    let roster = roster_of(PlateModel::RiderPooled, RideStatus::Draft, Vec::new());
+
+    // Act
+    let converted = converted_team_names(&rows, &roster, convert_only());
+
+    // Assert
+    assert_eq!(converted, BTreeSet::from(["a".to_owned()]));
+}
+
 // ============================================================== the size cap
+
+#[test]
+fn test_preview_max_preview_bytes_is_sixteen_mebibytes() {
+    assert_eq!(MAX_PREVIEW_BYTES, 16 * 1024 * 1024);
+}
+
+#[test]
+fn test_preview_max_preview_bytes_equals_its_expanded_value() {
+    assert_eq!(MAX_PREVIEW_BYTES, 16_777_216);
+}
 
 #[test]
 fn test_preview_check_size_given_an_empty_file_is_under_the_cap() {
