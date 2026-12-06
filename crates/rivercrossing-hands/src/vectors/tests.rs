@@ -272,3 +272,17 @@ fn test_vectors_joker_vector_row_rejects_a_short_card_list() {
         Err(VectorParseError::CardCount { line: 2, count: 4 })
     );
 }
+
+#[test]
+fn test_vectors_joker_third_row_records_the_completing_card() {
+    // Arrange
+    let rows = joker_vector_rows().expect("the committed joker table parses");
+    let row: &JokerVectorRow = rows.get(2).expect("the table holds a third row");
+
+    // Assert
+    assert_eq!(
+        row.cards().to_vec(),
+        ["AS", "KS", "QS", "JS", "JK"].map(card)
+    );
+    assert_eq!(row.expected_joker_codes().to_vec(), vec![card("10S")]);
+}
