@@ -21,6 +21,13 @@
 
 set -uo pipefail
 
+# Keep the host from idle-sleeping while a run is in progress (macOS only).
+# Re-exec under `caffeinate -i`; the guard prevents the re-exec from recursing.
+if [ "$(uname -s)" = "Darwin" ] && [ -z "${MUTANTS_LIMA_CAFFEINATED:-}" ] && command -v caffeinate >/dev/null 2>&1; then
+  export MUTANTS_LIMA_CAFFEINATED=1
+  exec caffeinate -i "$0" "$@"
+fi
+
 INSTANCE="rivercrossing-mutants"
 SCRIPT_DIR="$(dirname "${BASH_SOURCE[0]}")"
 LIMA_YAML="${SCRIPT_DIR}/lima.yaml"
