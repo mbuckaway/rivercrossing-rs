@@ -176,6 +176,35 @@ fn test_laps_leaderboard_top_past_the_field_returns_every_row() {
 // ------------------------------------------------------------------- draws
 
 #[test]
+fn test_laps_leaderboard_equal_time_different_laps_keeps_places_apart() {
+    // Arrange
+    let field = twelve_lap_field();
+
+    // Act
+    let placed = laps_leaderboard(&field, field.len());
+
+    // Assert
+    assert_eq!(
+        places(&placed),
+        vec![
+            Some(1),
+            Some(2),
+            Some(3),
+            Some(4),
+            Some(5),
+            Some(6),
+            Some(7),
+            Some(8),
+            Some(9),
+            Some(10),
+            Some(11),
+            Some(12),
+        ]
+    );
+    assert_eq!(flags(&placed), vec![false; 12]);
+}
+
+#[test]
 fn test_laps_leaderboard_equal_laps_and_time_flags_a_draw() {
     let first = result("1", 5, 100.0);
     let second = result("2", 5, 100.0);
