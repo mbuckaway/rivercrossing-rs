@@ -386,6 +386,16 @@ fn test_shoe_replay_advances_the_cycle_before_dealing() {
 }
 
 #[test]
+fn test_shoe_replay_total_mode_drains_the_joker_budget() {
+    // Act
+    let replayed = Shoe::replay(1, 2, 7, 0, 2, JokersMode::Total).expect("the replay works");
+
+    // Assert
+    assert_eq!(replayed.remaining(), 52);
+    assert_eq!(replayed.jokers_in_cycle(), 0);
+}
+
+#[test]
 fn test_shoe_replay_rejects_a_bad_config() {
     // Act
     let result = Shoe::replay(0, 0, 0, 0, 1, JokersMode::PerDeck).map(|_shoe| ());
