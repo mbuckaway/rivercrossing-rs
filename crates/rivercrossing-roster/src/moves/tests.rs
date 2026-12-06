@@ -1030,6 +1030,18 @@ fn test_add_rider_to_team_at_max_size_refuses_verbatim() {
 }
 
 #[test]
+fn test_add_rider_to_team_filling_the_team_to_max_succeeds() {
+    let mut roster = pooled_of_size(2);
+    let team = team_of_one(&mut roster, "Team A");
+
+    roster
+        .add_rider_to_team(named("Bo", Some("2")), &team)
+        .expect("a team filling exactly to max is admitted");
+
+    assert_eq!(stored(&roster, &team).riders.len(), 2);
+}
+
+#[test]
 fn test_add_rider_to_team_given_an_already_placed_rider_refuses() {
     let mut roster = pooled();
     let team_a = team(&mut roster, "Team A", &[("Alex", "1"), ("Bo", "2")]);
