@@ -2,19 +2,19 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
 # Run tools/mutants/mutants.sh inside a Lima VM with hard CPU/RAM caps.
-# The VM instance is ephemeral by default: it is created, used, then deleted
-# (removing its ~40 GiB disk) on both success and failure.
+# The VM is kept after the run by default; pass --remove to delete it (and its
+# ~40 GiB disk) on exit. Use `cleanup` to delete a VM kept from a prior run.
 #
 # The Ubuntu cloud image is downloaded once into a cache owned by this script
 # (not Lima's own cache) and reused on later runs; the digest is verified.
 #
-# Usage: mutants-lima.sh [--cpus N] [--memory G] [--keep] [cache] [cleanup] [args...]
+# Usage: mutants-lima.sh [--cpus N] [--memory G] [--remove] [cache] [cleanup] [args...]
 #
 #   --cpus N     guest CPUs (default 4)
 #   --memory G   guest RAM in GiB (default 8)
-#   --keep       leave the instance running after the run
+#   --remove     delete the instance (and its disk) after the run
 #   cache        download/verify the cached image and exit (no VM)
-#   cleanup      force-delete the instance and exit
+#   cleanup      delete the instance and exit
 #
 # Every other argument is forwarded to tools/mutants/mutants.sh.
 # No `set -e`; every exit code is checked explicitly (CODINGSTANDARDS-SHELL.md).
@@ -50,7 +50,7 @@ IMAGE_PATH="${CACHE_DIR}/${IMAGE_NAME}"
 
 CPUS=4
 MEMORY=8
-KEEP=0
+REMOVE=0
 CPUS_GIVEN=0
 MEMORY_GIVEN=0
 FORWARD=()
@@ -111,7 +111,11 @@ while [ "$#" -gt 0 ]; do
       shift 2
       ;;
     --keep)
-      KEEP=1
+      # Keeping the VM is now the default; accepted for compatibility.
+      shift
+      ;;
+    --remove)
+      REMOVE=1
       shift
       ;;
     *)
@@ -154,8 +158,8 @@ fi
 # Fetch (or reuse) the cached image before touching the VM.
 ensure_image
 
-# Ephemeral by default: remove the instance (and its disk) on exit.
-if [ "$KEEP" -eq 0 ]; then
+# Keep the VM by default; --remove deletes the instance (and its disk) on exit.
+if [ "$REMOVE" -eq 1 ]; then
   trap 'limactl delete --force rivercrossing-mutants' EXIT
 fi
 

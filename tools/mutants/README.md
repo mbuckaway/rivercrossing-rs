@@ -77,24 +77,24 @@ with `--iterate`.
 ## Resource-limited run (Lima)
 
 Run the whole harness inside a Lima VM with **hard** CPU and RAM ceilings, so the host
-stays responsive. The VM is ephemeral by default — created, used, then deleted (its
-~40 GiB disk removed) on success or failure:
+stays responsive. The VM is **kept after the run by default** (its provisioned toolchain
+and warm target are reused next time); pass `--remove` to delete it and its ~40 GiB disk:
 
 ```bash
-tools/mutants/mutants-lima.sh run -p rivercrossing-cards   # create → run → delete
-tools/mutants/mutants-lima.sh run --cpus 6 --memory 12     # hold to 6 cores / 12 GiB
-tools/mutants/mutants-lima.sh run --keep -p rivercrossing-cards   # keep the VM for reuse
-tools/mutants/mutants-lima.sh cache                        # download/verify the image once (no VM)
-tools/mutants/mutants-lima.sh cleanup                      # reclaim a disk left behind
+tools/mutants/mutants-lima.sh run -p rivercrossing-cards        # create → run (VM kept)
+tools/mutants/mutants-lima.sh run --cpus 6 --memory 12          # hold to 6 cores / 12 GiB
+tools/mutants/mutants-lima.sh run --remove -p rivercrossing-cards   # delete the VM afterward
+tools/mutants/mutants-lima.sh cache                             # download/verify the image once (no VM)
+tools/mutants/mutants-lima.sh cleanup                           # delete a VM kept from a prior run
 ```
 
 - `--cpus N` (default 4) and `--memory GiB` (default 8) set the guest's hard caps.
-- `--keep` skips the delete, keeping the VM (and its provisioned toolchain + warm
-  target) for fast repeat runs and `--iterate` resume.
-- `cleanup` force-deletes the instance; use it if a run is hard-killed (`kill -9`)
-  and leaves the disk behind.
+- The VM is kept by default, so repeat runs reuse the provisioned toolchain and warm target.
+- `--remove` deletes the instance (and its disk) after the run.
+- `cleanup` deletes a VM kept from a prior run; use it if a run was hard-killed
+  (`kill -9`) and left the disk behind.
 - Results land in `target/mutants-lima/` on the host (not inside the VM), so they
-  survive the default cleanup and `--iterate` resume still works.
+  survive VM removal and `--iterate` resume still works.
 - The Ubuntu cloud image is downloaded once into the harness's own cache
   (`~/Library/Caches/rivercrossing-mutants/` on macOS,
   `${XDG_CACHE_HOME:-$HOME/.cache}/rivercrossing-mutants` elsewhere, overridable with
@@ -103,8 +103,7 @@ tools/mutants/mutants-lima.sh cleanup                      # reclaim a disk left
   VM. The image is pinned to an immutable dated Ubuntu release so the digest stays
   stable; a corrupt cache is discarded and re-fetched.
 - Stop `traillens-ci` first — the two VMs share the host's RAM.
-- The ephemeral default re-provisions the toolchain and cold-builds each run; use
-  `--keep` to avoid that cost.
+- `--keep` is accepted for compatibility but is now the default.
 
 ## `--in-place` recovery
 
