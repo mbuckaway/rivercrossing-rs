@@ -16,7 +16,7 @@ use rivercrossing_roster::types::{Entry, Rider};
 use rivercrossing_store::Store;
 use rstest::rstest;
 
-use super::exports::ExportKind;
+use super::exports::{ExportKind, count_value};
 use super::{
     AppState, ExportPresence, LoadedRide, NativeTask, PendingNative, RiderSelection, SetupRadios,
     new_ride_seed, open_failure,
@@ -5401,4 +5401,268 @@ fn test_open_failure_given_no_dialog_names_it() {
 
     // Assert
     assert_eq!(note, "the notice could not open: no dialog is open");
+}
+
+// ------------------------------------------------- export kind and its naming
+
+#[rstest]
+#[case(ExportKind::Html, "html")]
+#[case(ExportKind::Pdf, "pdf")]
+#[case(ExportKind::Poster, "poster")]
+#[case(ExportKind::PosterHtml, "poster_html")]
+#[case(ExportKind::Csv, "csv")]
+fn test_export_kind_as_str_returns_the_stable_key(
+    #[case] kind: ExportKind,
+    #[case] expected: &str,
+) {
+    // Act
+    let key = kind.as_str();
+
+    // Assert
+    assert_eq!(key, expected);
+}
+
+#[rstest]
+#[case(CommandId::ExportHtml, ExportKind::Html)]
+#[case(CommandId::ExportPdf, ExportKind::Pdf)]
+#[case(CommandId::ExportPoster, ExportKind::Poster)]
+#[case(CommandId::ExportPosterHtml, ExportKind::PosterHtml)]
+#[case(CommandId::ExportCsv, ExportKind::Csv)]
+fn test_export_kind_from_command_returns_the_started_export(
+    #[case] command: CommandId,
+    #[case] expected: ExportKind,
+) {
+    // Act
+    let kind = ExportKind::from_command(command);
+
+    // Assert
+    assert_eq!(kind, Some(expected));
+}
+
+#[test]
+fn test_export_kind_from_command_given_a_non_export_command_returns_none() {
+    // Act
+    let kind = ExportKind::from_command(CommandId::BackupNow);
+
+    // Assert
+    assert_eq!(kind, None);
+}
+
+#[rstest]
+#[case(ExportKind::Html, "html")]
+#[case(ExportKind::PosterHtml, "html")]
+#[case(ExportKind::Pdf, "pdf")]
+#[case(ExportKind::Poster, "pdf")]
+#[case(ExportKind::Csv, "csv")]
+fn test_export_kind_extension_returns_the_picker_suffix(
+    #[case] kind: ExportKind,
+    #[case] expected: &str,
+) {
+    // Act
+    let extension = kind.extension();
+
+    // Assert
+    assert_eq!(extension, expected);
+}
+
+#[rstest]
+#[case(ExportKind::Html, "gorba-epic-2026-results.html")]
+#[case(ExportKind::Pdf, "gorba-epic-2026-results.pdf")]
+#[case(ExportKind::Poster, "gorba-epic-2026-podium.pdf")]
+#[case(ExportKind::PosterHtml, "gorba-epic-2026-podium.html")]
+#[case(ExportKind::Csv, "gorba-epic-2026-standings.csv")]
+fn test_export_kind_default_file_name_slugs_the_ride_and_the_tail(
+    #[case] kind: ExportKind,
+    #[case] expected: &str,
+) {
+    // Act
+    let name = kind.default_file_name("gorba-epic-2026");
+
+    // Assert
+    assert_eq!(name, expected);
+}
+
+#[test]
+fn test_count_value_given_a_padded_number_returns_it() {
+    // Act
+    let value = count_value(" 12 ");
+
+    // Assert
+    assert_eq!(value, 12);
+}
+
+#[test]
+fn test_count_value_given_a_non_number_returns_zero() {
+    // Act
+    let value = count_value("n/a");
+
+    // Assert
+    assert_eq!(value, 0);
+}
+
+#[test]
+fn test_open_publish_labels_the_default_kind_and_status() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    state.open_publish();
+
+    // Assert
+    assert_eq!(state.dialogs.field("wp_kind_choice"), Some("Full results"));
+    assert_eq!(state.dialogs.field("wp_status_choice"), Some("Draft"));
+}
+
+#[test]
+fn test_open_publish_labels_the_podium_kind() {
+    // Arrange
+    let mut state = empty_state();
+    state.settings.wp_kind = "podium".to_owned();
+
+    // Act
+    state.open_publish();
+
+    // Assert
+    assert_eq!(
+        state.dialogs.field("wp_kind_choice"),
+        Some("Podium results")
+    );
+}
+
+#[test]
+fn test_export_file_name_given_a_loaded_ride_names_the_results_page() -> Result<(), String> {
+    // Arrange
+    let mut state = empty_state();
+    state.ride = loaded_ride(RidePhase::Draft)?;
+
+    // Act
+    let name = state.export_file_name(ExportKind::Html);
+
+    // Assert
+    assert_eq!(name, "gorba-epic-2026-results.html");
+    Ok(())
+}
+
+#[test]
+fn test_export_file_name_given_no_ride_falls_back_to_results() {
+    // Arrange
+    let state = empty_state();
+
+    // Act
+    let name = state.export_file_name(ExportKind::Html);
+
+    // Assert
+    assert_eq!(name, "results-results.html");
+}
+
+#[test]
+fn test_open_simulation_given_a_saved_interval_seeds_it() {
+    // Arrange
+    let mut state = empty_state();
+    state.settings.sim_interval = 90;
+
+    // Act
+    state.open_simulation();
+
+    // Assert
+    assert_eq!(state.dialogs.field("interval_spin"), Some("90"));
+}
+
+#[test]
+fn test_open_simulation_given_no_saved_interval_seeds_the_computed_default() {
+    // Arrange
+    let mut state = empty_state();
+    state.settings.sim_interval = 0;
+
+    // Act
+    state.open_simulation();
+
+    // Assert
+    assert_eq!(state.dialogs.field("interval_spin"), Some("45"));
+}
+
+/// Return a state with an empty SOLO draft ride, ready for the solo generator.
+fn solo_draft_state() -> Result<AppState, String> {
+    let roster = Roster::new(EntryMode::Solo, 4, PlateModel::RiderPooled, Some(SEED))
+        .map_err(|error| error.to_string())?;
+    let mut state = state_with_roster(RidePhase::Draft, &roster)?;
+    let ride = state
+        .ride
+        .as_mut()
+        .ok_or_else(|| "the fixture ride is not open".to_owned())?;
+    ride.config.entry_mode = EntryMode::Solo;
+    Ok(state)
+}
+
+#[test]
+fn test_generate_sim_riders_given_a_solo_ride_creates_only_solo_entries() -> Result<(), String> {
+    // Arrange
+    let mut state = solo_draft_state()?;
+    state.open_simulation();
+    set_fields(
+        &mut state,
+        &[
+            ("riders_spin", "4"),
+            ("teams_spin", "1"),
+            ("solo_spin", "2"),
+        ],
+    )?;
+
+    // Act
+    state.generate_sim_riders()?;
+
+    // Assert
+    let kinds: Vec<EntryType> = state
+        .ride
+        .as_ref()
+        .map(|ride| {
+            ride.roster
+                .entries()
+                .iter()
+                .map(|entry| entry.kind)
+                .collect()
+        })
+        .unwrap_or_default();
+    assert_eq!(kinds, vec![EntryType::Solo; 4]);
+    Ok(())
+}
+
+#[test]
+fn test_set_sim_progress_stores_the_fraction_and_the_status() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    state.set_sim_progress(0.5);
+
+    // Assert
+    assert_eq!(state.sim_progress, 0.5);
+    assert_eq!(state.sim_status, "Simulated 50% of crossings");
+}
+
+#[test]
+fn test_set_sim_progress_given_above_one_clamps_the_fraction() {
+    // Arrange
+    let mut state = empty_state();
+
+    // Act
+    state.set_sim_progress(2.0);
+
+    // Assert
+    assert_eq!(state.sim_progress, 1.0);
+    assert_eq!(state.sim_status, "Simulated 100% of crossings");
+}
+
+#[test]
+fn test_build_export_stamps_the_generated_footer() -> Result<(), String> {
+    // Arrange
+    let mut state = empty_state();
+    state.ride = loaded_ride(RidePhase::Finished)?;
+
+    // Act
+    let input = state.build_export()?;
+
+    // Assert
+    assert!(input.generated.starts_with("Generated "));
+    Ok(())
 }
