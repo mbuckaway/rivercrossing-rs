@@ -2299,6 +2299,28 @@ fn test_on_course_counts_active_entries_with_an_odd_lap_count() {
 }
 
 #[test]
+fn test_on_course_counts_each_entry_with_one_lap() {
+    // Arrange
+    let mut fixture = running_fixture();
+    let _ = fixture.engine.record_crossing("12", Some(at(10, 2, 0)));
+    let _ = fixture.engine.record_crossing("34", Some(at(10, 3, 0)));
+
+    // Act / Assert
+    assert_eq!(fixture.engine.on_course(), 2);
+}
+
+#[test]
+fn test_on_course_counts_a_two_entry_field_with_one_lap_each() {
+    // Arrange
+    let mut fixture = running_entries(vec![solo_entry("56"), solo_entry("78")]);
+    let _ = fixture.engine.record_crossing("56", Some(at(10, 2, 0)));
+    let _ = fixture.engine.record_crossing("78", Some(at(10, 3, 0)));
+
+    // Act / Assert
+    assert_eq!(fixture.engine.on_course(), 2);
+}
+
+#[test]
 fn test_on_course_excludes_a_dnf_entry() {
     // Arrange
     let mut dnf = solo_entry("12");
@@ -6153,6 +6175,48 @@ fn test_void_card_of_an_uncredited_card_is_refused() {
 }
 
 #[test]
+fn test_void_card_given_another_entries_held_card_returns_the_uncredited_error() {
+    // Arrange
+    let mut fixture = running_fixture();
+    let _ = record_at(&mut fixture, "12", at(10, 30, 0));
+    let _ = record_at(&mut fixture, "12", at(10, 31, 0));
+    let held = fixture.engine.held_crossings()[0].card.clone();
+
+    // Act
+    let outcome = fixture.engine.void_card("34", &held, "wrong card dealt");
+
+    // Assert
+    assert_eq!(
+        outcome,
+        Err(illegal(&format!(
+            "no dealt card {} credited to 34",
+            held.code()
+        )))
+    );
+}
+
+#[test]
+fn test_void_card_given_a_held_card_on_the_other_entry_returns_the_uncredited_error() {
+    // Arrange
+    let mut fixture = running_fixture();
+    let _ = record_at(&mut fixture, "34", at(10, 30, 0));
+    let _ = record_at(&mut fixture, "34", at(10, 31, 0));
+    let held = fixture.engine.held_crossings()[0].card.clone();
+
+    // Act
+    let outcome = fixture.engine.void_card("12", &held, "wrong card dealt");
+
+    // Assert
+    assert_eq!(
+        outcome,
+        Err(illegal(&format!(
+            "no dealt card {} credited to 12",
+            held.code()
+        )))
+    );
+}
+
+#[test]
 fn test_void_card_with_an_empty_reason_is_refused() {
     // Arrange
     let mut fixture = running_fixture();
@@ -6611,6 +6675,36 @@ fn test_move_rider_team_to_team_credits_a_restored_short_lap_with_hold_off() {
     assert_eq!(
         fixture.engine.credited_cards(&beta),
         vec![first, short_card]
+    );
+}
+
+#[test]
+fn test_move_rider_team_to_team_credits_a_restored_lap_at_the_minimum() {
+    // Arrange
+    let mut fixture = pooled_running_with(min_lap_config(300), two_team_pooled());
+    let alpha = key(&fixture.roster, "1");
+    let beta = key(&fixture.roster, "3");
+    let _ = record_at(&mut fixture, "2", at(10, 30, 0));
+    let first = dealt_card(&fixture, &fixture.engine.crossings()[0]);
+    let _ = record_at(&mut fixture, "2", at(10, 35, 0));
+    let restored_card = dealt_card(&fixture, &fixture.engine.crossings()[1]);
+    fixture
+        .engine
+        .void_crossing(&alpha, 2, "double entry")
+        .expect("the crossing is live");
+    fixture.engine.stop().expect("the ride is running");
+
+    // Act
+    fixture
+        .engine
+        .move_rider("2", "Team B", "rider swapped teams")
+        .expect("the ride is stopped");
+
+    // Assert
+    assert_eq!(fixture.engine.held_crossings(), vec![]);
+    assert_eq!(
+        fixture.engine.credited_cards(&beta),
+        vec![first, restored_card]
     );
 }
 
@@ -8835,6 +8929,24 @@ fn test_snapshot_reports_the_team_kind() {
 }
 
 #[test]
+fn test_snapshot_kind_solo_as_str_returns_solo() {
+    // Act
+    let spelling = SnapshotKind::Solo.as_str();
+
+    // Assert
+    assert_eq!(spelling, "solo");
+}
+
+#[test]
+fn test_snapshot_kind_team_as_str_returns_team() {
+    // Act
+    let spelling = SnapshotKind::Team.as_str();
+
+    // Assert
+    assert_eq!(spelling, "team");
+}
+
+#[test]
 fn test_snapshot_reports_no_tiebreak_card_before_a_finish() {
     // Arrange
     let fixture = default_fixture();
@@ -9374,6 +9486,31 @@ fn test_finish_given_fifty_three_tied_entries_draws_the_extra_from_a_second_deck
             .count(),
         53
     );
+    assert_eq!(
+        fixture
+            .engine
+            .snapshot()
+            .iter()
+            .find(|entry| entry.plate == "53")
+            .map(|entry| entry.tiebreak_card.clone()),
+        Some(expected_extra)
+    );
+}
+
+#[test]
+fn test_finish_given_an_odd_seed_flips_the_extra_deck_seed() {
+    // Arrange
+    let seed = SEED + 1;
+    let mut fixture = fixture_with_seed(fixture_config(), FakeRoster::new(tied_field(53)), seed);
+    fixture.engine.start(None).expect("the roster is ready");
+
+    // Act
+    fixture.engine.finish(&[]).expect("the ride is running");
+
+    // Assert
+    let expected_extra = high_card_draw((seed ^ TIEBREAK_XOR) ^ 1, 1)
+        .first()
+        .cloned();
     assert_eq!(
         fixture
             .engine

@@ -187,6 +187,26 @@ fn test_estimate_cards_needed_given_a_lap_count_above_u32_returns_none() {
 }
 
 #[test]
+fn test_estimate_cards_needed_given_a_single_rider_and_a_huge_speed_returns_none() {
+    let result = estimate_cards_needed(&config(), &single_rider_field(), 1.0e10);
+
+    assert_eq!(result, None);
+}
+
+#[test]
+fn test_estimate_cards_needed_given_exactly_u32_max_laps_returns_the_lap_count() {
+    let config = RideConfig {
+        lap_km: ONE_SECOND_LAP_KM,
+        planned_duration_s: u32::MAX,
+        ..config()
+    };
+
+    let result = estimate_cards_needed(&config, &single_rider_field(), ONE_SECOND_LAP_SPEED_KMH);
+
+    assert_eq!(result, Some(u32::MAX));
+}
+
+#[test]
 fn test_estimate_cards_needed_given_a_product_above_u32_returns_none() {
     let result = estimate_cards_needed(&config(), &two_rider_field(), 3.0e9);
 
@@ -242,6 +262,30 @@ fn test_check_card_sufficiency_given_each_boundary_returns_its_verdict(
             shoe_cards: DEFAULT_SHOE_CARDS,
             expected: u32::try_from(planned_duration_s).expect("the duration is positive"),
             verdict,
+        })
+    );
+}
+
+#[test]
+fn test_check_card_sufficiency_given_a_shoe_at_twice_the_demand_returns_ok() {
+    let config = RideConfig::new(RideConfigParams {
+        lap_km: ONE_SECOND_LAP_KM,
+        planned_duration_s: 26,
+        deck_count: 1,
+        jokers_per_deck: 0,
+        jokers_mode: "total".to_owned(),
+        ..params()
+    })
+    .expect("the fixture params are valid");
+
+    let result = check_card_sufficiency(&config, &single_rider_field(), ONE_SECOND_LAP_SPEED_KMH);
+
+    assert_eq!(
+        result,
+        Some(CardCheck {
+            shoe_cards: 52,
+            expected: 26,
+            verdict: Sufficiency::Ok,
         })
     );
 }
