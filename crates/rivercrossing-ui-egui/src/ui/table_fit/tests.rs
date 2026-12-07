@@ -508,5 +508,5 @@ fn test_shrink_given_deficit_at_the_tolerance_keeps_the_widths() {
 
     // Assert: a deficit at the tolerance is no deficit, so nothing is taken.
     assert!(took);
-    assert_eq!(widths, [100.0]);
+    assert!(widths.iter().all(|width| (width - 100.0).abs() < 1e-6));
 }

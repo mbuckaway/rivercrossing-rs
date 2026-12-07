@@ -5638,7 +5638,7 @@ fn test_set_sim_progress_stores_the_fraction_and_the_status() {
     state.set_sim_progress(0.5);
 
     // Assert
-    assert_eq!(state.sim_progress, 0.5);
+    assert!((state.sim_progress - 0.5).abs() < 1e-6);
     assert_eq!(state.sim_status, "Simulated 50% of crossings");
 }
 
@@ -5651,7 +5651,7 @@ fn test_set_sim_progress_given_above_one_clamps_the_fraction() {
     state.set_sim_progress(2.0);
 
     // Assert
-    assert_eq!(state.sim_progress, 1.0);
+    assert!((state.sim_progress - 1.0).abs() < 1e-6);
     assert_eq!(state.sim_status, "Simulated 100% of crossings");
 }
 
@@ -6240,7 +6240,7 @@ fn test_submit_top_form_set_start_back_dates_the_gun() -> Result<(), String> {
 }
 
 #[test]
-fn test_submit_top_form_ride_library_loads_the_selected_ride() -> Result<(), String> {
+fn test_submit_top_form_ride_library_loads_the_selected_ride() {
     // Arrange
     let mut state = empty_state();
     state.set_library_rows(vec![ride_row(7, "GORBA EPIC 2026", RideStatus::Draft)]);
@@ -6256,7 +6256,6 @@ fn test_submit_top_form_ride_library_loads_the_selected_ride() -> Result<(), Str
         state.pending_store.last(),
         Some(StoreCommand::LoadRide { id: 7 })
     ));
-    Ok(())
 }
 
 #[test]

@@ -657,7 +657,11 @@ fn test_gate_shutdown_with_a_server_removes_the_record_and_socket()
     let mut records: Vec<String> = std::fs::read_dir(dir.path())?
         .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
         .collect::<Result<Vec<String>, std::io::Error>>()?;
-    records.retain(|name| name.ends_with(".json") || name.ends_with(".sock"));
+    records.retain(|name| {
+        std::path::Path::new(name)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("sock"))
+    });
     assert_eq!(records, Vec::<String>::new());
     Ok(())
 }
