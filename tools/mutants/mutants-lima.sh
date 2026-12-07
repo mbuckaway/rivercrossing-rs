@@ -192,6 +192,9 @@ else
   esac
 fi
 
+# SC2016 is intentional: this single-quoted script is expanded by the guest
+# shell, not the host shell.
+# shellcheck disable=SC2016
 limactl shell "$INSTANCE" -- /bin/bash -lc 'set -euo pipefail
 repo=$1; shift
 cd "$repo"
