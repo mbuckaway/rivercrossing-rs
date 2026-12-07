@@ -1,0 +1,32 @@
+# cargo-mutants configuration — LOCAL-ONLY mutation testing of the unit sweep.
+# Read from .cargo/mutants.toml at the workspace root; parsed with deny_unknown_fields
+# (a typo'd key is a hard error). Not wired into CI.
+
+# Run each mutant against the `unit` nextest profile (kind(lib) | kind(bin)) — the
+# same sweep the per-PR gate runs. `cargo test` is NOT used: it would also run the
+# egui_kittest snapshot binary and the functional/window smokes.
+test_tool = "nextest"
+
+# Appended to every cargo invocation: pin the committed lockfile and select the
+# `unit` nextest profile. (cargo-mutants' own `profile` key would set a *cargo*
+# build profile, not the nextest test profile.) `cargo mutants --check` is
+# unsupported with this config because `-P unit` is not a `cargo check` flag.
+additional_cargo_args = ["--locked", "-P", "unit"]
+
+# Mutate only what the unit sweep is supposed to cover: mirror
+# COVERAGE_IGNORE_PATTERNS in scripts/validate-rust.sh (entry points, the eframe
+# shell app, the egui view/widget-id layer, and the WordPress network adapter).
+# Test modules (src/**/tests.rs) and tests/ targets are already skipped by the tool.
+exclude_globs = [
+  "apps/rivercrossing/src/main.rs",
+  "xtask/src/main.rs",
+  "crates/rivercrossing-ui-egui/src/ui/app.rs",
+  "crates/rivercrossing-ui-egui/src/ui/views/**/*.rs",
+  "crates/rivercrossing-ui-egui/src/ui/ids.rs",
+  "crates/rivercrossing-wordpress/src/transport.rs",
+]
+
+# Results land under /target/ (already git-ignored) instead of ./mutants.out.
+# Timeouts use the tool defaults (>=20s, 5x the unmutated baseline); pass --timeout
+# on the command line if a mutant hangs.
+output = "target/mutants"
