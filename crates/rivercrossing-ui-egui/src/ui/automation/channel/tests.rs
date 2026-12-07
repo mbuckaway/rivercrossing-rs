@@ -3,12 +3,19 @@
 //! Unit tests for the live channel's `ui.resize` seam: the viewport-side parser and the resize
 //! reply, so the Tier B smoke no longer has to drive `ui.resize` to exercise them.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use craft::automation::args::ControlOptions;
 use craft::automation::control::Reply;
 use craft::egui::Context;
+use craft::ui::contract::{Bind, Show as _};
+use craft::ui::runtime::windows::WindowHost;
+use craft::ui::testing::Fixture;
+use craft::ui::text::TextField;
 use serde_json::{Map, Value, json};
 
-use super::{ControlConfig, command_reply, dimension, resize};
+use super::{ControlConfig, candidates, command_reply, dimension, resize, type_text};
 use crate::ui::state::AppState;
 
 /// The parsed object of `value`, or a panic when the test built a non-object.
@@ -290,4 +297,69 @@ fn test_command_reply_given_params_without_a_string_name_refuses_them() {
         json!({"ok": false, "error": "ui.command needs a string `name`"})
     );
     assert!(!close);
+}
+
+#[test]
+fn test_command_reply_given_app_quit_replies_bye_and_closes() {
+    // Arrange
+    let mut state = AppState::blank();
+    let mut close = false;
+
+    // Act
+    let reply = command_reply(&mut state, &json!({"name": "app_quit"}), &mut close);
+
+    // Assert
+    assert_eq!(
+        reply_value(reply),
+        json!({"ok": true, "result": {"bye": true}})
+    );
+    assert!(close);
+}
+
+// ---------------------------------------------------------------- ui.type
+
+#[test]
+fn test_type_text_given_a_labelled_field_types_the_text() {
+    // Arrange
+    let buffer = Rc::new(RefCell::new(String::new()));
+    let field_buffer = Rc::clone(&buffer);
+    let mut fixture = Fixture::new(move |ui| {
+        let mut text = field_buffer.borrow_mut();
+        TextField::new("Plate", Bind::bound(&mut *text)).show(ui);
+    });
+    fixture.idle(2);
+
+    // Act
+    let reply = type_text(
+        &json!({"text": "AB", "selector": {"role": "TextInput", "label": "Plate"}}),
+        &WindowHost::of(fixture.ctx()),
+        fixture.ctx(),
+    );
+    fixture.run_injected();
+
+    // Assert
+    assert!(matches!(reply, Reply::AfterInput));
+    assert_eq!(*buffer.borrow(), "AB");
+}
+
+// ------------------------------------------------------------- candidates
+
+#[test]
+fn test_candidates_given_a_button_reports_its_role_and_label() {
+    // Arrange
+    let mut fixture = Fixture::new(|ui| {
+        let _ = ui.button("Start Ride");
+    });
+    fixture.idle(2);
+
+    // Act
+    let nodes = candidates(fixture.ctx());
+
+    // Assert
+    assert!(
+        nodes
+            .iter()
+            .any(|node| node.role == "Button" && node.label.as_deref() == Some("Start Ride")),
+        "{nodes:?}"
+    );
 }

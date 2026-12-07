@@ -311,3 +311,88 @@ fn test_best_hand_on_five_cards_equals_eval5(#[case] index: usize) {
     // Assert
     assert_eq!(key(&best), key(&five));
 }
+
+#[test]
+fn test_best_hand_equal_scoring_candidates_keep_the_first() {
+    // Act
+    let hand = best_hand(&cards(&["9C", "9D", "8H", "7S", "6C", "5D"]));
+
+    // Assert
+    assert_eq!(hand.cls(), HandClass::Straight);
+    assert_eq!(hand.tiebreak().to_vec(), vec![5, 9]);
+    assert_eq!(
+        codes_of(hand.best5()),
+        codes_of(&cards(&["9D", "8H", "7S", "6C", "5D"]))
+    );
+}
+
+#[test]
+fn test_best_hand_straight_flush_prefers_the_higher_high_card() {
+    // Arrange
+    // The extra king keeps the best diamond flush off the 6-10 straight, and
+    // the diamonds come before the clubs so the plain straight draws mixed
+    // suits. Without both, the flush or straight candidate could recreate the
+    // 10-high straight flush and hide the straight-flush choice.
+    let pool = cards(&[
+        "6D", "7D", "8D", "9D", "10D", "5C", "6C", "7C", "8C", "9C", "KD",
+    ]);
+
+    // Act
+    let hand = best_hand(&pool);
+
+    // Assert
+    assert_eq!(hand.cls(), HandClass::StraightFlush);
+    assert_eq!(hand.tiebreak().to_vec(), vec![5, 10]);
+    assert_eq!(
+        codes_of(hand.best5()),
+        codes_of(&cards(&["10D", "9D", "8D", "7D", "6D"]))
+    );
+}
+
+#[test]
+fn test_best_hand_equal_straight_flushes_keep_the_first_suit() {
+    // Arrange
+    let pool = cards(&["5C", "6C", "7C", "8C", "9C", "5D", "6D", "7D", "8D", "9D"]);
+
+    // Act
+    let hand = best_hand(&pool);
+
+    // Assert
+    assert_eq!(hand.cls(), HandClass::StraightFlush);
+    assert_eq!(hand.tiebreak().to_vec(), vec![5, 9]);
+    assert_eq!(
+        codes_of(hand.best5()),
+        codes_of(&cards(&["9C", "8C", "7C", "6C", "5C"]))
+    );
+}
+
+#[test]
+fn test_best_hand_flush_prefers_the_higher_rank_vector() {
+    // Arrange
+    let pool = cards(&[
+        "2C", "3C", "4C", "5C", "7C", "2D", "3D", "4D", "5D", "9D", "KS",
+    ]);
+
+    // Act
+    let hand = best_hand(&pool);
+
+    // Assert
+    assert_eq!(hand.cls(), HandClass::Flush);
+    assert_eq!(hand.tiebreak().to_vec(), vec![5, 9, 5, 4, 3, 2]);
+}
+
+#[test]
+fn test_best_hand_equal_flushes_keep_the_first_suit() {
+    // Arrange
+    let pool = cards(&["2C", "3C", "4C", "5C", "7C", "2D", "3D", "4D", "5D", "7D"]);
+
+    // Act
+    let hand = best_hand(&pool);
+
+    // Assert
+    assert_eq!(hand.cls(), HandClass::Flush);
+    assert_eq!(
+        codes_of(hand.best5()),
+        codes_of(&cards(&["7C", "5C", "4C", "3C", "2C"]))
+    );
+}

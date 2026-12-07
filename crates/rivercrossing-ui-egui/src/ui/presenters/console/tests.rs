@@ -373,6 +373,23 @@ fn test_undo_given_nothing_to_undo_only_notices() -> Result<(), String> {
     Ok(())
 }
 
+#[test]
+fn test_undo_given_a_finished_ride_only_notices() -> Result<(), String> {
+    // Arrange: a finished ride keeps its crossing, but undo is closed.
+    let (mut engine, _roster) = engine_in(Phase::Finished, 1)?;
+
+    // Act
+    let outcome = undo(&mut engine);
+
+    // Assert
+    assert_eq!(
+        outcome.notice.as_deref(),
+        Some("Undo unavailable: nothing to undo")
+    );
+    assert_eq!(engine.crossings().len(), 1);
+    Ok(())
+}
+
 // --------------------------------------------------------- start ride
 
 #[test]

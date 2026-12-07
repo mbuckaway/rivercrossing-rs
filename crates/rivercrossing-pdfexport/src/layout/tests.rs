@@ -24,14 +24,15 @@ use rstest::rstest;
 use time::{Date, Month};
 
 use super::{
-    Canvas, CardBox, Footer, Op, Page, Span, bragging_clause, card_color, draw_marker,
-    group_digits, is_team_row, laps_cell, pair_text, poster_pages, report_pages, suit_glyph,
-    time_cell, wrap,
+    Canvas, CardBox, Footer, HAND_STYLE, HandText, Op, Page, Report, Span, bragging_clause,
+    card_color, column_span, draw_marker, group_digits, is_team_row, laps_cell, pair_text,
+    poster_pages, report_pages, suit_glyph, time_cell, wrap,
 };
 use crate::error::PdfError;
-use crate::fonts::FontFace;
+use crate::fonts::{FontFace, text_width};
 use crate::geometry::{
-    FOOTER_GAP_IN, INK, LETTER_HEIGHT_PT, POINTS_PER_INCH, PageFormat, STEEL, SUIT_RED, page_size,
+    CARD_PAD_IN, COVER_LOGO_WIDTH_IN, FOOTER_GAP_IN, INK, LETTER_HEIGHT_PT, MARGIN_IN,
+    POINTS_PER_INCH, PageFormat, STEEL, SUIT_RED, content_width_in, field_widths, page_size,
 };
 
 const GENERATED: &str = "Generated 16:07, Sept 20 2026";
@@ -255,6 +256,31 @@ fn text_of(op: &Op) -> Option<&str> {
         Op::Text { text, .. } => Some(text.as_str()),
         _ => None,
     }
+}
+
+/// Return the x of the first text op in *ops* whose text is *needle*.
+fn op_text_x(ops: &[Op], needle: &str) -> Option<f32> {
+    ops.iter().find_map(|op| match op {
+        Op::Text { x, text, .. } if text.as_str() == needle => Some(*x),
+        _ => None,
+    })
+}
+
+/// Return the x, face, size and text of the first page text op that reads *needle*.
+fn text_metrics<'a>(pages: &'a [Page], needle: &str) -> Option<(f32, FontFace, f32, &'a str)> {
+    pages
+        .iter()
+        .flat_map(|page| page.ops.iter())
+        .find_map(|op| match op {
+            Op::Text {
+                x,
+                font,
+                size,
+                text,
+                ..
+            } if text.as_str() == needle => Some((*x, *font, *size, text.as_str())),
+            _ => None,
+        })
 }
 
 fn texts(pages: &[Page]) -> Vec<&str> {
@@ -691,6 +717,16 @@ fn test_layout_report_drawn_marker_follows_a_hand_prose() {
     // Assert
     assert!(has_text(&pages, "THREE OF A KIND — NINES"));
     assert!(has_text(&pages, " · DRAW A♥"));
+    let (prose_x, prose_font, prose_size, prose_text) =
+        text_metrics(&pages, "THREE OF A KIND — NINES").expect("the row draws the hand prose");
+    let (marker_x, ..) = text_metrics(&pages, " · DRAW A♥").expect("the row draws the marker");
+    let prose_width = text_width(prose_font, prose_text, prose_size);
+    assert!(marker_x > prose_x, "the marker sits after the prose");
+    assert!(
+        marker_x - prose_x <= prose_width + 1e-3,
+        "the marker stays within the prose width: {} vs {prose_width}",
+        marker_x - prose_x
+    );
 }
 
 #[test]
@@ -928,10 +964,14 @@ fn test_layout_report_cover_draws_the_organizer_logo() {
 
     // Assert
     assert_eq!(image.4, PNG);
-    assert!((image.2 - 0.8 * POINTS_PER_INCH).abs() < 1e-3);
+    assert!((image.2 - COVER_LOGO_WIDTH_IN * POINTS_PER_INCH).abs() < 1e-3);
     assert_eq!(image.3, None);
-    assert!(image.0 > 0.0);
-    assert!(image.1 > 0.0);
+    let width_pt = page_size(PageFormat::Letter).width_pt;
+    let expected_x =
+        (width_pt / POINTS_PER_INCH - MARGIN_IN - COVER_LOGO_WIDTH_IN) * POINTS_PER_INCH;
+    let expected_y = MARGIN_IN * POINTS_PER_INCH;
+    assert!((image.0 - expected_x).abs() < 1e-3, "logo x: {}", image.0);
+    assert!((image.1 - expected_y).abs() < 1e-3, "logo y: {}", image.1);
 }
 
 #[test]
@@ -1641,6 +1681,141 @@ fn test_layout_boxed_cards_draws_a_face_that_fits() {
         .filter(|op| matches!(op, Op::FilledRect { .. }))
         .count();
     assert_eq!(filled, 1);
+}
+
+#[test]
+fn test_layout_boxed_cards_keeps_a_face_whose_width_equals_the_span() {
+    // Arrange: the face's box is exactly as wide as the span.
+    let mut canvas = blank_canvas();
+    let face = pair("9", "s");
+    let text = pair_text(&face);
+    let width = text_width(FontFace::Glyph, &text, 7.0) / POINTS_PER_INCH + 2.0 * CARD_PAD_IN;
+
+    // Act
+    canvas.boxed_cards(
+        &[face],
+        Span { x: 0.58, w: width },
+        CardBox {
+            size_pt: 7.0,
+            height_in: 0.24,
+        },
+    );
+
+    // Assert
+    let texts: Vec<&str> = canvas.current.ops.iter().filter_map(text_of).collect();
+    assert_eq!(texts, vec![text.as_str()]);
+}
+
+#[test]
+fn test_layout_canvas_maybe_break_keeps_an_exact_fit_on_the_page() {
+    // Arrange: the guard lands exactly on the bottom edge.
+    let mut canvas = blank_canvas();
+    canvas.y_in = 10.0;
+    let guard = canvas.bottom_in() - canvas.y_in;
+    let before = canvas.current.ops.len();
+
+    // Act
+    canvas.maybe_break(guard);
+
+    // Assert
+    assert_eq!(canvas.finished.len(), 0);
+    assert_eq!(canvas.current.ops.len(), before);
+}
+
+#[test]
+fn test_layout_canvas_hand_cell_places_the_marker_after_a_fitting_prose() {
+    // Arrange
+    let mut row = sample_row("THREE OF A KIND — NINES");
+    row.draw = Some(pair("A", "h"));
+    let hand = HandText::report(&row);
+    let marker = draw_marker(&row);
+    let start = 0.58;
+    let prose_width =
+        text_width(HAND_STYLE.font, &row.hand.to_uppercase(), HAND_STYLE.size) / POINTS_PER_INCH;
+    let expected_x = (start + prose_width) * POINTS_PER_INCH;
+    let mut canvas = blank_canvas();
+
+    // Act
+    canvas.hand_cell(&hand, Span { x: start, w: 100.0 }, HAND_STYLE);
+
+    // Assert
+    let marker_x = op_text_x(&canvas.current.ops, &marker).expect("the hand cell draws the marker");
+    assert!(
+        (marker_x - expected_x).abs() < 1e-3,
+        "the marker follows the prose: {marker_x} vs {expected_x}"
+    );
+}
+
+#[test]
+fn test_layout_canvas_hand_cell_clamps_the_marker_to_a_narrow_span() {
+    // Arrange
+    let mut row = sample_row("THREE OF A KIND — NINES");
+    row.draw = Some(pair("A", "h"));
+    let hand = HandText::report(&row);
+    let marker = draw_marker(&row);
+    let start = 0.58;
+    let marker_width = text_width(FontFace::Glyph, &marker, HAND_STYLE.size) / POINTS_PER_INCH;
+    let span = Span {
+        x: start,
+        w: marker_width + 0.01,
+    };
+    let clamp = (span.w - marker_width).max(0.0);
+    let expected_x = (span.x + clamp) * POINTS_PER_INCH;
+    let mut canvas = blank_canvas();
+
+    // Act
+    canvas.hand_cell(&hand, span, HAND_STYLE);
+
+    // Assert
+    let marker_x = op_text_x(&canvas.current.ops, &marker).expect("the hand cell draws the marker");
+    assert!(
+        (marker_x - expected_x).abs() < 1e-3,
+        "the marker clamps to the span: {marker_x} vs {expected_x}"
+    );
+}
+
+#[test]
+fn test_layout_report_field_row_clamps_the_marker_to_the_remaining_width() {
+    // Arrange: an empty card run leaves the full hand column, then the long prose forces the clamp.
+    let options = all_options();
+    let (payload, plan) = solo_event(&SOLO_12, options, false);
+    let mut report = Report {
+        canvas: blank_canvas(),
+        payload: &payload,
+        plan: &plan,
+        opts: options,
+    };
+    let mut row = sample_row(
+        "A VERY LONG HAND NAME THAT OVERFLOWS THE REMAINING HAND COLUMN BY A WIDE MARGIN",
+    );
+    row.draw = Some(pair("A", "h"));
+    let content_in = content_width_in(page_size(PageFormat::Letter).width_pt);
+    let widths = field_widths(content_in, options.show_times);
+    let span = column_span(&widths, widths.len() - 1);
+    let remaining = (MARGIN_IN + content_in - span.x).max(0.0);
+    let marker = draw_marker(&row);
+    let marker_width = text_width(FontFace::Glyph, &marker, HAND_STYLE.size) / POINTS_PER_INCH;
+    let prose = row.hand.to_uppercase();
+    let prose_width = text_width(HAND_STYLE.font, &prose, HAND_STYLE.size) / POINTS_PER_INCH;
+    let hand_width = prose_width.min((remaining - marker_width).max(0.0));
+    let expected_x = (span.x + hand_width) * POINTS_PER_INCH;
+
+    // Act
+    report.field_row(&widths, &row);
+
+    // Assert
+    let prose_x = op_text_x(&report.canvas.current.ops, &prose).expect("the row draws the prose");
+    let marker_x =
+        op_text_x(&report.canvas.current.ops, &marker).expect("the row draws the marker");
+    assert!(
+        prose_width > (remaining - marker_width).max(0.0),
+        "the fixture forces the clamp"
+    );
+    assert!(marker_x > prose_x, "the marker sits after the prose");
+    assert!(
+        (marker_x - expected_x).abs() < 1e-3,
+        "the marker clamps to the remaining width: {marker_x} vs {expected_x}"
+    );
 }
 
 // ------------------------------------------------------- content oracle parity

@@ -147,6 +147,32 @@ fn test_decode_refuses_a_valid_png_padded_past_the_byte_limit() {
 }
 
 #[test]
+fn test_decode_accepts_a_valid_png_padded_to_the_byte_limit() {
+    // Arrange: a valid PNG whose sparse tail reaches the byte limit exactly, so only a
+    // check that treats the limit as exclusive refuses it.
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let path = directory.path().join("logo.png");
+    write_png(&path, 4, 3);
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .expect("the png opens");
+    file.set_len(MAX_BYTES).expect("the sparse tail grows");
+
+    // Act
+    let image = decode(&path);
+
+    // Assert
+    assert_eq!(image.map(|image| image.size), Some([4, 3]));
+}
+
+#[test]
+fn test_max_bytes_is_four_mebibytes() {
+    // Assert: the decoder's size limit is exactly 4 MiB, not a near miss.
+    assert_eq!(MAX_BYTES, 4 * 1024 * 1024);
+}
+
+#[test]
 fn test_decode_refuses_a_missing_file() {
     // Act
     let image = decode(std::path::Path::new("/nonexistent/logo.png"));
@@ -202,6 +228,18 @@ fn test_within_side_limit_given_one_pixel_more_refuses_it() {
 }
 
 // -------------------------------------------------------------------- the cache
+
+#[test]
+fn test_logo_textures_debug_reports_the_loaded_count() {
+    // Arrange
+    let logos = LogoTextures::default();
+
+    // Act
+    let printed = format!("{logos:?}");
+
+    // Assert
+    assert!(printed.contains("loaded: 0"), "{printed}");
+}
 
 /// Return a fixture that renders nothing, so its context can load a texture.
 fn idle_fixture() -> Fixture {

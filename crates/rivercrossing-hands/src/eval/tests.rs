@@ -487,3 +487,17 @@ fn test_eval5_no_straight_window_leaves_the_flush_candidate_to_win() {
     assert_eq!(hand.tiebreak().to_vec(), vec![5, 14, 13, 10, 7, 4]);
     assert_eq!(codes_of(hand.jokers_played_as()), vec!["AC".to_owned()]);
 }
+
+#[test]
+fn test_eval5_equal_scoring_joker_fills_keep_the_first() {
+    // Act
+    let hand = evaluated(&["9C", "8D", "7H", "JK", "JK"]);
+
+    // Assert
+    assert_eq!(hand.cls(), HandClass::Straight);
+    assert_eq!(hand.tiebreak().to_vec(), vec![5, 11]);
+    assert_eq!(
+        codes_of(hand.jokers_played_as()),
+        vec!["JC".to_owned(), "10C".to_owned()]
+    );
+}

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use rstest::rstest;
 
-use super::{DialogError, DialogEvent, DialogStack, Focus, Key, OpenDialog};
+use super::{DialogError, DialogEvent, DialogStack, DialogTransition, Focus, Key, OpenDialog};
 use crate::ui::dialogs::spec::{Button, DialogSpec};
 
 /// Build a stack whose only dialog carries an id that the registry does not hold.
@@ -426,6 +426,27 @@ fn test_activate_given_no_dialog_errors() {
 
     // Assert
     assert_eq!(event, Err(DialogError::NotOpen));
+}
+
+#[test]
+fn test_take_transitions_reports_the_open_then_drains() -> Result<(), DialogError> {
+    // Arrange
+    let mut stack = DialogStack::default();
+    stack.open("ride_setup_dlg", None)?;
+
+    // Act
+    let transitions = stack.take_transitions();
+
+    // Assert
+    assert_eq!(
+        transitions,
+        vec![DialogTransition {
+            id: "ride_setup_dlg",
+            opened: true,
+        }]
+    );
+    assert_eq!(stack.take_transitions(), Vec::<DialogTransition>::new());
+    Ok(())
 }
 
 /// Return the frozen contract of *id*, which every case names from the dialog registry.

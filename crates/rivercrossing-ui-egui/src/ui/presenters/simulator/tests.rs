@@ -24,14 +24,15 @@ use rivercrossing_ride::{
 };
 use rivercrossing_roster::enums::EntryType;
 use rivercrossing_roster::roster::{Roster, TeamFields};
-use rivercrossing_roster::types::Rider;
+use rivercrossing_roster::types::{Entry, Rider};
 use rivercrossing_store::Store;
 use rstest::rstest;
 
 use super::{
-    DEFAULT_MAX_TEAM_SIZE, GeneratorInput, INTERVAL_MAX_MINUTES, INTERVAL_MIN_MINUTES, SimOutcome,
-    SimulationSettings, check_message, default_interval_minutes, generate_riders,
-    generate_solo_riders, generate_teams, resolve_solo, run_simulation, short_lap_gap, validate,
+    DEFAULT_MAX_TEAM_SIZE, GeneratorInput, INTERVAL_MAX_MINUTES, INTERVAL_MIN_MINUTES, Seeded,
+    SimOutcome, SimulationSettings, check_message, default_interval_minutes, generate_riders,
+    generate_solo_riders, generate_teams, pooled_plate, resolve_solo, run_simulation,
+    short_lap_gap, validate,
 };
 
 /// The ride name every fixture uses.
@@ -765,6 +766,31 @@ fn test_generate_riders_given_a_refused_input_names_the_bound_and_writes_nothing
     Ok(())
 }
 
+#[test]
+fn test_generate_riders_given_one_total_and_one_team_names_the_team_bound() -> Result<(), String> {
+    // Arrange: one rider cannot fill one two-rider team.
+    let mut roster = draft_roster(PlateModel::RiderPooled)?;
+
+    // Act
+    let result = generate_riders(
+        &mut roster,
+        &GeneratorInput {
+            total: 1,
+            teams: 1,
+            solo: 0,
+            seed: SEED,
+        },
+    );
+
+    // Assert
+    assert_eq!(
+        result,
+        Err("team riders must be between 2 and 4, got 1".to_owned())
+    );
+    assert_eq!(roster.entries().len(), 0);
+    Ok(())
+}
+
 // ------------------------------------------------ generate_solo_riders
 
 #[test]
@@ -1172,6 +1198,36 @@ fn test_run_simulation_reports_monotonic_progress_to_one() -> Result<(), String>
     assert!(progress.windows(2).all(|pair| pair.first() <= pair.get(1)));
     assert_eq!(outcome.recorded, 12);
     Ok(())
+}
+
+#[test]
+fn test_run_simulation_reports_the_first_progress_as_one_of_twelve() -> Result<(), String> {
+    // Arrange: two laps over six entries make twelve progress ticks.
+    let (roster, mut engine) = generated(PlateModel::RiderPooled, 1, &mixed_input())?;
+    let mut progress = Vec::new();
+    let mut record = |fraction: f32| progress.push(fraction);
+
+    // Act
+    let _outcome = run_simulation(&mut engine, &roster, &settings(2, 1), &mut record, &|| {
+        false
+    });
+
+    // Assert
+    assert_eq!(progress.first().copied(), Some(1.0 / 12.0));
+    Ok(())
+}
+
+#[test]
+fn test_pooled_plate_given_a_riderless_team_returns_the_entry_plate() {
+    // Arrange: a team entry with no riders.
+    let lone = Entry::restored("k-empty", "T9", "Empty Team", EntryType::Team, Vec::new());
+    let stopped = std::collections::HashSet::new();
+
+    // Act
+    let plate = pooled_plate(&lone, 0, &stopped);
+
+    // Assert
+    assert_eq!(plate, Some("T9".to_owned()));
 }
 
 #[test]
@@ -1804,4 +1860,43 @@ fn test_run_simulation_given_every_behaviour_and_one_seed_replays_the_same_race(
         race(&second_engine, &second_roster)
     );
     Ok(())
+}
+
+// ------------------------------------------------------ seeded generator
+
+#[test]
+fn test_seeded_next_u64_given_seed_42_returns_the_pinned_first_value() {
+    // Arrange
+    let mut rng = Seeded::new(42);
+
+    // Act
+    let value = rng.next_u64();
+
+    // Assert
+    assert_eq!(value, 10_481_999_410_520_546_993);
+}
+
+#[test]
+fn test_seeded_below_given_seed_42_returns_the_pinned_first_value() {
+    // Arrange
+    let mut rng = Seeded::new(42);
+
+    // Act
+    let value = rng.below(7);
+
+    // Assert
+    assert_eq!(value, 1);
+}
+
+#[test]
+fn test_seeded_shuffle_given_seed_42_reorders_the_pinned_way() {
+    // Arrange
+    let mut rng = Seeded::new(42);
+    let mut order = [0, 1, 2, 3];
+
+    // Act
+    rng.shuffle(&mut order);
+
+    // Assert
+    assert_eq!(order, [1, 0, 3, 2]);
 }

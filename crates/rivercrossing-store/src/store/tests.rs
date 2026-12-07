@@ -601,6 +601,53 @@ fn test_store_should_retry_a_persistent_error_is_false() {
     assert!(!retry);
 }
 
+/// Initialize a database, then hold a write transaction on it from a second
+/// connection.
+///
+/// `Store::open` retries a transient "database is locked" error five times, and
+/// each attempt waits out `SQLite`'s five-second busy timeout.
+fn locked_database() -> (TempDir, PathBuf, Connection) {
+    let (directory, store) = temp_store();
+    let db_path = directory.path().join("rides.db");
+    drop(store);
+    let holder = Connection::open(&db_path).expect("the holder connection opens");
+    holder
+        .execute_batch("BEGIN IMMEDIATE; CREATE TABLE held (x INTEGER);")
+        .expect("the holder takes the write lock");
+    (directory, db_path, holder)
+}
+
+#[test]
+fn test_store_open_while_the_database_is_locked_returns_the_locked_error() {
+    // Arrange
+    let (_directory, db_path, holder) = locked_database();
+
+    // Act
+    let result = Store::open(&db_path);
+
+    // Assert
+    assert!(matches!(
+        &result,
+        Err(StoreError::Sqlite(error)) if error.to_string().contains("locked")
+    ));
+    drop(holder);
+}
+
+#[test]
+fn test_store_open_while_the_database_is_locked_gives_up_and_leaves_a_usable_database() {
+    // Arrange
+    let (_directory, db_path, holder) = locked_database();
+
+    // Act
+    let result = Store::open(&db_path);
+    drop(holder);
+    let reopened = Store::open(&db_path).expect("the database opens once the lock releases");
+
+    // Assert
+    assert!(matches!(result, Err(StoreError::Sqlite(_))));
+    assert_eq!(table_count(&reopened, "app_session"), 2);
+}
+
 // ---------------------------------------------------------------- rides
 
 #[test]
@@ -815,6 +862,24 @@ fn test_store_random_seed_stays_below_two_to_the_62() {
 
     // Assert
     assert!(seed < (1_u64 << 62));
+}
+
+#[test]
+fn test_store_random_seed_is_not_zero() {
+    // Act
+    let seed = random_seed();
+
+    // Assert
+    assert_ne!(seed, 0);
+}
+
+#[test]
+fn test_store_random_seed_is_not_one() {
+    // Act
+    let seed = random_seed();
+
+    // Assert
+    assert_ne!(seed, 1);
 }
 
 #[test]

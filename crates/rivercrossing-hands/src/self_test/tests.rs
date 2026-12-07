@@ -8,7 +8,10 @@ use std::time::{Duration, Instant};
 use pretty_assertions::assert_eq;
 use rivercrossing_cards::Card;
 
-use super::{build_report, compare_total_order, seeded_compare_sample, seeded_field, self_test};
+use super::{
+    FIELD_CARDS_PER_ENTRY, FIELD_TIMING_BUDGET_SECONDS, build_report, compare_total_order,
+    joker_bound_pools, seeded_compare_sample, seeded_field, self_test,
+};
 use crate::best::best_hand;
 use crate::class::HandClass;
 use crate::compare::compare;
@@ -602,4 +605,92 @@ fn test_compare_total_order_fails_transitivity_on_a_cyclic_relation() {
         (verdict.passed, verdict.detail.as_str()),
         (false, "transitive failed")
     );
+}
+
+/// The budget-boundary clock's call counter.
+static BUDGET_CLOCK_TICKS: AtomicU64 = AtomicU64::new(0);
+
+/// Return the base instant, then one exact budget later.
+fn budget_boundary_clock() -> Instant {
+    let ticks = BUDGET_CLOCK_TICKS.fetch_add(1, AtomicOrdering::Relaxed);
+    if ticks == 0 {
+        pace_base()
+    } else {
+        pace_base() + Duration::from_secs_f64(FIELD_TIMING_BUDGET_SECONDS)
+    }
+}
+
+/// Return the flat position of each joker in the seeded field.
+fn seeded_joker_positions() -> Vec<usize> {
+    seeded_field()
+        .iter()
+        .enumerate()
+        .flat_map(|(entry, entry_cards)| {
+            entry_cards
+                .iter()
+                .enumerate()
+                .filter(|(_, card)| card.is_joker())
+                .map(move |(slot, _)| entry * FIELD_CARDS_PER_ENTRY + slot)
+        })
+        .collect()
+}
+
+#[test]
+fn test_self_test_timing_boundary_counts_as_over_budget() {
+    // Arrange
+    let report = build_report(
+        Ok(committed_rank_rows()),
+        Ok(committed_joker_rows()),
+        compare,
+        best_hand,
+        budget_boundary_clock,
+    );
+
+    // Act
+    let check = report.checks.get(3).expect("the report holds six checks");
+
+    // Assert
+    assert_eq!(
+        (check.passed, check.detail.as_str()),
+        (false, "over the 1.0 s budget")
+    );
+}
+
+#[test]
+fn test_self_test_joker_bound_check_holds_four_pools() {
+    // Act
+    let pools = joker_bound_pools();
+
+    // Assert
+    assert_eq!(pools.len(), 4);
+}
+
+#[test]
+fn test_self_test_seeded_field_has_the_golden_joker_positions() {
+    // Act
+    let positions = seeded_joker_positions();
+
+    // Assert
+    assert_eq!(
+        positions,
+        vec![
+            142, 217, 250, 272, 286, 313, 315, 327, 374, 399, 438, 546, 560, 640, 844, 876, 903,
+            909, 968, 978, 1098, 1128, 1135, 1166, 1212, 1214, 1262, 1275, 1315, 1408, 1455, 1457,
+            1471, 1515, 1537, 1562, 1586, 1605, 1646, 1741, 1756, 1830, 1847, 1901, 1916, 1918,
+            1961, 1965, 2050, 2119, 2123, 2145,
+        ]
+    );
+}
+
+#[test]
+fn test_self_test_seeded_field_holds_2108_naturals() {
+    // Act
+    let naturals = seeded_field()
+        .iter()
+        .flatten()
+        .filter(|card| !card.is_joker())
+        .count();
+
+    // Assert
+    assert_eq!(naturals, 2108);
 }

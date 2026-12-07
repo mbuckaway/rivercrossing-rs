@@ -934,6 +934,23 @@ fn test_corrections_crossing_detail_fields_given_a_duplicate_pair_reads_duplicat
 }
 
 #[test]
+fn test_corrections_crossing_detail_fields_given_a_held_lap_with_a_duplicate_pair_reads_held()
+-> Result<(), String> {
+    // Arrange: a held short lap, then two crossings at one instant.
+    let (mut engine, roster) = running_engine(60, true)?;
+    let held = record(&mut engine, SOLO_PLATE, instant(10, 0, 30)?)?;
+    let _first = record(&mut engine, SOLO_PLATE, instant(10, 1, 40)?)?;
+    let _second = record(&mut engine, SOLO_PLATE, instant(10, 1, 40)?)?;
+
+    // Act
+    let model = crossing_detail_fields(&held, &engine, &roster);
+
+    // Assert
+    assert_eq!(model.held, "Held - Review");
+    Ok(())
+}
+
+#[test]
 fn test_corrections_crossing_detail_fields_given_an_entry_out_of_the_roster_falls_back()
 -> Result<(), String> {
     // Arrange

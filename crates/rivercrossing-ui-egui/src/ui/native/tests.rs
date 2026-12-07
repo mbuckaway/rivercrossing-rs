@@ -133,6 +133,38 @@ fn test_accepts_given_an_answer_reads_its_button(#[case] answer: Answer, #[case]
 }
 
 #[test]
+fn test_set_unavailable_answers_the_next_box_from_the_override() {
+    // Arrange
+    let mut native = NativeDialogs::new(Wake::none());
+    native.set_unavailable();
+    native.ask(&pending(NativeDialog::Confirm), "Quit?");
+
+    // Act
+    native.show_pending();
+    let answers = native.answers();
+
+    // Assert
+    assert!(matches!(
+        answers.first(),
+        Some((_, Answer::Unavailable(reason)))
+            if reason.as_str() == "the host shows no native dialogs"
+    ));
+}
+
+#[test]
+fn test_native_dialogs_debug_reports_open_and_queued() {
+    // Arrange
+    let native = NativeDialogs::new(Wake::none());
+
+    // Act
+    let printed = format!("{native:?}");
+
+    // Assert
+    assert!(printed.contains("open: false"), "{printed}");
+    assert!(printed.contains("queued: 0"), "{printed}");
+}
+
+#[test]
 fn test_a_headless_queue_answers_unavailable() {
     // Arrange
     let mut native = NativeDialogs::headless(Wake::none());
@@ -175,6 +207,11 @@ fn task(then: NativeTask) -> PendingNative {
 #[case(
     task(NativeTask::OpenPublished { link: "https://example.test/?page_id=7".to_owned() }),
     Answer::Message(MessageResult::Ok),
+    None
+)]
+#[case(
+    task(NativeTask::OpenPublished { link: "https://example.test/?page_id=7".to_owned() }),
+    Answer::Message(MessageResult::Custom("Cancel".to_owned())),
     None
 )]
 #[case(

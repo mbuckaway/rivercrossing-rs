@@ -1038,3 +1038,12 @@ fn test_export_standings_csv_given_a_missing_parent_returns_the_error() -> Resul
     );
     Ok(())
 }
+
+#[test]
+fn test_asset_key_given_a_known_rank_with_an_unknown_suit_returns_none() {
+    // Act: A is a shipped rank, Z names no suit.
+    let key = super::asset_key("AZ");
+
+    // Assert
+    assert_eq!(key, None);
+}

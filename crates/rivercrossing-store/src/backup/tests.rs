@@ -714,3 +714,85 @@ fn test_backup_schedule_hourly_runner_error_is_returned_after_advancing() {
     assert!(!again);
     assert_eq!(calls.get(), 1);
 }
+
+// ------------------------------------------------- debug and restore gaps
+
+#[test]
+fn test_backup_schedule_hourly_debug_names_the_scheduler_and_its_hour() {
+    // Arrange
+    let clock = FakeClock::new(instant(10, 0));
+    let scheduler = schedule_hourly(|| Ok(PathBuf::from("unused")), clock);
+
+    // Act
+    let rendered = format!("{scheduler:?}");
+
+    // Assert
+    assert!(rendered.contains("HourlyBackup"));
+    assert!(rendered.contains("last_hour"));
+}
+
+#[test]
+fn test_backup_restore_given_a_failed_copy_puts_the_stale_wal_back() {
+    // Arrange: the destination is a non-empty directory, so `fs::copy` fails
+    // after the live `-wal` has been stashed aside.
+    let directory = tempfile::tempdir().expect("the test directory is created");
+    let source = directory.path().join("rides.20260920-100000-000000.db");
+    std::fs::write(&source, b"backup").expect("the backup file is written");
+    let dst = directory.path().join("rides.db");
+    std::fs::create_dir(&dst).expect("the destination is a directory");
+    std::fs::write(dst.join("held"), b"stale").expect("the directory holds a file");
+    let wal = directory.path().join("rides.db-wal");
+    std::fs::write(&wal, b"stale").expect("the live wal is planted");
+
+    // Act
+    let result = restore(&source, &dst);
+
+    // Assert: the failed copy reports the I/O error and the stale `-wal` is
+    // back at its live name, so the old main file still pairs with it.
+    assert!(matches!(result, Err(StoreError::Io(_))));
+    assert!(wal.is_file());
+}
+
+#[test]
+fn test_backup_restore_removes_a_stale_restoring_leftover() {
+    // Arrange
+    let directory = tempfile::tempdir().expect("the test directory is created");
+    let db_path = directory.path().join("rides.db");
+    create_database(&db_path);
+    let clock = FakeClock::new(instant(10, 0));
+    let backup_path = run(&db_path, DEFAULT_KEEP, &clock).expect("the backup runs");
+    let leftover = directory.path().join("rides.db-wal.restoring");
+    std::fs::write(&leftover, b"stale").expect("the leftover is planted");
+
+    // Act
+    restore(&backup_path, &db_path).expect("the recovered restore succeeds");
+
+    // Assert
+    assert!(!leftover.exists());
+    assert!(
+        std::fs::read_dir(directory.path())
+            .expect("the database directory reads")
+            .all(|entry| !file_name(&entry.expect("the entry reads").path())
+                .contains(".restoring"))
+    );
+}
+
+#[test]
+fn test_backup_restore_given_an_unremovable_stash_reports_io_error() {
+    // Arrange: a non-empty directory sits where the stash would go, so the
+    // cleanup of a stale stash fails with an error that is not `NotFound`.
+    let directory = tempfile::tempdir().expect("the test directory is created");
+    let db_path = directory.path().join("rides.db");
+    create_database(&db_path);
+    let clock = FakeClock::new(instant(10, 0));
+    let backup_path = run(&db_path, DEFAULT_KEEP, &clock).expect("the backup runs");
+    let stash = directory.path().join("rides.db-wal.restoring");
+    std::fs::create_dir(&stash).expect("the stash slot is a directory");
+    std::fs::write(stash.join("held"), b"left over").expect("the directory holds a file");
+
+    // Act
+    let result = restore(&backup_path, &db_path);
+
+    // Assert
+    assert!(matches!(result, Err(StoreError::Io(_))));
+}

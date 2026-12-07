@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use super::{ControlOutcome, help_text, parse_control_flags, smoke_quit_delay};
+use super::{ControlOutcome, help_text, notice_to, parse_control_flags, smoke_quit_delay};
 use craft::automation::args::{ControlOptions, Source};
 
 /// Wrap the flag spellings as the binary receives them after the program name.
@@ -241,6 +241,19 @@ fn test_token_notice_for_a_generated_token_shows_the_token() {
 
     // Assert
     assert_eq!(text, "control token: feedface");
+}
+
+#[test]
+fn test_notice_to_for_a_generated_token_writes_the_notice() {
+    // Arrange
+    let options = ControlOptions::default();
+    let mut writer: Vec<u8> = Vec::new();
+
+    // Act
+    notice_to(&mut writer, &options, "feedface");
+
+    // Assert
+    assert_eq!(writer, b"control token: feedface\n".to_vec());
 }
 
 #[test]

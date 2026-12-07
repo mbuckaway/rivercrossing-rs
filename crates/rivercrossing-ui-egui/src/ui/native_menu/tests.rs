@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use craft::egui::{Context, Event, Id, Key as EguiKey, Modifiers, RawInput};
 use craft::host::target::Os;
-use craft::menu::{Chord, CommandRef, Item, ItemKind, ItemRole, MenuBar, MenuRole, Node};
+use craft::menu::{
+    Backend, Chord, CommandRef, Dispatch, Event as MenuEvent, Item, ItemKind, ItemRole, MenuBar,
+    MenuRole, NativeMenu, Node,
+};
 use rivercrossing_store::AppSettings;
 
 use super::{NativeBar, action_for, bar, chord, take_keys};
@@ -54,6 +59,22 @@ fn pass<T>(ctx: &Context, input: RawInput, mut run: impl FnMut(&Context) -> T) -
     let output = ctx.run_ui(input, |ui| value = Some(run(ui.ctx())));
     output.drop_without_applying_deltas();
     value.expect("the pass ran")
+}
+
+/// The platform menu backend a test stands in for: it reports the clicks the test queues.
+#[derive(Default)]
+struct FakeBackend {
+    events: Rc<RefCell<Vec<MenuEvent>>>,
+}
+
+impl Backend for FakeBackend {
+    fn sync(&mut self, _bar: &MenuBar) {}
+
+    fn drain(&mut self) -> Vec<MenuEvent> {
+        std::mem::take(&mut self.events.borrow_mut())
+    }
+
+    fn attach(&mut self, _dispatch: Dispatch) {}
 }
 
 // ------------------------------------------------------------- the model
@@ -435,6 +456,46 @@ fn test_a_new_native_bar_is_not_installed() {
 
     // Assert
     assert!(!installed, "no platform menu bar is installed yet");
+}
+
+#[test]
+fn test_is_installed_given_a_driver_reports_true() {
+    // Arrange
+    let bar = NativeBar {
+        handle: Some(NativeMenu::new(Box::new(FakeBackend::default()))),
+    };
+
+    // Act
+    let installed = bar.is_installed();
+
+    // Assert
+    assert!(installed, "an installed driver reports installed");
+}
+
+#[test]
+fn test_drive_drops_a_click_while_a_modal_dialog_is_open() {
+    // Arrange: a native click arrives while the settings dialog holds the input.
+    let mut state = AppState::blank();
+    let _ = state.dialogs.open("settings_dlg", None);
+    let fake = FakeBackend::default();
+    fake.events
+        .borrow_mut()
+        .push(MenuEvent::Click(CommandRef::new(MI_NEW_RIDE.as_str())));
+    let mut bar = NativeBar {
+        handle: Some(NativeMenu::new(Box::new(fake))),
+    };
+    let ctx = Context::default();
+
+    // Act
+    pass(&ctx, RawInput::default(), |ctx| {
+        bar.drive(ctx, &mut state);
+    });
+
+    // Assert: the modal dialog stays on top, so the menu click never ran.
+    assert_eq!(
+        state.dialogs.top().map(|dialog| dialog.id),
+        Some("settings_dlg")
+    );
 }
 
 #[test]
