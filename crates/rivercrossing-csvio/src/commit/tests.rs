@@ -11,7 +11,7 @@ use rivercrossing_roster::roster::Roster;
 use rivercrossing_roster::types::{AuditEvent, Entry, Rider};
 use rstest::rstest;
 
-use super::commit;
+use super::{commit, relay_member};
 use crate::error::CsvIoError;
 use crate::model::{
     ImportOptions, ImportPreview, ImportReport, ParsedEntry, ParsedRider, ProblemCode,
@@ -335,6 +335,33 @@ fn test_commit_relay_given_a_plated_parsed_member_inserts_a_plateless_rider() {
                 .collect::<Vec<_>>()
         }),
         Some(vec![None, None])
+    );
+}
+
+#[test]
+fn test_relay_member_given_a_plated_parsed_rider_returns_a_plateless_rider() {
+    // Arrange
+    // `shape_entry_plate` clears member plates on a relay team, so only the
+    // builder itself can show whether it drops the parsed rider's plate.
+    let parsed = ParsedRider {
+        first_name: "Ada".to_owned(),
+        last_name: "One".to_owned(),
+        plate: Some("9".to_owned()),
+        sex: Some("female".to_owned()),
+    };
+
+    // Act
+    let rider = relay_member(&parsed);
+
+    // Assert
+    assert_eq!(
+        (
+            rider.first_name.as_str(),
+            rider.last_name.as_str(),
+            rider.plate.as_deref(),
+            rider.sex.as_deref(),
+        ),
+        ("Ada", "One", None, Some("female"))
     );
 }
 
