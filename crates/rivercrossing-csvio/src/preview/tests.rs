@@ -1739,7 +1739,7 @@ fn test_preview_pooled_numeric_equal_plates_take_the_rosters_first_wins_pick() {
 
 // ==================================================== converted team names
 
-/// Build one team data row with *team_key*.
+/// Build one team data row with `team_key`.
 fn team_data_row(team_key: &str) -> DataRow {
     DataRow {
         row: 2,
